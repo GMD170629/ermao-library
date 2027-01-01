@@ -32,7 +32,12 @@ enum class ReaderProgressStyle(val wireValue: String) {
 @Serializable
 enum class ReaderTapZones(val wireValue: String) {
     @SerialName("standard") Standard("standard"),
-    @SerialName("reversed") Reversed("reversed"),
+    @SerialName("reversed") Reversed("reversed"), // V6: reverse the book's automatic layout.
+    @SerialName("horizontal") Horizontal("horizontal"),
+    @SerialName("vertical") Vertical("vertical"),
+    @SerialName("left") Left("left"),
+    @SerialName("right") Right("right"),
+    @SerialName("grid") Grid("grid"),
     @SerialName("disabled") Disabled("disabled"),
 }
 
@@ -240,6 +245,33 @@ data class ReaderTextDesign(
 }
 
 @Serializable
+data class ReaderBindingProfile(
+    // Empty preset inherits common bindings. Empty cells inherit the underlying layout.
+    val preset: String = "",
+    val zones: List<String> = emptyList(),
+    val keys: Map<String, String> = emptyMap(),
+) {
+    init {
+        require(preset.isEmpty() || ReaderTapZones.entries.any { it.wireValue == preset })
+        require(zones.isEmpty() || zones.size == 9)
+        require(zones.all { it.isEmpty() || action(it) } && keys.values.all(::action))
+    }
+
+    private fun action(name: String) = ReaderPreferenceFields.actions.any { it.value == name }
+
+    fun withZone(index: Int, action: String): ReaderBindingProfile {
+        val updated = List(9) { if (it == index) action else zones.getOrNull(it).orEmpty() }
+        return copy(zones = updated.takeIf { row -> row.any(String::isNotEmpty) }.orEmpty())
+    }
+
+    fun withKey(key: String, action: String): ReaderBindingProfile =
+        copy(keys = if (action.isEmpty()) keys - key else keys + (key to action))
+
+    fun withPreset(value: String): ReaderBindingProfile = copy(preset = value)
+    fun restoreZones(): ReaderBindingProfile = copy(zones = emptyList())
+}
+
+@Serializable
 data class ReaderComfort(
     val showTitle: Boolean = false,
     val showChapter: Boolean = false,
@@ -252,11 +284,11 @@ data class ReaderComfort(
     val scrollSpeed: Int = 32,
     val zones: List<String> = emptyList(),
     val keys: Map<String, String> = emptyMap(),
+    val profiles: Map<String, ReaderBindingProfile> = emptyMap(),
 ) {
     init {
         require(turnSeconds in 1..120 && scrollSpeed in 1..150)
-        require(zones.isEmpty() || zones.size == 9)
-        require((zones + keys.values).all { action -> ReaderPreferenceFields.actions.any { it.value == action } })
+        ReaderBindingProfile(zones = zones, keys = keys)
     }
 }
 
@@ -446,11 +478,9 @@ data class ReaderCapabilities(
     val supportsProgressStyles: Boolean,
     val supportsClock: Boolean,
     val supportsKeepAwake: Boolean,
-    val supportsTapZones: Boolean,
     val supportsSwipeToggle: Boolean,
     val supportsPageTurnAnimation: Boolean,
     val supportsSmartOptimization: Boolean,
-    val supportsKeyboardPageTurn: Boolean,
     val supportsVolumeKeyPageTurn: Boolean,
     val supportsComicDirection: Boolean = false,
     val supportsComicCoverSingle: Boolean = false,
@@ -464,6 +494,20 @@ data class ReaderCapabilities(
     val supportsWritingMode: Boolean = false,
     val comic: ReaderComicCapabilities = ReaderComicCapabilities(),
 ) {
+    fun canApplyPreferences(
+        previous: ReaderPreferences, updated: ReaderPreferences, format: ReaderMorphology,
+        ready: Boolean, unavailable: Set<ReaderControl>,
+    ): Boolean {
+        if (updated == ReaderStyleLibrary.resetForReader(previous, format)) return true
+        val layout = if (format == ReaderMorphology.Comic) updated else previous
+        return changedReaderControls(previous, updated).all { control ->
+            // Text renders with swipe enabled. A device import may still update the stored comic/PDF value.
+            if (control == ReaderControl.Swipe && format == ReaderMorphology.Reflowable && !supportsSwipeToggle) return@all true
+            ReaderSettingsCatalog.resolveReaderControl(control, format, this, layout, ready, unavailable) ==
+                ReaderControlAvailability.Available
+        }
+    }
+
     companion object {
         fun epub(supportsVolumeKeys: Boolean, supportsCustomFonts: Boolean = true) = ReaderCapabilities(
             canGoPrevious = true,
@@ -489,11 +533,9 @@ data class ReaderCapabilities(
             supportsProgressStyles = true,
             supportsClock = true,
             supportsKeepAwake = true,
-            supportsTapZones = true,
             supportsSwipeToggle = false,
             supportsPageTurnAnimation = true,
             supportsSmartOptimization = false,
-            supportsKeyboardPageTurn = true,
             supportsVolumeKeyPageTurn = supportsVolumeKeys,
             supportsPublisherStyles = true,
         )

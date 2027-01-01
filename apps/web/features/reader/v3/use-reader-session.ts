@@ -23,6 +23,7 @@ type ReaderSessionOptions = {
   initialLocation: ReaderLocation | null;
   initialPosition: ReaderPositionReport | null;
   preferences: ReaderPreferences;
+  manualPreferences?: ReaderPreferences;
   onLocationChange: (location: ReaderLocation, percent: number, position?: ReaderPositionReport) => void;
   onPreferencesRejected: (restored: ReaderPreferences) => void;
   onExternalLink?: (href: string) => void;
@@ -153,6 +154,7 @@ export function useReaderSession({
   initialLocation,
   initialPosition,
   preferences,
+  manualPreferences = preferences,
   onLocationChange,
   onPreferencesRejected,
   onExternalLink,
@@ -177,6 +179,7 @@ export function useReaderSession({
   const navigationQueueRef = useRef(new ReaderNavigationIntentQueue());
   const preferenceQueueRef = useRef(new ReaderPreferenceIntentQueue());
   const openedAdapterRef = useRef<ReaderAdapter | null>(null);
+  const appliedManualRef = useRef(manualPreferences);
   const appliedPreferencesRef = useRef<ReaderPreferences>(initialPreferencesRef.current);
   const callbacksRef = useRef({ onLocationChange, onPreferencesRejected, onExternalLink, onPasswordRequired });
 
@@ -295,7 +298,7 @@ export function useReaderSession({
       const restoreAppliedPreferences = (reason: unknown) => {
         const restored = appliedPreferencesRef.current;
         dispatch({ type: 'preferences/replace', operation: context.operation, preferences: restored });
-        callbacksRef.current.onPreferencesRejected(restored);
+        callbacksRef.current.onPreferencesRejected(appliedManualRef.current);
         emitReaderDebug('warning', '阅读设置应用失败', {
           operation: context.operation,
           reason: reason instanceof Error ? reason.message : String(reason),
@@ -305,12 +308,13 @@ export function useReaderSession({
       try {
         const acknowledgement = await adapter.applyPreferences(
           requestedPreferences,
-          context
+          { ...context, manualPreferences }
         );
         if (context.signal.aborted) return false;
         dispatch({ type: 'operation/complete', operation: context.operation });
         if (acknowledgement.accepted) {
           appliedPreferencesRef.current = requestedPreferences;
+          appliedManualRef.current = manualPreferences;
         } else {
           restoreAppliedPreferences(acknowledgement.reason);
         }
@@ -330,7 +334,7 @@ export function useReaderSession({
     // PDF also reads the target page while rendering a new layout or zoom.
     const navigation = navigationQueueRef.current;
     void preferenceQueueRef.current.enqueue(source.kind === 'reflowable' || source.kind === 'pdf' ? () => navigation.enqueue(apply) : apply);
-  }, [adapter, beginOperation, finishOperation, preferences, source.kind]);
+  }, [adapter, beginOperation, finishOperation, preferences, manualPreferences, source.kind]);
 
   const executeNow = useCallback(async (command: ReaderCommand, kind: 'navigation' | 'render') => {
     if (!adapter || openedAdapterRef.current !== adapter) return false;

@@ -607,7 +607,7 @@ export class ComicReaderAdapter extends ReaderAdapterBase implements ReaderAdapt
       }
     }
     if (this.status !== 'ready' || !this.openContext || !this.preferences || !this.pages.length) return this.failOperation(context, 'not-ready');
-    if (command.type === 'go-to-href' || command.type === 'set-fit') return this.failOperation(context, 'unsupported-command');
+    if (command.type === 'go-to-href') return this.failOperation(context, 'unsupported-command');
     if (command.type === 'cancel') {
       this.trackController.interrupt();
       return this.ack(context.operation, true, { location: this.location() });

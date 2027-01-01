@@ -31,7 +31,8 @@ internal class ReadiumPositionWriter(
     private val publishProgressUpdate: (ReaderProgressPresentationUpdate) -> Unit,
 ) {
     private val saveMutex = Mutex()
-    var lastPersistedReport: ReaderPositionReport? = null
+    private var lastPersistedReport: ReaderPositionReport? = null
+    private var pendingSave: ReaderPositionLocalState? = null
     var publicationPositionIndex = ReadiumPublicationPositionIndex.Empty
     var chapters: ReadiumChapterIndex? = null
     var speechLocator: Locator? = null
@@ -39,6 +40,11 @@ internal class ReadiumPositionWriter(
 
     fun returnToPage() {
         speechLocator = null
+    }
+
+    fun restored(report: ReaderPositionReport) {
+        pendingSave = null
+        lastPersistedReport = report
     }
 
     suspend fun spoken(locator: Locator) {
@@ -52,39 +58,52 @@ internal class ReadiumPositionWriter(
     ) {
         saveMutex.withLock {
             if (speechLocator != null && speechLocator != locator) return@withLock
-            if (report == lastPersistedReport) return@withLock
-            val capturedAt = nowEpochMillis()
-            val state = ReaderPositionLocalState(
-                resourceId = source.resourceId,
-                clientId = deviceIdentity.stableDeviceId(),
-                capturedAtEpochMillis = capturedAt,
-                position = report,
-            )
-            try {
-                progressStore.save(state)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                Logger.getLogger("MobileReader").log(
-                    Level.WARNING,
-                    "reader_progress_save_failed platform=android format=epub stage=local_persist",
-                    error,
-                )
+            if (report == lastPersistedReport) {
+                pendingSave = null
                 return@withLock
             }
-            lastPersistedReport = report
-            val namespace = presentationNamespaceKey ?: return@withLock
-            val bookId = source.bookId ?: return@withLock
-            publishProgressUpdate(
-                createReaderProgressPresentationUpdate(
-                    namespaceKey = namespace,
-                    bookId = bookId,
-                    resourceId = source.resourceId,
-                    position = report,
-                    capturedAtEpochMillis = capturedAt,
-                ),
+            pendingSave = ReaderPositionLocalState(
+                resourceId = source.resourceId,
+                clientId = deviceIdentity.stableDeviceId(),
+                capturedAtEpochMillis = nowEpochMillis(),
+                position = report,
             )
+            savePending()
         }
+    }
+
+    // A lifecycle flush can wait for or retry a local save. Network retries
+    // remain owned by the durable v5 store.
+    suspend fun flush() = saveMutex.withLock { savePending() }
+
+    private suspend fun savePending() {
+        val state = pendingSave ?: return
+        try {
+            progressStore.save(state)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Logger.getLogger("MobileReader").log(
+                Level.WARNING,
+                "reader_progress_save_failed platform=android format=epub stage=local_persist",
+                error,
+            )
+            return
+        }
+        if (pendingSave !== state) return
+        pendingSave = null
+        lastPersistedReport = state.position
+        val namespace = presentationNamespaceKey ?: return
+        val bookId = source.bookId ?: return
+        publishProgressUpdate(
+            createReaderProgressPresentationUpdate(
+                namespaceKey = namespace,
+                bookId = bookId,
+                resourceId = source.resourceId,
+                position = state.position,
+                capturedAtEpochMillis = state.capturedAtEpochMillis,
+            ),
+        )
     }
 
     fun positionReport(locator: Locator): ReaderPositionReport {

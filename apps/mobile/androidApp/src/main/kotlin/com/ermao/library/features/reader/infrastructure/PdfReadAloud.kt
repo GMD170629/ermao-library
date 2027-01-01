@@ -66,6 +66,13 @@ internal class PdfReadAloud(
     private val mutable = MutableStateFlow(SpeechDisplay())
     override val display = mutable.asStateFlow()
     private var reading: PdfSpeechRun? = null
+    private var passage: Pair<Int, List<ReaderPdfBox>>? = null
+
+    fun yieldToReading() {
+        if (core.snapshot().playbackState == TtsPlaybackState.Paused) tools.highlight(0, emptyList())
+        else if (mutable.value.active) stop()
+    }
+
     private var job: Job? = null
     private var engine: AndroidTtsEngine? = null
     private var released = false
@@ -74,6 +81,10 @@ internal class PdfReadAloud(
         if (released) return
         val run = reading ?: return start(null)
         if (core.snapshot().playbackState != TtsPlaybackState.Paused) return
+        passage?.let { (page, boxes) ->
+            if (!follow(page, boxes.first())) return
+            tools.highlight(page, boxes)
+        }
         val effect = core.play().effects.single() as TtsResume
         mutable.value = mutable.value.copy(state = core.engineStarted(effect.token).state)
         run.resume(effect.token)
@@ -142,6 +153,7 @@ internal class PdfReadAloud(
                         engine = speaker
                         core.engineStarted(expected)
                     }
+                    passage = page to boxes
                     tools.highlight(page, boxes)
                     mutable.value = SpeechDisplay(core.enginePositionChanged(expected, locator(page)).state,
                         progress = (page + 1.0) / pageCount, hasSpokenPosition = true)
@@ -196,6 +208,7 @@ internal class PdfReadAloud(
     }
 
     private fun releasePlayback() {
+        passage = null
         reading = null
         job?.cancel()
         job = null

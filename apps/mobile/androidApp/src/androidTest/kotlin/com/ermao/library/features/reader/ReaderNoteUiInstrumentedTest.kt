@@ -188,21 +188,20 @@ class ReaderNoteUiInstrumentedTest {
                 button("setting-sheet-turning").performScrollTo().performClick()
                 button("preference-detail-turning").assertIsDisplayed()
                 capture("settings-detail")
-                button("action-close").performClick()
                 button("comfort-inputBindings").performScrollTo().performClick()
                 button("zone-4").assertIsDisplayed()
                 capture("inputs")
                 button("zone-0").performClick()
                 button("action-contents").performClick()
-                compose.waitUntil(5_000) { preferences.load().epub.comfort.zones.firstOrNull() == "contents" }
+                compose.waitUntil(5_000) { preferences.load().epub.comfort.profiles["reflowable"]?.zones?.firstOrNull() == "contents" }
                 button("action-contents").assertIsSelected()
                 capture("zone-bound")
                 button("reset-zones").performClick()
-                compose.waitUntil(5_000) { preferences.load().epub.comfort.zones.isEmpty() }
+                compose.waitUntil(5_000) { preferences.load().epub.comfort.profiles["reflowable"]?.zones.isNullOrEmpty() }
                 button("tab-Mouse").performClick()
                 button("comfort-wheelDown").performClick()
                 button("action-next").performClick()
-                compose.waitUntil(5_000) { preferences.load().epub.comfort.keys["wheelDown"] == "next" }
+                compose.waitUntil(5_000) { preferences.load().epub.comfort.profiles["reflowable"]?.keys?.get("wheelDown") == "next" }
                 capture("mouse")
                 button("tab-Keyboard").performClick()
                 button("add-key").assertIsDisplayed().performClick()
@@ -212,10 +211,10 @@ class ReaderNoteUiInstrumentedTest {
                     compose.onAllNodesWithTag("reader-action-appearance").fetchSemanticsNodes().isNotEmpty()
                 }
                 button("action-appearance").performClick()
-                compose.waitUntil(5_000) { preferences.load().epub.comfort.keys["j"] == "appearance" }
+                compose.waitUntil(5_000) { preferences.load().epub.comfort.profiles["reflowable"]?.keys?.get("j") == "appearance" }
                 capture("keyboard")
                 button("action-").performClick()
-                compose.waitUntil(5_000) { "j" !in preferences.load().epub.comfort.keys }
+                compose.waitUntil(5_000) { "j" !in preferences.load().epub.comfort.profiles["reflowable"]?.keys.orEmpty() }
                 button("action-back").performClick()
                 button("comfort-inputBindings").assertIsDisplayed().performClick()
                 button("bindings-close").performClick()

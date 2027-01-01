@@ -245,7 +245,9 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
   private readonly publicationTitle: string;
   private textLifetime = new AbortController();
   private searchController?: AbortController;
+  private manualFlow?: ReaderPreferences['pdf']['flow'];
   private cancelSpeech?: () => void;
+  private speechSignal?: AbortSignal;
   private speechTurn?: ReaderCommand;
   private selectionTimer?: ReturnType<typeof setTimeout>;
   private holdTimer?: ReturnType<typeof setTimeout>;
@@ -297,7 +299,7 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
     const line = this.container.scrollTop + this.container.clientHeight / 2;
     const page = strip.pageAt(line);
     this.lastDirection = page < this.pageNumber ? -1 : 1;
-    if (page !== this.pageNumber) this.stopSpeech();
+    if (page !== this.pageNumber) this.interruptSpeech();
     this.pageNumber = page;
     this.pageProgression = quantizePageProgression((line - strip.top(page)) / strip.height(page));
     this.rememberStripScroll();
@@ -630,6 +632,11 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
 
   get supportsSpeech() { return !!this.document && !this.terminalFailure; }
 
+  private interruptSpeech(command?: ReaderCommand) {
+    if (this.speechTurn && (!command || command === this.speechTurn)) return;
+    if (!readerSpeech.yieldPausedSource(this.speechSignal)) this.stopSpeech();
+  }
+
   private stopSpeech() {
     this.cancelSpeech?.();
   }
@@ -701,15 +708,34 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
     const controller = new AbortController();
     const { signal } = controller;
     const doc = this.container.ownerDocument;
+    this.speechSignal = signal;
     const cancel = () => this.stopSpeech();
+    const interrupt = () => this.interruptSpeech();
     doc.addEventListener('visibilitychange', () => { if (doc.hidden) cancel(); }, { signal });
     doc.defaultView?.addEventListener('pagehide', cancel, { signal });
-    this.container.addEventListener('wheel', cancel, { signal, passive: true });
-    this.container.addEventListener('touchmove', cancel, { signal, passive: true });
+    this.container.addEventListener('wheel', interrupt, { signal, passive: true });
+    this.container.addEventListener('touchmove', interrupt, { signal, passive: true });
     const passages = this.speechPassages(this.pageNumber, signal, advance, selection);
     let savedPage = 0;
     this.cancelSpeech = readerSpeech.start({
       ...identity, title: this.publicationTitle, passages, localOnly: true, signal,
+      restore: async (position) => {
+        const target = pdfLocatorTarget(position.locator, this.pageCount);
+        if (!target || signal.aborted) return false;
+        savedPage = 0;
+        if (advance && target.page !== this.pageNumber) {
+          const command = { type: 'go-to-position' as const, position };
+          this.speechTurn = command;
+          try {
+            if (!await advance(command, signal)) return false;
+          } finally {
+            if (this.speechTurn === command) this.speechTurn = undefined;
+          }
+        }
+        if (signal.aborted || target.page !== this.pageNumber) return false;
+        await this.showSpeech(position);
+        return true;
+      },
       // Passage text and its transient rectangles stay out of reading progress.
       save: () => {
         if (signal.aborted || this.pageNumber === savedPage) return;
@@ -719,6 +745,7 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
       release: () => {
         controller.abort();
         this.cancelSpeech = undefined;
+        this.speechSignal = undefined;
         this.marks.showSpeech();
         void passages.return(undefined).catch((error) => console.error('PDF speech cleanup failed', error));
       }
@@ -1161,9 +1188,6 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
     } else if (command.type === 'set-zoom') {
       this.preferences = { ...this.preferences, pdf: { ...this.preferences.pdf, zoom: Math.max(0.6, Math.min(5, command.zoom)) } };
       forceRender = true;
-    } else if (command.type === 'set-fit') {
-      this.preferences = { ...this.preferences, pdf: { ...this.preferences.pdf, fit: command.fit } };
-      forceRender = true;
     } else {
       let target = this.pageNumber;
       let targetProgression = 0;
@@ -1222,7 +1246,7 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
     }
 
     if (pageChanged || seek) {
-      if (command !== this.speechTurn) this.stopSpeech();
+      this.interruptSpeech(command);
       this.clearSelection();
       this.marks.showFocus();
     }
@@ -1236,7 +1260,7 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
       if (this.returnView) {
         this.previousMagnification = this.returnView.previous;
         this.returnView = undefined;
-        if (forceRender) this.onPdfViewChange?.(this.preferences.pdf);
+        if (forceRender) this.onPdfViewChange?.(this.storedPdf(this.preferences.pdf));
       } else if (pageChanged && this.preferences.pdf.flow === 'paged') {
         this.container.scrollLeft = 0;
         this.container.scrollTop = 0;
@@ -1248,7 +1272,7 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
         this.marks.showFocus(textTarget);
       }
       this.saveView();
-      const layoutOnly = this.strip && (command.type === 'set-zoom' || command.type === 'set-fit'
+      const layoutOnly = this.strip && (command.type === 'set-zoom'
         || (command.type === 'retry' && this.pendingStripPosition !== this.pageNumber));
       this.emitLocation(context.operation, layoutOnly ? 'layout' : undefined);
       this.emitView();
@@ -1283,7 +1307,9 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
       return this.failOperation(context, 'stale-session');
     }
     const previous = this.preferences?.pdf;
+    const previousFlow = this.manualFlow;
     const { pdf } = preferences;
+    this.manualFlow = context.manualPreferences?.pdf.flow ?? pdf.flow;
     const cropChanged = pdf.rotation !== previous?.rotation || pdf.cropMargins !== previous?.cropMargins
       || (pdf.cropMargins === 'manual' && (pdf.cropLeft !== previous.cropLeft || pdf.cropTop !== previous.cropTop
         || pdf.cropRight !== previous.cropRight || pdf.cropBottom !== previous.cropBottom));
@@ -1292,7 +1318,7 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
       || (paper !== 'original' && pdf.preserveColors !== previous?.preserveColors)
       || pdf.pageWidth !== previous?.pageWidth
       || pdf.fit !== previous?.fit || pdf.zoom !== previous?.zoom;
-    if (this.preview && this.strip) this.readStripPosition();
+    if (this.strip && (this.preview || pdf.flow !== previous?.flow)) this.readStripPosition();
     this.preferences = preferences;
     this.applySurface();
     if (this.document && needsRedraw) {
@@ -1303,6 +1329,7 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
         this.cancelZoom();
         if (previous && this.preferences === preferences) {
           this.preferences = { ...preferences, pdf: previous };
+          this.manualFlow = previousFlow;
           this.applySurface();
         }
         throw error;
@@ -1390,11 +1417,15 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
     this.container.scrollTop = pdfScrollFor(focus.y, y, entry.height * ratio, clientHeight);
   }
 
+  private storedPdf(settings: ReaderPreferences['pdf']) {
+    return this.manualFlow && settings.flow !== this.manualFlow ? { ...settings, flow: this.manualFlow } : settings;
+  }
+
   capturePdfView(): PdfView | null {
     const entry = this.renderedPages.get(this.pageNumber);
     if (!entry || !this.preferences || this.preview || this.status !== 'ready' || !this.isVisible(entry)) return null;
     return {
-      page: this.pageNumber, settings: this.preferences.pdf, center: this.centerOf(entry),
+      page: this.pageNumber, settings: this.storedPdf(this.preferences.pdf), center: this.centerOf(entry),
       previous: entry.zoom !== 1 ? { fit: entry.settings.fit, zoom: entry.zoom } : this.previousMagnification
     };
   }
@@ -1505,7 +1536,7 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
     }
     // The settings owner serializes the final PDF.js redraw. Until it commits,
     // retain the transformed bitmap and its matching selectable text layer.
-    this.onPdfViewChange?.({ ...this.preferences!.pdf, zoom });
+    this.onPdfViewChange?.({ ...this.storedPdf(this.preferences!.pdf), zoom });
   }
 
   zoomAt(x: number, y: number) {
@@ -1528,7 +1559,7 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
     const scale = pdfPageScale({ pageWidth: entry.width, pageHeight: entry.height, containerWidth, containerHeight, ...target });
     this.drawZoom(entry, entry.settings.zoom * scale);
     this.positionAt(entry, focus, point);
-    this.onPdfViewChange?.({ ...this.preferences!.pdf, ...target });
+    this.onPdfViewChange?.({ ...this.storedPdf(this.preferences!.pdf), ...target });
   }
 
   private clearDetail() {
@@ -2286,6 +2317,7 @@ export class PdfReaderAdapter extends ReaderAdapterBase implements ReaderAdapter
     this.passwordReason = undefined;
     this.openContext = null;
     this.preferences = null;
+    this.manualFlow = undefined;
     this.pageNumber = 1;
     this.pageProgression = 0;
     this.rangeSource?.abort();

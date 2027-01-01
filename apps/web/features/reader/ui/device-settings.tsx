@@ -3,7 +3,7 @@
 import { BookOpen, Check, ChevronRight, Keyboard, ListChecks, RefreshCw, X, LayoutPanelTop, LoaderCircle, Monitor, MonitorSmartphone, Palette, Smartphone, Tablet, PanelBottom, Text as TextIcon, Type } from 'lucide-react';
 import { useToast } from '../../../components/ui/feedback';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import type { ReaderPreferences } from '@shuku/reader-core';
+import { READER_SETTINGS_CATALOG, type ReaderPreferences } from '@shuku/reader-core';
 import { useI18n } from '@/i18n/provider';
 import { ReaderActionSheet } from './reader-action-sheet';
 import { ReaderSettingLabel } from './reader-control-primitives';
@@ -55,11 +55,12 @@ export function usePublishSettings(state: DeviceState | null) {
   }, [userId, preferences, clientId]);
 }
 
-const icons = { theme: Palette, fonts: Type, text: TextIcon, layout: LayoutPanelTop, mode: BookOpen, controls: Keyboard, status: PanelBottom };
+const icons = { screen: MonitorSmartphone, theme: Palette, fonts: Type, text: TextIcon, layout: LayoutPanelTop, mode: BookOpen, controls: Keyboard, status: PanelBottom };
 
 export function DevicePanel({ done }: { done: () => void }) {
   const state = useContext(DeviceContext);
-  const keys = Object.keys(state?.commonOnly ? commonCategories : categories) as Category[];
+  const available = state?.commonOnly ? commonCategories : categories;
+  const options = READER_SETTINGS_CATALOG.optionGroups.READER_DEVICE_CATEGORIES.filter(({ value }) => Object.hasOwn(available, value));
   const toast = useToast();
   const { t, locale } = useI18n();
   const [devices, setDevices] = useState<SourceDevice[]>();
@@ -109,9 +110,7 @@ export function DevicePanel({ done }: { done: () => void }) {
       if (!signal.aborted) setBusy(false);
     }
   }
-  const labels = { theme: t('主题与背景'), fonts: t('字体'), text: t('字号与排版'), layout: t('页边距与页面布局'),
-    mode: t('翻页方式'), controls: t('手势与快捷键'), status: t('阅读状态栏') };
-  const all = selected.length === keys.length;
+  const all = selected.length === options.length;
   const deviceRow = (item: SourceDevice, current = false) => {
     const { displayName, kind } = deviceLabel(item);
     const DeviceIcon = { phone: Smartphone, tablet: Tablet, desktop: Monitor, unknown: MonitorSmartphone }[kind];
@@ -158,13 +157,13 @@ export function DevicePanel({ done }: { done: () => void }) {
           <div className="reader-setting-group">{deviceRow(source, true)}</div>
           <div className="flex items-center justify-between px-1">
             <span className="reader-list-meta" role="status">{t('已选 {count} 项', { count: selected.length })}</span>
-            <button className="reader-list-action" type="button" onClick={() => { fail(false); select(all ? [] : keys); }}>
+            <button className="reader-list-action" type="button" onClick={() => { fail(false); select(all ? [] : options.map(({ value }) => value)); }}>
               {all ? <X aria-hidden/> : <ListChecks aria-hidden/>}{all ? t('取消全选') : t('全选')}
             </button>
           </div>
           <div className="reader-setting-group flex flex-col gap-px">
-            {keys.map((key) => <label key={key} className="reader-setting-row cursor-pointer hover:bg-current/5 has-[:checked]:text-[var(--shuku-reader-accent)]">
-              <ReaderSettingLabel icon={icons[key]} className="flex-1">{labels[key]}</ReaderSettingLabel>
+            {options.map(({ value: key, label }) => <label key={key} className="reader-setting-row cursor-pointer hover:bg-current/5 has-[:checked]:text-[var(--shuku-reader-accent)]">
+              <ReaderSettingLabel icon={icons[key]} className="flex-1">{label[locale]}</ReaderSettingLabel>
               <input type="checkbox" className="size-[var(--visual-component-reader-controls-setting-check-size)] shrink-0 accent-[var(--shuku-reader-accent)]" checked={selected.includes(key)}
                 onChange={(e) => { fail(false); select(e.target.checked ? [...selected, key] : selected.filter((item) => item !== key)); }}/>
             </label>)}
@@ -172,7 +171,9 @@ export function DevicePanel({ done }: { done: () => void }) {
         </div>
         <div className="shrink-0 pt-3">
           {error ? <p role="alert">{t('未能应用设置，请检查网络和来源设备的上传状态后重试。')}</p>
-            : <p className="text-center text-xs opacity-75">{t('只替换本机选中的设置，其他设置保持不变。')}</p>}
+            : <p className="text-center text-xs opacity-75">{selected.includes('controls')
+              ? t('会替换通用和各阅读器的点击区域、滑动翻页、默认翻页键及键盘和鼠标绑定。每本漫画的分区、双击和音量键设置保持不变。')
+              : t('只替换本机选中的设置，其他设置保持不变。')}</p>}
           <button type="button" disabled={!selected.length || busy} aria-busy={busy} className="reader-list-title shuku-reader-accent-solid mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl font-medium enabled:active:brightness-75 disabled:opacity-50" onClick={apply}>
             {busy ? <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin"/> : <Check size={16} aria-hidden/>}
             {busy ? t('正在应用…') : t('应用到本机')}

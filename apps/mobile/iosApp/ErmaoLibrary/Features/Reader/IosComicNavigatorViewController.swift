@@ -15,8 +15,6 @@ enum IosComicNavigationRequest {
     case tools(Int)
     case guide(Int, CGPoint)
     case jump
-    case previous
-    case next
     case escape
 }
 
@@ -184,14 +182,7 @@ final class IosComicNavigatorViewController: UIViewController {
             UIKeyCommand(input: "g", modifierFlags: [], action: #selector(handleKey(_:))),
             UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(handleKey(_:))),
         ]
-        guard preferences.keyboardPageTurn else { return tools }
-        return tools + [
-            UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [], action: #selector(handleKey(_:))),
-            UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(handleKey(_:))),
-            UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: [], action: #selector(handleKey(_:))),
-            UIKeyCommand(input: UIKeyCommand.inputDownArrow, modifierFlags: [], action: #selector(handleKey(_:))),
-            UIKeyCommand(input: " ", modifierFlags: [], action: #selector(handleKey(_:))),
-        ]
+        return tools
     }
 
     override func viewDidLoad() {
@@ -267,7 +258,6 @@ final class IosComicNavigatorViewController: UIViewController {
 
         treatedImages.removeAll()
         let previousPreferences = preferences
-        let previousPlan = plan
         let previousFlow = plan.flow
         let baseZoomChanged = abs(updated.comicZoom - preferences.comicZoom) > 0.001
         preferences = updated
@@ -307,7 +297,7 @@ final class IosComicNavigatorViewController: UIViewController {
             scrollToDisplayIndex(currentDisplayIndex, animated: false)
         }
         guard await prepareCurrentPresentation() else {
-            restorePreferences(previousPreferences, previousPlan: previousPlan)
+            redisplay(previousPreferences)
             return false
         }
         preloadPages()
@@ -316,18 +306,18 @@ final class IosComicNavigatorViewController: UIViewController {
         return true
     }
 
-    private func restorePreferences(
-        _ previousPreferences: IosReaderPreferences,
-        previousPlan: ErmaoShared.ComicPresentationPlan
-    ) {
-        preferences = previousPreferences
+    // A temporary flow uses the current publication, pages and decoded images.
+    func redisplay(_ updated: IosReaderPreferences) {
+        let previousFlow = plan.flow
+        preferences = updated
         plan = runtime.update(
-            preferences: Self.sharedComicPreferences(previousPreferences),
+            preferences: Self.sharedComicPreferences(updated),
             viewport: viewport,
             reducedMotion: UIAccessibility.isReduceMotionEnabled
         )
         rebuildRenderUnits()
-        if previousPlan.flow != plan.flow {
+        if previousFlow != plan.flow {
+            pageOffset = 0
             configurePresentationSurface(resetZoom: true)
             scrollToDisplayIndex(currentDisplayIndex, animated: false)
         } else if plan.flow == .continuousscroll {
@@ -787,21 +777,6 @@ final class IosComicNavigatorViewController: UIViewController {
             delegate?.comicNavigator(self, didRequest: .escape)
             return
         }
-        guard preferences.keyboardPageTurn else { return }
-        let next: Bool
-        switch command.input {
-        case UIKeyCommand.inputLeftArrow:
-            next = preferences.physicalPageTurn(.left, for: .comic) == .next
-        case UIKeyCommand.inputRightArrow:
-            next = preferences.physicalPageTurn(.right, for: .comic) == .next
-        case UIKeyCommand.inputUpArrow:
-            next = false
-        case UIKeyCommand.inputDownArrow, " ":
-            next = true
-        default:
-            return
-        }
-        delegate?.comicNavigator(self, didRequest: next ? .next : .previous)
     }
 
     func setSinglePages(_ indices: [Int]) {

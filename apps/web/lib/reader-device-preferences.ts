@@ -1,6 +1,7 @@
 import {
   inheritReaderPreferences,
   resetReaderPreferences,
+  resetReaderPreferencesForFormat,
   normalizeReaderPreferences,
   READER_PREFERENCES_VERSION,
   READER_SETTINGS_CATALOG,
@@ -180,17 +181,9 @@ export function clearDeviceReaderPreferences(
   if (!format || format === 'comic') writeComicDoubleTap(userId, 'off');
   const current = readDeviceReaderPreferences(userId, fallback);
   if (format) {
-    const reset = resetReaderPreferences(current, fallback);
-    const { turnSeconds, scrollSpeed } = current.epub.comfort;
-    writeDeviceReaderPreferences(userId, {
-      ...reset,
-      epub: format === 'reflowable' ? reset.epub : {
-        ...current.epub, comfort: { ...reset.epub.comfort, turnSeconds, scrollSpeed }
-      },
-      comic: format === 'comic' && !scope ? reset.comic : current.comic,
-      pdf: current.pdf,
-      speech: format === 'comic' ? current.speech : reset.speech
-    });
+    const reset = resetReaderPreferencesForFormat(current, format, fallback);
+    // Book-specific comic and PDF layouts are reset in their own stores.
+    writeDeviceReaderPreferences(userId, { ...reset, comic: scope ? current.comic : reset.comic, pdf: current.pdf });
     return;
   }
   if (current.epub.personal.themes.length || current.epub.personal.fonts.length) {

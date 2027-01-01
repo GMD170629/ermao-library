@@ -194,7 +194,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
             }
         case .pairing:
             if let comic = session as? IosComicReaderSession,
-               comic.preferences.comicFlow == .paginated, comic.preferences.comicSpread == .double {
+               !comic.scrolling, comic.preferences.comicSpread == .double {
                 let format = comic.singlePageMarked ? String(localized: "reader.comic.pair.undo") : String(localized: "reader.comic.pair.single")
                 Button { comic.toggleSinglePage() } label: {
                     PanelIcon(symbol: comic.singlePageMarked ? "rectangle.portrait" : "book")
@@ -344,7 +344,7 @@ struct IosReaderControls<Session: IosReaderControlSession>: View {
         ZStack {
             if session.controlsVisible { toolbar }
             else if session.controlMorphology != .reflowable, session.activeControlPanel == nil,
-                    !session.preferences.comfort.zones.isEmpty, !session.preferences.comfort.zones.contains("menu") {
+                    (session as? IosComicReaderSession)?.guide == nil, !session.inputBindings.grid(common: false).contains("menu") {
                 Button { session.controlsVisible = true } label: {
                     Image(systemName: "ellipsis").frame(width: 44, height: 44).background(palette.surface, in: Circle())
                 }
@@ -461,8 +461,9 @@ struct IosReaderContentStatusLayout<Session: IosReaderControlSession, Content: V
 
     private var scrollsContinuously: Bool {
         switch session.controlMorphology {
-        case .reflowable: session.preferences.readingMode == .continuousScroll
-        case .comic: session.preferences.comicFlow == .scrolled
+        case .reflowable: session.preferences.writingMode == .vertical ||
+            ((session as? IosReflowableReaderSession)?.comfort?.scrolling ?? (session.preferences.readingMode == .continuousScroll))
+        case .comic: (session as? IosComicReaderSession)?.scrolling ?? (session.preferences.comicFlow == .scrolled)
         default: false
         }
     }

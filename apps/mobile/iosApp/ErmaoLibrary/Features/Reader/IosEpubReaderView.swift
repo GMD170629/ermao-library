@@ -23,7 +23,7 @@ struct IosReflowableReaderView: View {
                     content
                         .frame(width: measure(geometry.size.width))
                         .padding(insets)
-                        .onGeometryChange(for: Bool.self) { $0.size.width > 640 } action: { session.refreshViewport(wide: $0) }
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: { session.refreshViewport(wide: $0.width > 640) }
                 }
                 if session.phase == .reading || session.phase == .background {
                     IosReaderControls(session: session, onClose: close)
@@ -206,7 +206,7 @@ struct IosReflowableReaderView: View {
         guard session.supportsTextDirectionPreferences else { return width }
         return CGFloat(ReaderStyleLibrary.shared.lineMeasure(
             available: Double(width), fontSize: Int32(p.fontSize), characters: Int32(p.optimalLineLength),
-            doubleColumn: p.readingMode == .paged && (p.spreadMode == .double || p.spreadMode == .auto && available > 640),
+            doubleColumn: !(session.comfort?.scrolling ?? (p.readingMode == .continuousScroll)) && (p.spreadMode == .double || p.spreadMode == .auto && available > 640),
             gap: Int32(p.columnGap)
         ))
     }

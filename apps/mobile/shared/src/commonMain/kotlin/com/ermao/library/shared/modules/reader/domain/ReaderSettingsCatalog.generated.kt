@@ -6,10 +6,18 @@ data class ReaderSettingSection(val id: String, val panel: String, val key: Stri
 data class ReaderAvailabilityReasonDefinition(val id: String, val key: String, val chinese: String, val english: String)
 data class ReaderSettingDefinition(
     val id: String, val key: String, val section: String, val sheet: String, val kind: String,
-    val chinese: String, val english: String, val control: ReaderControl?,
+    val chinese: String, val english: String, val unit: String, val control: ReaderControl?,
     val formats: List<ReaderMorphology>, val options: List<ReaderSettingOption>,
     val minimum: Double, val maximum: Double, val step: Double, val availabilityRules: Set<String>,
 ) {
+    fun inPanel(preferences: ReaderPreferences): Boolean = when (id) {
+        "comicTurnSeconds", "comicScrollSpeed", "pdfTurnSeconds", "pdfScrollSpeed" -> false
+        "marginTop", "marginRight", "marginBottom", "marginLeft" -> preferences.epub.design.customMargins
+        "columnGap" -> preferences.epub.spreadMode != ReaderSpreadMode.Single && preferences.epub.flow == ReaderReadingMode.Paged && preferences.epub.writingMode == ReaderWritingMode.Horizontal
+        "comicStripInset", "comicStripGap" -> preferences.comic.flow == ReaderReadingMode.ContinuousScroll
+        else -> true
+    }
+
     fun value(preferences: ReaderPreferences): String = when (id) {
         "fontSize" -> preferences.epub.fontSize.toString()
         "theme" -> preferences.appearance.theme.wireValue
@@ -17,88 +25,82 @@ data class ReaderSettingDefinition(
         "themeMode" -> preferences.appearance.themeMode.wireValue
         "eInk" -> preferences.appearance.eInk.toString()
         "imageFilter" -> preferences.epub.design.imageFilter.wireValue
-        "speechSpeed" -> preferences.speech.speed.toString()
-        "quickFontSize" -> preferences.epub.fontSize.toString()
         "lineHeight" -> preferences.epub.lineHeight.toString()
         "fontWeight" -> preferences.epub.fontWeight.toString()
         "letterSpacing" -> preferences.epub.letterSpacing.toString()
-        "pageMargin" -> preferences.epub.pageMargin.wireValue
+        "preservePublisherStyles" -> preferences.epub.typography.preservePublisherStyles.toString()
+        "paragraphIndent" -> preferences.epub.typography.paragraphIndent.toString()
+        "paragraphSpacing" -> preferences.epub.typography.paragraphSpacing.toString()
+        "textAlign" -> preferences.epub.typography.textAlign.wireValue
+        "headingScale" -> preferences.epub.design.headingScale.toString()
+        "ruby" -> preferences.epub.design.ruby.toString()
+        "wordSpacing" -> preferences.epub.design.wordSpacing.toString()
+        "hyphens" -> preferences.epub.design.hyphens.toString()
+        "ligatures" -> preferences.epub.design.ligatures.toString()
+        "pageMargin" -> if (preferences.epub.design.customMargins) "custom" else preferences.epub.pageMargin.wireValue
+        "marginTop" -> preferences.epub.design.marginTop.toString()
+        "marginRight" -> preferences.epub.design.marginRight.toString()
+        "marginBottom" -> preferences.epub.design.marginBottom.toString()
+        "marginLeft" -> preferences.epub.design.marginLeft.toString()
         "textPageWidth" -> preferences.epub.pageWidth.toString()
+        "columnGap" -> preferences.epub.design.columnGap.toString()
+        "optimalLineLength" -> preferences.epub.design.optimalLineLength.toString()
         "comicPageWidth" -> preferences.comic.pageWidth.toString()
         "comicZoom" -> preferences.comic.zoom.toString()
-        "pdfPageWidth" -> preferences.pdf.pageWidth.toString()
-        "pdfPaper" -> preferences.pdf.paper.wireValue
-        "pdfPreserveColors" -> preferences.pdf.preserveColors.toString()
-        "pdfZoom" -> preferences.pdf.zoom.toString()
-        "progressStyle" -> preferences.display.progressStyle.wireValue
-        "showClock" -> preferences.display.showClock.toString()
-        "keepScreenAwake" -> preferences.interaction.keepScreenAwake.toString()
-        "epubAnimation" -> preferences.epub.pageTurnAnimation.wireValue
-        "comicAnimation" -> preferences.comic.pageTurnAnimation.wireValue
-        "tapZones" -> preferences.interaction.tapZones.wireValue
-        "swipePageTurn" -> preferences.interaction.swipePageTurn.toString()
-        "textFlow" -> preferences.epub.flow.wireValue
-        "textSpread" -> preferences.epub.spreadMode.wireValue
-        "comicFlow" -> preferences.comic.flow.wireValue
-        "comicVerticalPaging" -> preferences.comic.verticalPaging.toString()
-        "comicStripInset" -> preferences.comic.stripInset.toString()
-        "comicStripGap" -> preferences.comic.stripGap.toString()
-        "comicTapLayout" -> preferences.comic.tapLayout.wireValue
-        "comicTurnSeconds" -> preferences.comic.turnSeconds.toString()
-        "comicScrollSpeed" -> preferences.comic.scrollSpeed.toString()
-        "pdfTurnSeconds" -> preferences.pdf.turnSeconds.toString()
-        "pdfScrollSpeed" -> preferences.pdf.scrollSpeed.toString()
         "comicBrightness" -> preferences.comic.brightness.toString()
         "comicContrast" -> preferences.comic.contrast.toString()
+        "comicStripInset" -> preferences.comic.stripInset.toString()
+        "comicStripGap" -> preferences.comic.stripGap.toString()
         "comicWhiteBalance" -> preferences.comic.whiteBalance.toString()
         "comicSharpen" -> preferences.comic.sharpen.toString()
         "comicDescreen" -> preferences.comic.descreen.toString()
-        "comicSkipRead" -> preferences.comic.skipRead.toString()
-        "comicSkipDuplicates" -> preferences.comic.skipDuplicates.toString()
-        "comicFlashOnTurn" -> preferences.comic.flashOnTurn.toString()
-        "comicSpread" -> preferences.comic.spreadMode.wireValue
+        "comicQuality" -> preferences.comic.imageVariant.wireValue
+        "pdfFit" -> preferences.pdf.fit.wireValue
+        "pdfZoom" -> preferences.pdf.zoom.toString()
+        "pdfPageWidth" -> preferences.pdf.pageWidth.toString()
+        "pdfPaper" -> preferences.pdf.paper.wireValue
+        "pdfPreserveColors" -> preferences.pdf.preserveColors.toString()
+        "textFlow" -> preferences.epub.flow.wireValue
+        "comicFlow" -> preferences.comic.flow.wireValue
+        "pdfFlow" -> preferences.pdf.flow.wireValue
+        "textWritingMode" -> preferences.epub.writingMode.wireValue
+        "textReadingProgression" -> preferences.epub.readingProgression.wireValue
         "comicDirection" -> preferences.comic.direction.wireValue
+        "textSpread" -> preferences.epub.spreadMode.wireValue
+        "comicSpread" -> preferences.comic.spreadMode.wireValue
+        "epubAnimation" -> preferences.epub.pageTurnAnimation.wireValue
+        "comicAnimation" -> preferences.comic.pageTurnAnimation.wireValue
+        "comicVerticalPaging" -> preferences.comic.verticalPaging.toString()
+        "comicFlashOnTurn" -> preferences.comic.flashOnTurn.toString()
         "comicFit" -> preferences.comic.imageFit.wireValue
         "comicWidePage" -> preferences.comic.widePageMode.wireValue
         "comicTrimMargins" -> preferences.comic.trimMargins.toString()
         "comicCoverSingle" -> preferences.comic.coverSingle.toString()
         "comicPageGap" -> preferences.comic.pageGap.toString()
-        "pdfFlow" -> preferences.pdf.flow.wireValue
         "pdfLockHorizontal" -> preferences.pdf.lockHorizontal.toString()
-        "pdfFit" -> preferences.pdf.fit.wireValue
         "pdfRotation" -> preferences.pdf.rotation.toString()
         "pdfCrop" -> preferences.pdf.cropMargins.wireValue
         "pdfCropLeft" -> preferences.pdf.cropLeft.toString()
         "pdfCropTop" -> preferences.pdf.cropTop.toString()
         "pdfCropRight" -> preferences.pdf.cropRight.toString()
         "pdfCropBottom" -> preferences.pdf.cropBottom.toString()
+        "swipePageTurn" -> preferences.interaction.swipePageTurn.toString()
+        "volumeKeyPageTurn" -> preferences.interaction.volumeKeyPageTurn.toString()
+        "progressStyle" -> preferences.display.progressStyle.wireValue
+        "showClock" -> preferences.display.showClock.toString()
+        "showTitle" -> preferences.epub.comfort.showTitle.toString()
+        "showChapter" -> preferences.epub.comfort.showChapter.toString()
+        "keepScreenAwake" -> preferences.interaction.keepScreenAwake.toString()
+        "comicTurnSeconds" -> preferences.comic.turnSeconds.toString()
+        "comicScrollSpeed" -> preferences.comic.scrollSpeed.toString()
+        "pdfTurnSeconds" -> preferences.pdf.turnSeconds.toString()
+        "pdfScrollSpeed" -> preferences.pdf.scrollSpeed.toString()
+        "speechSpeed" -> preferences.speech.speed.toString()
         "optimization" -> preferences.epub.optimization.enabled.toString()
         "deduplicateIndent" -> preferences.epub.optimization.deduplicateIndent.toString()
         "indentUnindented" -> preferences.epub.optimization.indentUnindented.toString()
-        "textReadingProgression" -> preferences.epub.readingProgression.wireValue
-        "textWritingMode" -> preferences.epub.writingMode.wireValue
-        "fineLineHeight" -> preferences.epub.lineHeight.toString()
-        "paragraphIndent" -> preferences.epub.typography.paragraphIndent.toString()
-        "fineIndent" -> preferences.epub.typography.paragraphIndent.toString()
-        "paragraphSpacing" -> preferences.epub.typography.paragraphSpacing.toString()
-        "fineSpacing" -> preferences.epub.typography.paragraphSpacing.toString()
-        "textAlign" -> preferences.epub.typography.textAlign.wireValue
-        "wordSpacing" -> preferences.epub.design.wordSpacing.toString()
-        "hyphens" -> preferences.epub.design.hyphens.toString()
-        "ligatures" -> preferences.epub.design.ligatures.toString()
-        "headingScale" -> preferences.epub.design.headingScale.toString()
-        "ruby" -> preferences.epub.design.ruby.toString()
-        "customMargins" -> preferences.epub.design.customMargins.toString()
-        "marginTop" -> preferences.epub.design.marginTop.toString()
-        "marginBottom" -> preferences.epub.design.marginBottom.toString()
-        "marginLeft" -> preferences.epub.design.marginLeft.toString()
-        "marginRight" -> preferences.epub.design.marginRight.toString()
-        "columnGap" -> preferences.epub.design.columnGap.toString()
-        "optimalLineLength" -> preferences.epub.design.optimalLineLength.toString()
-        "preservePublisherStyles" -> preferences.epub.typography.preservePublisherStyles.toString()
-        "comicQuality" -> preferences.comic.imageVariant.wireValue
-        "keyboardPageTurn" -> preferences.interaction.keyboardPageTurn.toString()
-        "volumeKeyPageTurn" -> preferences.interaction.volumeKeyPageTurn.toString()
+        "comicSkipRead" -> preferences.comic.skipRead.toString()
+        "comicSkipDuplicates" -> preferences.comic.skipDuplicates.toString()
         else -> ""
     }
 
@@ -110,89 +112,82 @@ data class ReaderSettingDefinition(
         "themeMode" -> preferences.copy(appearance = preferences.appearance.copy(themeMode = ReaderThemeMode.entries.first { it.wireValue == value }))
         "eInk" -> preferences.copy(appearance = preferences.appearance.copy(eInk = value.toBooleanStrict()))
         "imageFilter" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(imageFilter = ReaderIllustrationFilter.entries.first { it.wireValue == value })))
-        "speechSpeed" -> preferences.copy(speech = preferences.speech.copy(speed = value.toDouble()))
-        "quickFontSize" -> preferences.copy(epub = preferences.epub.copy(fontSize = value.toInt()))
         "lineHeight" -> preferences.copy(epub = preferences.epub.copy(lineHeight = value.toDouble()))
         "fontWeight" -> preferences.copy(epub = preferences.epub.copy(fontWeight = value.toInt()))
         "letterSpacing" -> preferences.copy(epub = preferences.epub.copy(letterSpacing = value.toDouble()))
-        "pageMargin" -> preferences.copy(epub = preferences.epub.copy(pageMargin = ReaderPageMargin.entries.first { it.wireValue == value }))
+        "preservePublisherStyles" -> preferences.copy(epub = preferences.epub.copy(typography = preferences.epub.typography.copy(preservePublisherStyles = value.toBooleanStrict())))
+        "paragraphIndent" -> preferences.copy(epub = preferences.epub.copy(typography = preferences.epub.typography.copy(paragraphIndent = value.toDouble())))
+        "paragraphSpacing" -> preferences.copy(epub = preferences.epub.copy(typography = preferences.epub.typography.copy(paragraphSpacing = value.toDouble())))
+        "textAlign" -> preferences.copy(epub = preferences.epub.copy(typography = preferences.epub.typography.copy(textAlign = ReaderTextAlignment.entries.first { it.wireValue == value })))
+        "headingScale" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(headingScale = value.toDouble())))
+        "ruby" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(ruby = value.toBooleanStrict())))
+        "wordSpacing" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(wordSpacing = value.toDouble())))
+        "hyphens" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(hyphens = value.toBooleanStrict())))
+        "ligatures" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(ligatures = value.toBooleanStrict())))
+        "pageMargin" -> preferences.copy(epub = preferences.epub.copy(pageMargin = if (value == "custom") preferences.epub.pageMargin else ReaderPageMargin.entries.first { it.wireValue == value }, design = preferences.epub.design.copy(customMargins = value == "custom")))
+        "marginTop" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(marginTop = value.toInt())))
+        "marginRight" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(marginRight = value.toInt())))
+        "marginBottom" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(marginBottom = value.toInt())))
+        "marginLeft" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(marginLeft = value.toInt())))
         "textPageWidth" -> preferences.copy(epub = preferences.epub.copy(pageWidth = value.toInt()))
+        "columnGap" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(columnGap = value.toInt())))
+        "optimalLineLength" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(optimalLineLength = value.toInt())))
         "comicPageWidth" -> preferences.copy(comic = preferences.comic.copy(pageWidth = value.toInt()))
         "comicZoom" -> preferences.copy(comic = preferences.comic.copy(zoom = value.toDouble()))
-        "pdfPageWidth" -> preferences.copy(pdf = preferences.pdf.copy(pageWidth = value.toInt()))
-        "pdfPaper" -> preferences.copy(pdf = preferences.pdf.copy(paper = ReaderPdfPaper.entries.first { it.wireValue == value }))
-        "pdfPreserveColors" -> preferences.copy(pdf = preferences.pdf.copy(preserveColors = value.toBooleanStrict()))
-        "pdfZoom" -> preferences.copy(pdf = preferences.pdf.copy(zoom = value.toDouble()))
-        "progressStyle" -> preferences.copy(display = preferences.display.copy(progressStyle = ReaderProgressStyle.entries.first { it.wireValue == value }))
-        "showClock" -> preferences.copy(display = preferences.display.copy(showClock = value.toBooleanStrict()))
-        "keepScreenAwake" -> preferences.copy(interaction = preferences.interaction.copy(keepScreenAwake = value.toBooleanStrict()))
-        "epubAnimation" -> preferences.copy(epub = preferences.epub.copy(pageTurnAnimation = ReaderPageTurnAnimation.entries.first { it.wireValue == value }))
-        "comicAnimation" -> preferences.copy(comic = preferences.comic.copy(pageTurnAnimation = ReaderPageTurnAnimation.entries.first { it.wireValue == value }))
-        "tapZones" -> preferences.copy(interaction = preferences.interaction.copy(tapZones = ReaderTapZones.entries.first { it.wireValue == value }))
-        "swipePageTurn" -> preferences.copy(interaction = preferences.interaction.copy(swipePageTurn = value.toBooleanStrict()))
-        "textFlow" -> preferences.copy(epub = preferences.epub.copy(flow = ReaderReadingMode.entries.first { it.wireValue == value }))
-        "textSpread" -> preferences.copy(epub = preferences.epub.copy(spreadMode = ReaderSpreadMode.entries.first { it.wireValue == value }))
-        "comicFlow" -> preferences.copy(comic = preferences.comic.copy(flow = ReaderReadingMode.entries.first { it.wireValue == value }))
-        "comicVerticalPaging" -> preferences.copy(comic = preferences.comic.copy(verticalPaging = value.toBooleanStrict()))
-        "comicStripInset" -> preferences.copy(comic = preferences.comic.copy(stripInset = value.toInt()))
-        "comicStripGap" -> preferences.copy(comic = preferences.comic.copy(stripGap = value.toInt()))
-        "comicTapLayout" -> preferences.copy(comic = preferences.comic.copy(tapLayout = ReaderComicTapLayout.entries.first { it.wireValue == value }))
-        "comicTurnSeconds" -> preferences.copy(comic = preferences.comic.copy(turnSeconds = value.toInt()))
-        "comicScrollSpeed" -> preferences.copy(comic = preferences.comic.copy(scrollSpeed = value.toInt()))
-        "pdfTurnSeconds" -> preferences.copy(pdf = preferences.pdf.copy(turnSeconds = value.toInt()))
-        "pdfScrollSpeed" -> preferences.copy(pdf = preferences.pdf.copy(scrollSpeed = value.toInt()))
         "comicBrightness" -> preferences.copy(comic = preferences.comic.copy(brightness = value.toInt()))
         "comicContrast" -> preferences.copy(comic = preferences.comic.copy(contrast = value.toInt()))
+        "comicStripInset" -> preferences.copy(comic = preferences.comic.copy(stripInset = value.toInt()))
+        "comicStripGap" -> preferences.copy(comic = preferences.comic.copy(stripGap = value.toInt()))
         "comicWhiteBalance" -> preferences.copy(comic = preferences.comic.copy(whiteBalance = value.toBooleanStrict()))
         "comicSharpen" -> preferences.copy(comic = preferences.comic.copy(sharpen = value.toBooleanStrict()))
         "comicDescreen" -> preferences.copy(comic = preferences.comic.copy(descreen = value.toBooleanStrict()))
-        "comicSkipRead" -> preferences.copy(comic = preferences.comic.copy(skipRead = value.toBooleanStrict()))
-        "comicSkipDuplicates" -> preferences.copy(comic = preferences.comic.copy(skipDuplicates = value.toBooleanStrict()))
-        "comicFlashOnTurn" -> preferences.copy(comic = preferences.comic.copy(flashOnTurn = value.toBooleanStrict()))
-        "comicSpread" -> preferences.copy(comic = preferences.comic.copy(spreadMode = ReaderComicSpreadMode.entries.first { it.wireValue == value }))
+        "comicQuality" -> preferences.copy(comic = preferences.comic.copy(imageVariant = ReaderComicImageVariant.entries.first { it.wireValue == value }))
+        "pdfFit" -> preferences.copy(pdf = preferences.pdf.copy(fit = ReaderPdfFit.entries.first { it.wireValue == value }, zoom = 1.0))
+        "pdfZoom" -> preferences.copy(pdf = preferences.pdf.copy(zoom = value.toDouble()))
+        "pdfPageWidth" -> preferences.copy(pdf = preferences.pdf.copy(pageWidth = value.toInt()))
+        "pdfPaper" -> preferences.copy(pdf = preferences.pdf.copy(paper = ReaderPdfPaper.entries.first { it.wireValue == value }))
+        "pdfPreserveColors" -> preferences.copy(pdf = preferences.pdf.copy(preserveColors = value.toBooleanStrict()))
+        "textFlow" -> preferences.copy(epub = preferences.epub.copy(flow = ReaderReadingMode.entries.first { it.wireValue == value }))
+        "comicFlow" -> preferences.copy(comic = preferences.comic.copy(flow = ReaderReadingMode.entries.first { it.wireValue == value }))
+        "pdfFlow" -> preferences.copy(pdf = preferences.pdf.copy(flow = ReaderPdfFlow.entries.first { it.wireValue == value }))
+        "textWritingMode" -> preferences.copy(epub = preferences.epub.copy(writingMode = ReaderWritingMode.entries.first { it.wireValue == value }))
+        "textReadingProgression" -> preferences.copy(epub = preferences.epub.copy(readingProgression = ReaderReadingProgression.entries.first { it.wireValue == value }))
         "comicDirection" -> preferences.copy(comic = preferences.comic.copy(direction = ReaderComicDirection.entries.first { it.wireValue == value }))
+        "textSpread" -> preferences.copy(epub = preferences.epub.copy(spreadMode = ReaderSpreadMode.entries.first { it.wireValue == value }))
+        "comicSpread" -> preferences.copy(comic = preferences.comic.copy(spreadMode = ReaderComicSpreadMode.entries.first { it.wireValue == value }))
+        "epubAnimation" -> preferences.copy(epub = preferences.epub.copy(pageTurnAnimation = ReaderPageTurnAnimation.entries.first { it.wireValue == value }))
+        "comicAnimation" -> preferences.copy(comic = preferences.comic.copy(pageTurnAnimation = ReaderPageTurnAnimation.entries.first { it.wireValue == value }))
+        "comicVerticalPaging" -> preferences.copy(comic = preferences.comic.copy(verticalPaging = value.toBooleanStrict()))
+        "comicFlashOnTurn" -> preferences.copy(comic = preferences.comic.copy(flashOnTurn = value.toBooleanStrict()))
         "comicFit" -> preferences.copy(comic = preferences.comic.copy(imageFit = ReaderComicImageFit.entries.first { it.wireValue == value }))
         "comicWidePage" -> preferences.copy(comic = preferences.comic.copy(widePageMode = ReaderComicWidePageMode.entries.first { it.wireValue == value }))
         "comicTrimMargins" -> preferences.copy(comic = preferences.comic.copy(trimMargins = value.toBooleanStrict()))
         "comicCoverSingle" -> preferences.copy(comic = preferences.comic.copy(coverSingle = value.toBooleanStrict()))
         "comicPageGap" -> preferences.copy(comic = preferences.comic.copy(pageGap = value.toInt()))
-        "pdfFlow" -> preferences.copy(pdf = preferences.pdf.copy(flow = ReaderPdfFlow.entries.first { it.wireValue == value }))
         "pdfLockHorizontal" -> preferences.copy(pdf = preferences.pdf.copy(lockHorizontal = value.toBooleanStrict()))
-        "pdfFit" -> preferences.copy(pdf = preferences.pdf.copy(fit = ReaderPdfFit.entries.first { it.wireValue == value }))
         "pdfRotation" -> preferences.copy(pdf = preferences.pdf.copy(rotation = value.toInt()))
         "pdfCrop" -> preferences.copy(pdf = preferences.pdf.copy(cropMargins = ReaderPdfCropMargins.entries.first { it.wireValue == value }))
         "pdfCropLeft" -> preferences.copy(pdf = preferences.pdf.copy(cropLeft = value.toInt()))
         "pdfCropTop" -> preferences.copy(pdf = preferences.pdf.copy(cropTop = value.toInt()))
         "pdfCropRight" -> preferences.copy(pdf = preferences.pdf.copy(cropRight = value.toInt()))
         "pdfCropBottom" -> preferences.copy(pdf = preferences.pdf.copy(cropBottom = value.toInt()))
+        "swipePageTurn" -> preferences.copy(interaction = preferences.interaction.copy(swipePageTurn = value.toBooleanStrict()))
+        "volumeKeyPageTurn" -> preferences.copy(interaction = preferences.interaction.copy(volumeKeyPageTurn = value.toBooleanStrict()))
+        "progressStyle" -> preferences.copy(display = preferences.display.copy(progressStyle = ReaderProgressStyle.entries.first { it.wireValue == value }))
+        "showClock" -> preferences.copy(display = preferences.display.copy(showClock = value.toBooleanStrict()))
+        "showTitle" -> preferences.copy(epub = preferences.epub.copy(comfort = preferences.epub.comfort.copy(showTitle = value.toBooleanStrict())))
+        "showChapter" -> preferences.copy(epub = preferences.epub.copy(comfort = preferences.epub.comfort.copy(showChapter = value.toBooleanStrict())))
+        "keepScreenAwake" -> preferences.copy(interaction = preferences.interaction.copy(keepScreenAwake = value.toBooleanStrict()))
+        "comicTurnSeconds" -> preferences.copy(comic = preferences.comic.copy(turnSeconds = value.toInt()))
+        "comicScrollSpeed" -> preferences.copy(comic = preferences.comic.copy(scrollSpeed = value.toInt()))
+        "pdfTurnSeconds" -> preferences.copy(pdf = preferences.pdf.copy(turnSeconds = value.toInt()))
+        "pdfScrollSpeed" -> preferences.copy(pdf = preferences.pdf.copy(scrollSpeed = value.toInt()))
+        "speechSpeed" -> preferences.copy(speech = preferences.speech.copy(speed = value.toDouble()))
         "optimization" -> preferences.copy(epub = preferences.epub.copy(optimization = preferences.epub.optimization.copy(enabled = value.toBooleanStrict())))
         "deduplicateIndent" -> preferences.copy(epub = preferences.epub.copy(optimization = preferences.epub.optimization.copy(deduplicateIndent = value.toBooleanStrict())))
         "indentUnindented" -> preferences.copy(epub = preferences.epub.copy(optimization = preferences.epub.optimization.copy(indentUnindented = value.toBooleanStrict())))
-        "textReadingProgression" -> preferences.copy(epub = preferences.epub.copy(readingProgression = ReaderReadingProgression.entries.first { it.wireValue == value }))
-        "textWritingMode" -> preferences.copy(epub = preferences.epub.copy(writingMode = ReaderWritingMode.entries.first { it.wireValue == value }))
-        "fineLineHeight" -> preferences.copy(epub = preferences.epub.copy(lineHeight = value.toDouble()))
-        "paragraphIndent" -> preferences.copy(epub = preferences.epub.copy(typography = preferences.epub.typography.copy(paragraphIndent = value.toDouble())))
-        "fineIndent" -> preferences.copy(epub = preferences.epub.copy(typography = preferences.epub.typography.copy(paragraphIndent = value.toDouble())))
-        "paragraphSpacing" -> preferences.copy(epub = preferences.epub.copy(typography = preferences.epub.typography.copy(paragraphSpacing = value.toDouble())))
-        "fineSpacing" -> preferences.copy(epub = preferences.epub.copy(typography = preferences.epub.typography.copy(paragraphSpacing = value.toDouble())))
-        "textAlign" -> preferences.copy(epub = preferences.epub.copy(typography = preferences.epub.typography.copy(textAlign = ReaderTextAlignment.entries.first { it.wireValue == value })))
-        "wordSpacing" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(wordSpacing = value.toDouble())))
-        "hyphens" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(hyphens = value.toBooleanStrict())))
-        "ligatures" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(ligatures = value.toBooleanStrict())))
-        "headingScale" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(headingScale = value.toDouble())))
-        "ruby" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(ruby = value.toBooleanStrict())))
-        "customMargins" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(customMargins = value.toBooleanStrict())))
-        "marginTop" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(marginTop = value.toInt())))
-        "marginBottom" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(marginBottom = value.toInt())))
-        "marginLeft" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(marginLeft = value.toInt())))
-        "marginRight" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(marginRight = value.toInt())))
-        "columnGap" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(columnGap = value.toInt())))
-        "optimalLineLength" -> preferences.copy(epub = preferences.epub.copy(design = preferences.epub.design.copy(optimalLineLength = value.toInt())))
-        "preservePublisherStyles" -> preferences.copy(epub = preferences.epub.copy(typography = preferences.epub.typography.copy(preservePublisherStyles = value.toBooleanStrict())))
-        "comicQuality" -> preferences.copy(comic = preferences.comic.copy(imageVariant = ReaderComicImageVariant.entries.first { it.wireValue == value }))
-        "keyboardPageTurn" -> preferences.copy(interaction = preferences.interaction.copy(keyboardPageTurn = value.toBooleanStrict()))
-        "volumeKeyPageTurn" -> preferences.copy(interaction = preferences.interaction.copy(volumeKeyPageTurn = value.toBooleanStrict()))
-        "reset" -> ReaderStyleLibrary.reset(preferences)
+        "comicSkipRead" -> preferences.copy(comic = preferences.comic.copy(skipRead = value.toBooleanStrict()))
+        "comicSkipDuplicates" -> preferences.copy(comic = preferences.comic.copy(skipDuplicates = value.toBooleanStrict()))
         else -> error("Unknown reader setting")
     }
 }
@@ -216,6 +211,7 @@ object ReaderSettingsCatalog {
         if (setting == null && definitions.isNotEmpty()) return ReaderControlAvailability.NotApplicable
         return resolveReaderState(
             control,
+            morphology,
             setting,
             capabilities,
             preferences,
@@ -241,6 +237,7 @@ object ReaderSettingsCatalog {
         val control = setting.control ?: return ReaderSettingState(ReaderControlAvailability.Available)
         return resolveReaderState(
             control,
+            morphology,
             setting,
             capabilities,
             preferences,
@@ -254,6 +251,7 @@ object ReaderSettingsCatalog {
 
     private fun resolveReaderState(
         control: ReaderControl,
+        morphology: ReaderMorphology,
         setting: ReaderSettingDefinition?,
         capabilities: ReaderCapabilities,
         preferences: ReaderPreferences,
@@ -264,7 +262,8 @@ object ReaderSettingsCatalog {
         canZoom: Boolean = true,
     ): ReaderSettingState {
         if (!ready) return ReaderSettingState(ReaderControlAvailability.TemporarilyUnavailable, "engineNotReady")
-        if (control in nativeUnavailable) return ReaderSettingState(ReaderControlAvailability.TemporarilyUnavailable, "publicationConstraint")
+        if (control !in capabilities.supportedControls && control in nativeUnavailable) return ReaderSettingState(ReaderControlAvailability.TemporarilyUnavailable, "publicationConstraint")
+        if (control == ReaderControl.Swipe && morphology == ReaderMorphology.Reflowable && !capabilities.supportsSwipeToggle) return ReaderSettingState(ReaderControlAvailability.NotImplemented, "fixedTextSwipe")
         if (control !in capabilities.supportedControls) return ReaderSettingState(ReaderControlAvailability.NotImplemented, "notImplemented")
         val rules = setting?.availabilityRules.orEmpty()
         return when {
@@ -292,6 +291,8 @@ object ReaderSettingsCatalog {
                 ReaderSettingState(ReaderControlAvailability.TemporarilyUnavailable, "optimizationDisabled")
             "publisherStylesOff" in rules && preferences.epub.typography.preservePublisherStyles ->
                 ReaderSettingState(ReaderControlAvailability.TemporarilyUnavailable, "publisherStylesActive")
+            control in nativeUnavailable ->
+                ReaderSettingState(ReaderControlAvailability.TemporarilyUnavailable, "publicationConstraint")
             else -> ReaderSettingState(ReaderControlAvailability.Available)
         }
     }
@@ -300,31 +301,33 @@ object ReaderSettingsCatalog {
         ReaderSettingSection("top", "appearance", "reader.catalog.section.top", "", "", false),
         ReaderSettingSection("themeDetails", "appearance", "reader.catalog.section.themeDetails", "主题与插图", "Themes and illustrations", false),
         ReaderSettingSection("textAppearance", "appearance", "reader.catalog.section.textAppearance", "文字外观", "Text Appearance", false),
+        ReaderSettingSection("paragraph", "appearance", "reader.catalog.section.paragraph", "段落与内容样式", "Paragraph and Content Styles", true),
+        ReaderSettingSection("western", "appearance", "reader.catalog.section.western", "英文排版", "Latin text", true),
+        ReaderSettingSection("measure", "appearance", "reader.catalog.section.measure", "页边距与行宽", "Margins and line length", false),
         ReaderSettingSection("comicAppearance", "appearance", "reader.catalog.section.comicAppearance", "画面外观", "Image Appearance", false),
+        ReaderSettingSection("comicImage", "appearance", "reader.catalog.section.comicImage", "漫画画面", "Comic Images", true),
         ReaderSettingSection("pdfAppearance", "appearance", "reader.catalog.section.pdfAppearance", "页面外观", "Page Appearance", false),
-        ReaderSettingSection("interface", "settings", "reader.catalog.section.interface", "阅读界面", "Reader Interface", false),
-        ReaderSettingSection("turning", "settings", "reader.catalog.section.turning", "翻页设置", "Page Turning", false),
-        ReaderSettingSection("layout", "settings", "reader.catalog.section.layout", "排版", "Layout", false),
+        ReaderSettingSection("layout", "settings", "reader.catalog.section.layout", "阅读方式与页面", "Reading mode and pages", false),
+        ReaderSettingSection("turning", "settings", "reader.catalog.section.turning", "操作设置", "Controls", false),
+        ReaderSettingSection("interface", "settings", "reader.catalog.section.interface", "状态栏信息", "Status bar", false),
+        ReaderSettingSection("screen", "settings", "reader.catalog.section.screen", "屏幕", "Screen", false),
+        ReaderSettingSection("automatic", "settings", "reader.catalog.section.automatic", "自动阅读", "Auto-read", false),
         ReaderSettingSection("speech", "settings", "reader.catalog.section.speech", "听书", "Listening", false),
         ReaderSettingSection("optimization", "settings", "reader.catalog.section.optimization", "智能优化", "Smart Optimization", false),
-        ReaderSettingSection("textLayoutAdvanced", "settings", "reader.catalog.section.textLayoutAdvanced", "文字排版", "Text Layout", true),
-        ReaderSettingSection("paragraph", "settings", "reader.catalog.section.paragraph", "段落与内容样式", "Paragraph and Content Styles", true),
-        ReaderSettingSection("western", "settings", "reader.catalog.section.western", "英文排版", "Latin text", true),
-        ReaderSettingSection("measure", "settings", "reader.catalog.section.measure", "页边距与行宽", "Margins and line length", true),
-        ReaderSettingSection("comicImage", "settings", "reader.catalog.section.comicImage", "漫画画面", "Comic Images", true),
-        ReaderSettingSection("operations", "settings", "reader.catalog.section.operations", "操作方式", "Controls", true),
+        ReaderSettingSection("operations", "settings", "reader.catalog.section.operations", "换卷设置", "Volume navigation", false),
         ReaderSettingSection("reset", "settings", "reader.catalog.section.reset", "", "", false),
     )
     val sections = androidSections
     val availabilityReasons: Map<String, ReaderAvailabilityReasonDefinition> = mapOf(
         "engineNotReady" to ReaderAvailabilityReasonDefinition("engineNotReady", "reader.catalog.reason.engineNotReady", "阅读引擎尚未就绪", "The reader engine is not ready yet"),
+        "fixedTextSwipe" to ReaderAvailabilityReasonDefinition("fixedTextSwipe", "reader.catalog.reason.fixedTextSwipe", "文本阅读始终支持滑动翻页。漫画和 PDF 的滑动设置会保留。", "Swipe is always on for text. Your swipe setting for comics and PDFs is preserved."),
         "notImplemented" to ReaderAvailabilityReasonDefinition("notImplemented", "reader.catalog.reason.notImplemented", "当前平台尚未实现", "Not implemented on this platform"),
         "publicationConstraint" to ReaderAvailabilityReasonDefinition("publicationConstraint", "reader.catalog.reason.publicationConstraint", "当前出版物不支持此设置", "This publication does not support the setting"),
         "narrowViewport" to ReaderAvailabilityReasonDefinition("narrowViewport", "reader.catalog.reason.narrowViewport", "可用宽度不大于 640 时自动使用全宽", "Full width is used when the available width is 640 or less"),
         "scrollingMode" to ReaderAvailabilityReasonDefinition("scrollingMode", "reader.catalog.reason.scrollingMode", "滚动模式下暂不可用", "Temporarily unavailable while scrolling"),
         "requiresDoubleSpread" to ReaderAvailabilityReasonDefinition("requiresDoubleSpread", "reader.catalog.reason.requiresDoubleSpread", "仅在双页模式下可用", "Available only in two-page mode"),
         "optimizationDisabled" to ReaderAvailabilityReasonDefinition("optimizationDisabled", "reader.catalog.reason.optimizationDisabled", "请先开启智能优化", "Turn on Smart Optimization first"),
-        "publisherStylesActive" to ReaderAvailabilityReasonDefinition("publisherStylesActive", "reader.catalog.reason.publisherStylesActive", "出版方样式开启时由出版物控制", "Controlled by the publication while Publisher Styles is on"),
+        "publisherStylesActive" to ReaderAvailabilityReasonDefinition("publisherStylesActive", "reader.catalog.reason.publisherStylesActive", "关闭“出版方样式”后可调整", "Turn off Publisher Styles to adjust this setting."),
         "wakeLockUnavailable" to ReaderAvailabilityReasonDefinition("wakeLockUnavailable", "reader.catalog.reason.wakeLockUnavailable", "当前环境不支持保持屏幕唤醒", "The current environment does not support keeping the screen awake"),
         "zoomUnavailable" to ReaderAvailabilityReasonDefinition("zoomUnavailable", "reader.catalog.reason.zoomUnavailable", "当前阅读器不支持可配置缩放", "The current reader does not support configurable zoom"),
         "tintedPaperRequired" to ReaderAvailabilityReasonDefinition("tintedPaperRequired", "reader.catalog.reason.tintedPaperRequired", "选择暖纸或暗纸后可用", "Available with warm or dark paper"),
@@ -332,103 +335,95 @@ object ReaderSettingsCatalog {
         "verticalWritingMode" to ReaderAvailabilityReasonDefinition("verticalWritingMode", "reader.catalog.reason.verticalWritingMode", "竖排模式使用滚动阅读", "Vertical text uses scrolling mode"),
     )
     val androidSettings: List<ReaderSettingDefinition> = listOf(
-        ReaderSettingDefinition("brightness", "reader.catalog.brightness", "top", "", "library", "阅读亮度", "Brightness", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("fontSize", "reader.catalog.fontSize", "top", "", "number", "字号", "Font Size", ReaderControl.FontSize, listOf(ReaderMorphology.Reflowable), listOf(), 14.0, 30.0, 1.0, setOf()),
-        ReaderSettingDefinition("theme", "reader.catalog.theme", "top", "", "choice", "主题", "Theme", ReaderControl.Theme, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(ReaderSettingOption("day", "reader.catalog.option.READER_THEME_OPTIONS.day", "白天", "Light"), ReaderSettingOption("warm", "reader.catalog.option.READER_THEME_OPTIONS.warm", "暖色", "Warm"), ReaderSettingOption("green", "reader.catalog.option.READER_THEME_OPTIONS.green", "护眼绿", "Sage green"), ReaderSettingOption("night", "reader.catalog.option.READER_THEME_OPTIONS.night", "夜间", "Dark"), ReaderSettingOption("black", "reader.catalog.option.READER_THEME_OPTIONS.black", "纯黑", "Black")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("fontFamily", "reader.catalog.fontFamily", "themeDetails", "", "choice", "字体", "Font", ReaderControl.FontFamily, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("pingfang", "reader.catalog.option.READER_FONT_FAMILY_OPTIONS.pingfang", "苹方", "PingFang"), ReaderSettingOption("songti", "reader.catalog.option.READER_FONT_FAMILY_OPTIONS.songti", "宋体", "Songti"), ReaderSettingOption("kaiti", "reader.catalog.option.READER_FONT_FAMILY_OPTIONS.kaiti", "楷体", "Kaiti")), 0.0, 0.0, 0.0, setOf("publisherStylesOff")),
-        ReaderSettingDefinition("localFonts", "reader.catalog.localFonts", "themeDetails", "", "library", "中英文字体", "Chinese and Latin fonts", ReaderControl.FontFamily, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf("textLayout")),
-        ReaderSettingDefinition("customThemes", "reader.catalog.customThemes", "themeDetails", "", "library", "自定义主题", "Custom themes", ReaderControl.Theme, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf("textLayout")),
-        ReaderSettingDefinition("themeMode", "reader.catalog.themeMode", "themeDetails", "", "toggle", "跟随系统明暗", "Follow System Appearance", ReaderControl.SystemTheme, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("eInk", "reader.catalog.eInk", "themeDetails", "", "toggle", "墨水屏模式", "E Ink mode", ReaderControl.Theme, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("imageFilter", "reader.catalog.imageFilter", "themeDetails", "", "choice", "夜间插图", "Night illustrations", ReaderControl.Theme, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("original", "reader.catalog.option.READER_ILLUSTRATION_OPTIONS.original", "原色", "Original"), ReaderSettingOption("darken", "reader.catalog.option.READER_ILLUSTRATION_OPTIONS.darken", "压暗", "Dim"), ReaderSettingOption("invert", "reader.catalog.option.READER_ILLUSTRATION_OPTIONS.invert", "反色", "Invert")), 0.0, 0.0, 0.0, setOf("textLayout")),
-        ReaderSettingDefinition("speechSpeed", "reader.catalog.speechSpeed", "speech", "speech", "stepper", "语速", "Speed", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("speechVoice", "reader.catalog.speechVoice", "speech", "speech", "voice", "音色", "Voice", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("quickFontSize", "reader.catalog.quickFontSize", "textAppearance", "textAppearance", "choice", "快捷字号", "Quick Font Size", ReaderControl.FontSize, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("16", "reader.catalog.option.READER_FONT_SIZE_OPTIONS.16", "小", "Small"), ReaderSettingOption("18", "reader.catalog.option.READER_FONT_SIZE_OPTIONS.18", "中", "Medium"), ReaderSettingOption("22", "reader.catalog.option.READER_FONT_SIZE_OPTIONS.22", "大", "Large")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("lineHeight", "reader.catalog.lineHeight", "textAppearance", "textAppearance", "choice", "行距", "Line Height", ReaderControl.LineHeight, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("1.6", "reader.catalog.option.READER_LINE_HEIGHT_OPTIONS.1.6", "小", "Small"), ReaderSettingOption("1.9", "reader.catalog.option.READER_LINE_HEIGHT_OPTIONS.1.9", "中", "Medium"), ReaderSettingOption("2.2", "reader.catalog.option.READER_LINE_HEIGHT_OPTIONS.2.2", "大", "Large")), 1.4, 2.4, 0.1, setOf("publisherStylesOff")),
-        ReaderSettingDefinition("fontWeight", "reader.catalog.fontWeight", "textAppearance", "textAppearance", "choice", "字重", "Font Weight", ReaderControl.FontWeight, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("400", "reader.catalog.option.READER_FONT_WEIGHT_OPTIONS.400", "常规", "Regular"), ReaderSettingOption("500", "reader.catalog.option.READER_FONT_WEIGHT_OPTIONS.500", "中等", "Medium"), ReaderSettingOption("700", "reader.catalog.option.READER_FONT_WEIGHT_OPTIONS.700", "粗体", "Bold")), 0.0, 0.0, 0.0, setOf("publisherStylesOff")),
-        ReaderSettingDefinition("letterSpacing", "reader.catalog.letterSpacing", "textAppearance", "textAppearance", "choice", "字间距", "Letter Spacing", ReaderControl.LetterSpacing, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("-0.02", "reader.catalog.option.READER_LETTER_SPACING_OPTIONS.-0.02", "紧凑", "Compact"), ReaderSettingOption("0", "reader.catalog.option.READER_LETTER_SPACING_OPTIONS.0", "标准", "Standard"), ReaderSettingOption("0.04", "reader.catalog.option.READER_LETTER_SPACING_OPTIONS.0.04", "舒展", "Expanded"), ReaderSettingOption("0.08", "reader.catalog.option.READER_LETTER_SPACING_OPTIONS.0.08", "宽松", "Loose")), -0.02, 0.08, 0.01, setOf("publisherStylesOff")),
-        ReaderSettingDefinition("pageMargin", "reader.catalog.pageMargin", "textAppearance", "textAppearance", "choice", "页边距", "Page Margins", ReaderControl.PageMargins, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("narrow", "reader.catalog.option.READER_PAGE_MARGIN_OPTIONS.narrow", "窄", "Narrow"), ReaderSettingOption("standard", "reader.catalog.option.READER_PAGE_MARGIN_OPTIONS.standard", "标准", "Standard"), ReaderSettingOption("wide", "reader.catalog.option.READER_PAGE_MARGIN_OPTIONS.wide", "宽", "Wide")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("textPageWidth", "reader.catalog.textPageWidth", "textAppearance", "textAppearance", "number", "页宽", "Page Width", ReaderControl.PageWidth, listOf(ReaderMorphology.Reflowable), listOf(), 600.0, 1350.0, 10.0, setOf("wideViewport")),
-        ReaderSettingDefinition("comicPageWidth", "reader.catalog.comicPageWidth", "comicAppearance", "comicAppearance", "number", "页宽", "Page Width", ReaderControl.PageWidth, listOf(ReaderMorphology.Comic), listOf(), 600.0, 1350.0, 10.0, setOf("wideViewport")),
-        ReaderSettingDefinition("comicZoom", "reader.catalog.comicZoom", "comicAppearance", "comicAppearance", "number", "缩放", "Zoom", ReaderControl.ComicZoom, listOf(ReaderMorphology.Comic), listOf(), 0.6, 2.4, 0.1, setOf("zoom")),
-        ReaderSettingDefinition("pdfPageWidth", "reader.catalog.pdfPageWidth", "pdfAppearance", "pdfAppearance", "number", "页宽", "Page Width", ReaderControl.PageWidth, listOf(ReaderMorphology.Pdf), listOf(), 600.0, 1350.0, 10.0, setOf("wideViewport")),
-        ReaderSettingDefinition("pdfPaper", "reader.catalog.pdfPaper", "pdfAppearance", "pdfAppearance", "choice", "纸面颜色", "Paper Color", ReaderControl.PdfPaper, listOf(ReaderMorphology.Pdf), listOf(ReaderSettingOption("auto", "reader.catalog.option.READER_PDF_PAPER_OPTIONS.auto", "跟随主题", "Theme"), ReaderSettingOption("original", "reader.catalog.option.READER_PDF_PAPER_OPTIONS.original", "原色", "Original"), ReaderSettingOption("warm", "reader.catalog.option.READER_PDF_PAPER_OPTIONS.warm", "暖纸", "Warm"), ReaderSettingOption("dark", "reader.catalog.option.READER_PDF_PAPER_OPTIONS.dark", "暗纸", "Dark")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("pdfPreserveColors", "reader.catalog.pdfPreserveColors", "pdfAppearance", "pdfAppearance", "toggle", "保留彩色", "Preserve Colors", ReaderControl.PdfPreserveColors, listOf(ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf("tintedPdfPaper")),
-        ReaderSettingDefinition("pdfZoom", "reader.catalog.pdfZoom", "pdfAppearance", "pdfAppearance", "number", "缩放", "Zoom", ReaderControl.PdfZoom, listOf(ReaderMorphology.Pdf), listOf(), 0.6, 5.0, 0.1, setOf("zoom")),
-        ReaderSettingDefinition("progressStyle", "reader.catalog.progressStyle", "interface", "", "choice", "进度显示", "Progress Display", ReaderControl.ProgressStyle, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(ReaderSettingOption("auto", "reader.catalog.option.READER_PROGRESS_STYLE_OPTIONS.auto", "自动", "Auto"), ReaderSettingOption("percent", "reader.catalog.option.READER_PROGRESS_STYLE_OPTIONS.percent", "百分比", "Percentage"), ReaderSettingOption("position", "reader.catalog.option.READER_PROGRESS_STYLE_OPTIONS.position", "当前位置", "Current Location"), ReaderSettingOption("remaining", "reader.catalog.option.READER_PROGRESS_STYLE_OPTIONS.remaining", "剩余量", "Remaining"), ReaderSettingOption("hidden", "reader.catalog.option.READER_PROGRESS_STYLE_OPTIONS.hidden", "隐藏", "Hidden")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("showClock", "reader.catalog.showClock", "interface", "", "toggle", "常显时钟", "Always Show Clock", ReaderControl.Clock, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("statusItems", "reader.catalog.statusItems", "interface", "", "library", "状态栏信息", "Status bar items", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("keepScreenAwake", "reader.catalog.keepScreenAwake", "interface", "", "toggle", "保持屏幕唤醒", "Keep Screen Awake", ReaderControl.KeepAwake, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf("wakeLock")),
-        ReaderSettingDefinition("comicDoubleTap", "reader.catalog.comicDoubleTap", "turning", "", "choice", "双击操作", "Double-tap Action", null, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("off", "reader.catalog.option.READER_COMIC_DOUBLE_TAP_OPTIONS.off", "关闭", "Off"), ReaderSettingOption("zoom", "reader.catalog.option.READER_COMIC_DOUBLE_TAP_OPTIONS.zoom", "放大", "Zoom"), ReaderSettingOption("guide", "reader.catalog.option.READER_COMIC_DOUBLE_TAP_OPTIONS.guide", "逐格阅读", "Guided Reading")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("autoRead", "reader.catalog.autoRead", "turning", "", "action", "自动阅读", "Auto-read", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("epubAnimation", "reader.catalog.epubAnimation", "turning", "turning", "choice", "动画", "Animation", ReaderControl.CommandAnimation, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("slide", "reader.catalog.option.READER_PAGE_TURN_ANIMATION_OPTIONS.slide", "平移", "Slide"), ReaderSettingOption("off", "reader.catalog.option.READER_PAGE_TURN_ANIMATION_OPTIONS.off", "关闭", "Off")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("comicAnimation", "reader.catalog.comicAnimation", "turning", "turning", "choice", "动画", "Animation", ReaderControl.CommandAnimation, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("slide", "reader.catalog.option.READER_PAGE_TURN_ANIMATION_OPTIONS.slide", "平移", "Slide"), ReaderSettingOption("off", "reader.catalog.option.READER_PAGE_TURN_ANIMATION_OPTIONS.off", "关闭", "Off")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("tapZones", "reader.catalog.tapZones", "turning", "turning", "choice", "点击区域", "Tap Zones", ReaderControl.TapZones, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(ReaderSettingOption("standard", "reader.catalog.option.READER_TAP_ZONE_OPTIONS.standard", "标准", "Standard"), ReaderSettingOption("reversed", "reader.catalog.option.READER_TAP_ZONE_OPTIONS.reversed", "反向", "Reversed"), ReaderSettingOption("disabled", "reader.catalog.option.READER_TAP_ZONE_OPTIONS.disabled", "关闭", "Off")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("inputBindings", "reader.catalog.inputBindings", "turning", "", "library", "自定义操作", "Custom controls", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("swipePageTurn", "reader.catalog.swipePageTurn", "turning", "turning", "toggle", "滑动翻页", "Swipe to Turn Pages", ReaderControl.Swipe, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("textFlow", "reader.catalog.textFlow", "layout", "layout", "choice", "阅读方式", "Reading Mode", ReaderControl.ReadingMode, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("paginated", "reader.catalog.option.READER_FLOW_OPTIONS.paginated", "分页", "Paginated"), ReaderSettingOption("scrolled", "reader.catalog.option.READER_FLOW_OPTIONS.scrolled", "滚动", "Scroll")), 0.0, 0.0, 0.0, setOf("horizontalWritingMode")),
-        ReaderSettingDefinition("textSpread", "reader.catalog.textSpread", "layout", "layout", "choice", "页面", "Pages", ReaderControl.Spread, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("auto", "reader.catalog.option.READER_TEXT_SPREAD_MODE_OPTIONS.auto", "自动", "Auto"), ReaderSettingOption("single", "reader.catalog.option.READER_TEXT_SPREAD_MODE_OPTIONS.single", "单页", "Single Page"), ReaderSettingOption("double", "reader.catalog.option.READER_TEXT_SPREAD_MODE_OPTIONS.double", "双页", "Two Pages")), 0.0, 0.0, 0.0, setOf("paginatedReflowable", "horizontalWritingMode")),
-        ReaderSettingDefinition("comicFlow", "reader.catalog.comicFlow", "layout", "layout", "choice", "阅读方式", "Reading Mode", ReaderControl.ReadingMode, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("paginated", "reader.catalog.option.READER_COMIC_FLOW_OPTIONS.paginated", "分页", "Paginated"), ReaderSettingOption("scrolled", "reader.catalog.option.READER_COMIC_FLOW_OPTIONS.scrolled", "竖向连续", "Vertical Continuous")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("comicVerticalPaging", "reader.catalog.comicVerticalPaging", "layout", "layout", "toggle", "纵向逐页翻动", "Vertical page turns", ReaderControl.ComicVerticalPaging, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf("paginatedComic")),
-        ReaderSettingDefinition("comicStripInset", "reader.catalog.comicStripInset", "comicAppearance", "comicAppearance", "number", "条漫两侧留白", "Strip side margins", ReaderControl.ComicStripInset, listOf(ReaderMorphology.Comic), listOf(), 0.0, 64.0, 2.0, setOf()),
-        ReaderSettingDefinition("comicStripGap", "reader.catalog.comicStripGap", "comicAppearance", "comicAppearance", "number", "条漫上下页距", "Strip page gap", ReaderControl.ComicStripGap, listOf(ReaderMorphology.Comic), listOf(), 0.0, 80.0, 2.0, setOf()),
-        ReaderSettingDefinition("comicTapLayout", "reader.catalog.comicTapLayout", "turning", "turning", "choice", "漫画点击区域", "Comic tap layout", ReaderControl.ComicTapLayout, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("edges", "reader.catalog.option.READER_COMIC_TAP_LAYOUT_OPTIONS.edges", "边缘", "Edges"), ReaderSettingOption("left", "reader.catalog.option.READER_COMIC_TAP_LAYOUT_OPTIONS.left", "左手 L 形", "Left L"), ReaderSettingOption("right", "reader.catalog.option.READER_COMIC_TAP_LAYOUT_OPTIONS.right", "右手 L 形", "Right L"), ReaderSettingOption("grid", "reader.catalog.option.READER_COMIC_TAP_LAYOUT_OPTIONS.grid", "九宫格", "Grid")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("comicTurnSeconds", "reader.catalog.comicTurnSeconds", "turning", "turning", "number", "自动翻页间隔（秒）", "Page turn interval (s)", ReaderControl.ComicTurnSeconds, listOf(ReaderMorphology.Comic), listOf(), 1.0, 120.0, 1.0, setOf()),
-        ReaderSettingDefinition("comicScrollSpeed", "reader.catalog.comicScrollSpeed", "turning", "turning", "number", "自动滚动速度（每秒像素）", "Scroll speed (px/s)", ReaderControl.ComicScrollSpeed, listOf(ReaderMorphology.Comic), listOf(), 5.0, 300.0, 1.0, setOf()),
-        ReaderSettingDefinition("pdfTurnSeconds", "reader.catalog.pdfTurnSeconds", "turning", "turning", "number", "自动翻页间隔（秒）", "Page turn interval (s)", ReaderControl.PdfTurnSeconds, listOf(ReaderMorphology.Pdf), listOf(), 1.0, 120.0, 1.0, setOf()),
-        ReaderSettingDefinition("pdfScrollSpeed", "reader.catalog.pdfScrollSpeed", "turning", "turning", "number", "自动滚动速度（每秒像素）", "Scroll speed (px/s)", ReaderControl.PdfScrollSpeed, listOf(ReaderMorphology.Pdf), listOf(), 5.0, 300.0, 1.0, setOf()),
-        ReaderSettingDefinition("comicBrightness", "reader.catalog.comicBrightness", "comicAppearance", "comicAppearance", "number", "画面亮度（%）", "Image brightness (%)", ReaderControl.ComicBrightness, listOf(ReaderMorphology.Comic), listOf(), 10.0, 180.0, 5.0, setOf()),
-        ReaderSettingDefinition("comicContrast", "reader.catalog.comicContrast", "comicAppearance", "comicAppearance", "number", "画面对比度（%）", "Image contrast (%)", ReaderControl.ComicContrast, listOf(ReaderMorphology.Comic), listOf(), 20.0, 220.0, 5.0, setOf()),
-        ReaderSettingDefinition("comicWhiteBalance", "reader.catalog.comicWhiteBalance", "comicImage", "advanced", "toggle", "校正泛黄纸色", "Neutralize yellow paper", ReaderControl.ComicWhiteBalance, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("comicSharpen", "reader.catalog.comicSharpen", "comicImage", "advanced", "toggle", "锐化线条", "Sharpen lines", ReaderControl.ComicSharpen, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("comicDescreen", "reader.catalog.comicDescreen", "comicImage", "advanced", "toggle", "减轻网纹", "Reduce moiré", ReaderControl.ComicDescreen, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("comicSkipRead", "reader.catalog.comicSkipRead", "operations", "advanced", "toggle", "换卷时跳过已读完的卷", "Skip finished volumes", ReaderControl.ComicSkipRead, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("comicSkipDuplicates", "reader.catalog.comicSkipDuplicates", "operations", "advanced", "toggle", "换卷时跳过重复卷号", "Skip duplicate volume numbers", ReaderControl.ComicSkipDuplicates, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("comicFlashOnTurn", "reader.catalog.comicFlashOnTurn", "turning", "turning", "toggle", "翻页时刷新墨水屏", "Flash screen on page turn", ReaderControl.ComicFlashOnTurn, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("comicSpread", "reader.catalog.comicSpread", "layout", "layout", "choice", "模式", "Mode", ReaderControl.Spread, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("single", "reader.catalog.option.READER_SPREAD_MODE_OPTIONS.single", "单页", "Single Page"), ReaderSettingOption("double", "reader.catalog.option.READER_SPREAD_MODE_OPTIONS.double", "双页", "Two Pages")), 0.0, 0.0, 0.0, setOf("paginatedComic")),
-        ReaderSettingDefinition("comicDirection", "reader.catalog.comicDirection", "layout", "layout", "choice", "方向", "Direction", ReaderControl.ComicDirection, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("ltr", "reader.catalog.option.READER_COMIC_DIRECTION_OPTIONS.ltr", "左至右", "Left to Right"), ReaderSettingOption("rtl", "reader.catalog.option.READER_COMIC_DIRECTION_OPTIONS.rtl", "右至左", "Right to Left")), 0.0, 0.0, 0.0, setOf("paginatedComic")),
-        ReaderSettingDefinition("comicFit", "reader.catalog.comicFit", "layout", "layout", "choice", "适配", "Fit", ReaderControl.ComicFit, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("width", "reader.catalog.option.READER_COMIC_IMAGE_FIT_OPTIONS.width", "宽度", "Width"), ReaderSettingOption("height", "reader.catalog.option.READER_COMIC_IMAGE_FIT_OPTIONS.height", "高度", "Height"), ReaderSettingOption("contain", "reader.catalog.option.READER_COMIC_IMAGE_FIT_OPTIONS.contain", "完整", "Complete"), ReaderSettingOption("original", "reader.catalog.option.READER_COMIC_IMAGE_FIT_OPTIONS.original", "原始", "Original")), 0.0, 0.0, 0.0, setOf("paginatedComic")),
-        ReaderSettingDefinition("comicWidePage", "reader.catalog.comicWidePage", "layout", "layout", "choice", "宽图阅读", "Wide pages", ReaderControl.ComicWidePage, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("whole", "reader.catalog.option.READER_COMIC_WIDE_PAGE_OPTIONS.whole", "整图", "Whole page"), ReaderSettingOption("ltr", "reader.catalog.option.READER_COMIC_WIDE_PAGE_OPTIONS.ltr", "先左后右", "Left half first"), ReaderSettingOption("rtl", "reader.catalog.option.READER_COMIC_WIDE_PAGE_OPTIONS.rtl", "先右后左", "Right half first")), 0.0, 0.0, 0.0, setOf("paginatedComic")),
-        ReaderSettingDefinition("comicTrimMargins", "reader.catalog.comicTrimMargins", "layout", "layout", "toggle", "自动裁去黑白边", "Trim black and white margins", ReaderControl.ComicTrimMargins, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("comicCoverSingle", "reader.catalog.comicCoverSingle", "layout", "layout", "toggle", "双页时封面单独显示", "Show Cover Separately in Two-page Mode", ReaderControl.ComicCoverSingle, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf("paginatedComic", "doubleComicSpread")),
-        ReaderSettingDefinition("comicPageGap", "reader.catalog.comicPageGap", "layout", "layout", "choice", "页间距", "Page Gap", ReaderControl.ComicPageGap, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("0", "reader.catalog.option.READER_PAGE_GAP_OPTIONS.0", "无", "None"), ReaderSettingOption("8", "reader.catalog.option.READER_PAGE_GAP_OPTIONS.8", "8px", "8px"), ReaderSettingOption("16", "reader.catalog.option.READER_PAGE_GAP_OPTIONS.16", "16px", "16px"), ReaderSettingOption("24", "reader.catalog.option.READER_PAGE_GAP_OPTIONS.24", "24px", "24px")), 0.0, 0.0, 0.0, setOf("paginatedComic", "doubleComicSpread")),
-        ReaderSettingDefinition("pdfFlow", "reader.catalog.pdfFlow", "layout", "layout", "choice", "阅读方式", "Reading Mode", ReaderControl.PdfFlow, listOf(ReaderMorphology.Pdf), listOf(ReaderSettingOption("paged", "reader.catalog.option.READER_PDF_FLOW_OPTIONS.paged", "单页", "Single Page"), ReaderSettingOption("continuous", "reader.catalog.option.READER_PDF_FLOW_OPTIONS.continuous", "连续纵向", "Continuous")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("pdfLockHorizontal", "reader.catalog.pdfLockHorizontal", "layout", "layout", "toggle", "锁定横向滚动", "Lock Horizontal Scrolling", ReaderControl.PdfLockHorizontal, listOf(ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("pdfFit", "reader.catalog.pdfFit", "layout", "layout", "choice", "适配", "Fit", ReaderControl.PdfFit, listOf(ReaderMorphology.Pdf), listOf(ReaderSettingOption("width", "reader.catalog.option.READER_PDF_FIT_OPTIONS.width", "宽度", "Width"), ReaderSettingOption("page", "reader.catalog.option.READER_PDF_FIT_OPTIONS.page", "整页", "Full Page")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("pdfRotation", "reader.catalog.pdfRotation", "layout", "layout", "choice", "页面旋转", "Page Rotation", ReaderControl.PdfRotation, listOf(ReaderMorphology.Pdf), listOf(ReaderSettingOption("0", "reader.catalog.option.READER_PDF_ROTATION_OPTIONS.0", "0°", "0°"), ReaderSettingOption("90", "reader.catalog.option.READER_PDF_ROTATION_OPTIONS.90", "90°", "90°"), ReaderSettingOption("180", "reader.catalog.option.READER_PDF_ROTATION_OPTIONS.180", "180°", "180°"), ReaderSettingOption("270", "reader.catalog.option.READER_PDF_ROTATION_OPTIONS.270", "270°", "270°")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("pdfCrop", "reader.catalog.pdfCrop", "layout", "layout", "choice", "页面裁边", "Crop Margins", ReaderControl.PdfCrop, listOf(ReaderMorphology.Pdf), listOf(ReaderSettingOption("off", "reader.catalog.option.READER_PDF_CROP_OPTIONS.off", "关闭", "Off"), ReaderSettingOption("auto", "reader.catalog.option.READER_PDF_CROP_OPTIONS.auto", "自动", "Auto"), ReaderSettingOption("manual", "reader.catalog.option.READER_PDF_CROP_OPTIONS.manual", "手动", "Manual")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("pdfCropLeft", "reader.catalog.pdfCropLeft", "layout", "layout", "number", "左侧裁边 (%)", "Crop Left (%)", ReaderControl.PdfCrop, listOf(ReaderMorphology.Pdf), listOf(), 0.0, 40.0, 1.0, setOf("manualPdfCrop")),
-        ReaderSettingDefinition("pdfCropTop", "reader.catalog.pdfCropTop", "layout", "layout", "number", "上侧裁边 (%)", "Crop Top (%)", ReaderControl.PdfCrop, listOf(ReaderMorphology.Pdf), listOf(), 0.0, 40.0, 1.0, setOf("manualPdfCrop")),
-        ReaderSettingDefinition("pdfCropRight", "reader.catalog.pdfCropRight", "layout", "layout", "number", "右侧裁边 (%)", "Crop Right (%)", ReaderControl.PdfCrop, listOf(ReaderMorphology.Pdf), listOf(), 0.0, 40.0, 1.0, setOf("manualPdfCrop")),
-        ReaderSettingDefinition("pdfCropBottom", "reader.catalog.pdfCropBottom", "layout", "layout", "number", "下侧裁边 (%)", "Crop Bottom (%)", ReaderControl.PdfCrop, listOf(ReaderMorphology.Pdf), listOf(), 0.0, 40.0, 1.0, setOf("manualPdfCrop")),
-        ReaderSettingDefinition("optimization", "reader.catalog.optimization", "optimization", "optimization", "toggle", "优化正文排版", "Optimize body text", ReaderControl.SmartOptimization, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf("publisherStylesOff")),
-        ReaderSettingDefinition("deduplicateIndent", "reader.catalog.deduplicateIndent", "optimization", "optimization", "toggle", "避免重复缩进", "Remove Duplicate Indentation", ReaderControl.DeduplicateIndent, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf("optimizationEnabled", "publisherStylesOff")),
-        ReaderSettingDefinition("indentUnindented", "reader.catalog.indentUnindented", "optimization", "optimization", "toggle", "补齐段首缩进", "Indent paragraphs without a first-line indent", ReaderControl.IndentUnindented, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf("optimizationEnabled", "publisherStylesOff")),
-        ReaderSettingDefinition("textReadingProgression", "reader.catalog.textReadingProgression", "textLayoutAdvanced", "advanced", "choice", "阅读方向", "Reading Direction", ReaderControl.ReadingProgression, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("ltr", "reader.catalog.option.READER_READING_PROGRESSION_OPTIONS.ltr", "左至右", "Left to Right"), ReaderSettingOption("rtl", "reader.catalog.option.READER_READING_PROGRESSION_OPTIONS.rtl", "右至左", "Right to Left")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("textWritingMode", "reader.catalog.textWritingMode", "textLayoutAdvanced", "advanced", "choice", "排版方向", "Writing Direction", ReaderControl.WritingMode, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("horizontal", "reader.catalog.option.READER_WRITING_MODE_OPTIONS.horizontal", "横排", "Horizontal"), ReaderSettingOption("vertical", "reader.catalog.option.READER_WRITING_MODE_OPTIONS.vertical", "竖排", "Vertical")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("fineLineHeight", "reader.catalog.fineLineHeight", "paragraph", "advanced", "number", "行距微调", "Line height", ReaderControl.LineHeight, listOf(ReaderMorphology.Reflowable), listOf(), 1.4, 2.4, 0.05, setOf("textLayout", "publisherStylesOff")),
-        ReaderSettingDefinition("paragraphIndent", "reader.catalog.paragraphIndent", "paragraph", "advanced", "choice", "段首缩进", "First-line Indent", ReaderControl.ParagraphIndent, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("0", "reader.catalog.option.READER_PARAGRAPH_INDENT_OPTIONS.0", "关闭", "Off"), ReaderSettingOption("1", "reader.catalog.option.READER_PARAGRAPH_INDENT_OPTIONS.1", "一字", "1 character"), ReaderSettingOption("2", "reader.catalog.option.READER_PARAGRAPH_INDENT_OPTIONS.2", "两字", "2 characters"), ReaderSettingOption("3", "reader.catalog.option.READER_PARAGRAPH_INDENT_OPTIONS.3", "三字", "3 characters")), 0.0, 4.0, 0.1, setOf("publisherStylesOff")),
-        ReaderSettingDefinition("fineIndent", "reader.catalog.fineIndent", "paragraph", "advanced", "number", "缩进微调", "First-line indent", ReaderControl.ParagraphIndent, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 4.0, 0.1, setOf("textLayout", "publisherStylesOff")),
-        ReaderSettingDefinition("paragraphSpacing", "reader.catalog.paragraphSpacing", "paragraph", "advanced", "choice", "段间距", "Paragraph Spacing", ReaderControl.ParagraphSpacing, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("0", "reader.catalog.option.READER_PARAGRAPH_SPACING_OPTIONS.0", "原书", "Publisher Default"), ReaderSettingOption("0.4", "reader.catalog.option.READER_PARAGRAPH_SPACING_OPTIONS.0.4", "小", "Small"), ReaderSettingOption("0.8", "reader.catalog.option.READER_PARAGRAPH_SPACING_OPTIONS.0.8", "中", "Medium"), ReaderSettingOption("1.2", "reader.catalog.option.READER_PARAGRAPH_SPACING_OPTIONS.1.2", "大", "Large")), 0.0, 1.5, 0.1, setOf("publisherStylesOff")),
-        ReaderSettingDefinition("fineSpacing", "reader.catalog.fineSpacing", "paragraph", "advanced", "number", "段距微调", "Paragraph spacing", ReaderControl.ParagraphSpacing, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 1.5, 0.1, setOf("textLayout", "publisherStylesOff")),
-        ReaderSettingDefinition("textAlign", "reader.catalog.textAlign", "paragraph", "advanced", "choice", "文本对齐", "Text Alignment", ReaderControl.TextAlignment, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("publisher", "reader.catalog.option.READER_TEXT_ALIGN_OPTIONS.publisher", "原书", "Publisher Default"), ReaderSettingOption("left", "reader.catalog.option.READER_TEXT_ALIGN_OPTIONS.left", "左对齐", "Left"), ReaderSettingOption("center", "reader.catalog.option.READER_TEXT_ALIGN_OPTIONS.center", "居中", "Center"), ReaderSettingOption("right", "reader.catalog.option.READER_TEXT_ALIGN_OPTIONS.right", "右对齐", "Right"), ReaderSettingOption("justify", "reader.catalog.option.READER_TEXT_ALIGN_OPTIONS.justify", "两端对齐", "Justified")), 0.0, 0.0, 0.0, setOf("publisherStylesOff")),
-        ReaderSettingDefinition("wordSpacing", "reader.catalog.wordSpacing", "western", "advanced", "number", "单词间距", "Word spacing", ReaderControl.TextDesign, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, Double.POSITIVE_INFINITY, 0.05, setOf("textLayout", "publisherStylesOff")),
-        ReaderSettingDefinition("hyphens", "reader.catalog.hyphens", "western", "advanced", "toggle", "自动断词", "Hyphenation", ReaderControl.TextDesign, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf("textLayout", "publisherStylesOff")),
-        ReaderSettingDefinition("ligatures", "reader.catalog.ligatures", "western", "advanced", "toggle", "字体连字", "Ligatures", ReaderControl.TextDesign, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf("textLayout", "publisherStylesOff")),
-        ReaderSettingDefinition("headingScale", "reader.catalog.headingScale", "paragraph", "advanced", "number", "标题字号比例", "Heading scale", ReaderControl.TextDesign, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, Double.POSITIVE_INFINITY, 0.05, setOf("textLayout", "publisherStylesOff")),
-        ReaderSettingDefinition("ruby", "reader.catalog.ruby", "paragraph", "advanced", "toggle", "显示注音", "Show ruby text", ReaderControl.TextDesign, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf("textLayout")),
-        ReaderSettingDefinition("customMargins", "reader.catalog.customMargins", "measure", "advanced", "toggle", "分开调整四边", "Adjust each margin", ReaderControl.PageMargins, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf("textLayout")),
-        ReaderSettingDefinition("marginTop", "reader.catalog.marginTop", "measure", "advanced", "number", "上边距", "Top", ReaderControl.PageMargins, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, Double.POSITIVE_INFINITY, 2.0, setOf("textLayout")),
-        ReaderSettingDefinition("marginBottom", "reader.catalog.marginBottom", "measure", "advanced", "number", "下边距", "Bottom", ReaderControl.PageMargins, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, Double.POSITIVE_INFINITY, 2.0, setOf("textLayout")),
-        ReaderSettingDefinition("marginLeft", "reader.catalog.marginLeft", "measure", "advanced", "number", "左边距", "Left", ReaderControl.PageMargins, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, Double.POSITIVE_INFINITY, 2.0, setOf("textLayout")),
-        ReaderSettingDefinition("marginRight", "reader.catalog.marginRight", "measure", "advanced", "number", "右边距", "Right", ReaderControl.PageMargins, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, Double.POSITIVE_INFINITY, 2.0, setOf("textLayout")),
-        ReaderSettingDefinition("columnGap", "reader.catalog.columnGap", "measure", "advanced", "number", "双栏间距", "Column gap", ReaderControl.PageMargins, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, Double.POSITIVE_INFINITY, 4.0, setOf("textLayout")),
-        ReaderSettingDefinition("optimalLineLength", "reader.catalog.optimalLineLength", "measure", "advanced", "number", "每行字数", "Characters per line", ReaderControl.PageMargins, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, Double.POSITIVE_INFINITY, 1.0, setOf("textLayout")),
-        ReaderSettingDefinition("preservePublisherStyles", "reader.catalog.preservePublisherStyles", "paragraph", "advanced", "toggle", "出版方样式", "Publisher Styles", ReaderControl.PublisherStyles, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("comicQuality", "reader.catalog.comicQuality", "comicImage", "advanced", "choice", "画质", "Image Quality", ReaderControl.ComicQuality, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("original", "reader.catalog.option.READER_COMIC_IMAGE_VARIANT_OPTIONS.original", "原图", "Original"), ReaderSettingOption("data-saver", "reader.catalog.option.READER_COMIC_IMAGE_VARIANT_OPTIONS.data-saver", "省流", "Data Saver")), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("keyboardPageTurn", "reader.catalog.keyboardPageTurn", "operations", "advanced", "toggle", "键盘翻页", "Keyboard Page Turning", ReaderControl.Keyboard, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("volumeKeyPageTurn", "reader.catalog.volumeKeyPageTurn", "operations", "advanced", "toggle", "音量键翻页", "Volume Key Page Turning", ReaderControl.VolumeKeys, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
-        ReaderSettingDefinition("reset", "reader.catalog.reset", "reset", "", "action", "重置通用和当前阅读器设置", "Reset shared and current reader settings", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("brightness", "reader.catalog.brightness", "top", "", "library", "阅读亮度", "Brightness", "", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("fontSize", "reader.catalog.fontSize", "top", "", "number", "字号", "Font Size", "px", ReaderControl.FontSize, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("16", "reader.catalog.option.READER_FONT_SIZE_OPTIONS.16", "小", "Small"), ReaderSettingOption("18", "reader.catalog.option.READER_FONT_SIZE_OPTIONS.18", "中", "Medium"), ReaderSettingOption("22", "reader.catalog.option.READER_FONT_SIZE_OPTIONS.22", "大", "Large")), 14.0, 30.0, 1.0, setOf()),
+        ReaderSettingDefinition("theme", "reader.catalog.theme", "top", "", "choice", "主题", "Theme", "", ReaderControl.Theme, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(ReaderSettingOption("day", "reader.catalog.option.READER_THEME_OPTIONS.day", "白天", "Light"), ReaderSettingOption("warm", "reader.catalog.option.READER_THEME_OPTIONS.warm", "暖色", "Warm"), ReaderSettingOption("green", "reader.catalog.option.READER_THEME_OPTIONS.green", "护眼绿", "Sage green"), ReaderSettingOption("night", "reader.catalog.option.READER_THEME_OPTIONS.night", "夜间", "Dark"), ReaderSettingOption("black", "reader.catalog.option.READER_THEME_OPTIONS.black", "纯黑", "Black")), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("fontFamily", "reader.catalog.fontFamily", "themeDetails", "", "choice", "字体", "Font", "", ReaderControl.FontFamily, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("pingfang", "reader.catalog.option.READER_FONT_FAMILY_OPTIONS.pingfang", "苹方", "PingFang"), ReaderSettingOption("songti", "reader.catalog.option.READER_FONT_FAMILY_OPTIONS.songti", "宋体", "Songti"), ReaderSettingOption("kaiti", "reader.catalog.option.READER_FONT_FAMILY_OPTIONS.kaiti", "楷体", "Kaiti")), 0.0, 0.0, 0.0, setOf("publisherStylesOff")),
+        ReaderSettingDefinition("customThemes", "reader.catalog.customThemes", "themeDetails", "", "library", "自定义主题", "Custom themes", "", ReaderControl.Theme, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf("textLayout")),
+        ReaderSettingDefinition("themeMode", "reader.catalog.themeMode", "themeDetails", "", "toggle", "跟随系统明暗", "Follow System Appearance", "", ReaderControl.SystemTheme, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("eInk", "reader.catalog.eInk", "themeDetails", "", "toggle", "墨水屏模式", "E Ink mode", "", ReaderControl.Theme, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("imageFilter", "reader.catalog.imageFilter", "themeDetails", "", "choice", "夜间插图", "Night illustrations", "", ReaderControl.Theme, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("original", "reader.catalog.option.READER_ILLUSTRATION_OPTIONS.original", "原色", "Original"), ReaderSettingOption("darken", "reader.catalog.option.READER_ILLUSTRATION_OPTIONS.darken", "压暗", "Dim"), ReaderSettingOption("invert", "reader.catalog.option.READER_ILLUSTRATION_OPTIONS.invert", "反色", "Invert")), 0.0, 0.0, 0.0, setOf("textLayout")),
+        ReaderSettingDefinition("lineHeight", "reader.catalog.lineHeight", "textAppearance", "textAppearance", "number", "行距", "Line Height", "×", ReaderControl.LineHeight, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("1.6", "reader.catalog.option.READER_LINE_HEIGHT_OPTIONS.1.6", "小", "Small"), ReaderSettingOption("1.9", "reader.catalog.option.READER_LINE_HEIGHT_OPTIONS.1.9", "中", "Medium"), ReaderSettingOption("2.2", "reader.catalog.option.READER_LINE_HEIGHT_OPTIONS.2.2", "大", "Large")), 1.4, 2.4, 0.05, setOf("publisherStylesOff")),
+        ReaderSettingDefinition("fontWeight", "reader.catalog.fontWeight", "textAppearance", "textAppearance", "choice", "字重", "Font Weight", "", ReaderControl.FontWeight, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("400", "reader.catalog.option.READER_FONT_WEIGHT_OPTIONS.400", "常规", "Regular"), ReaderSettingOption("500", "reader.catalog.option.READER_FONT_WEIGHT_OPTIONS.500", "中等", "Medium"), ReaderSettingOption("700", "reader.catalog.option.READER_FONT_WEIGHT_OPTIONS.700", "粗体", "Bold")), 0.0, 0.0, 0.0, setOf("publisherStylesOff")),
+        ReaderSettingDefinition("letterSpacing", "reader.catalog.letterSpacing", "textAppearance", "textAppearance", "choice", "字间距", "Letter Spacing", "", ReaderControl.LetterSpacing, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("-0.02", "reader.catalog.option.READER_LETTER_SPACING_OPTIONS.-0.02", "紧凑", "Compact"), ReaderSettingOption("0", "reader.catalog.option.READER_LETTER_SPACING_OPTIONS.0", "标准", "Standard"), ReaderSettingOption("0.04", "reader.catalog.option.READER_LETTER_SPACING_OPTIONS.0.04", "舒展", "Expanded"), ReaderSettingOption("0.08", "reader.catalog.option.READER_LETTER_SPACING_OPTIONS.0.08", "宽松", "Loose")), -0.02, 0.08, 0.01, setOf("publisherStylesOff")),
+        ReaderSettingDefinition("preservePublisherStyles", "reader.catalog.preservePublisherStyles", "paragraph", "advanced", "toggle", "出版方样式", "Publisher Styles", "", ReaderControl.PublisherStyles, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("paragraphIndent", "reader.catalog.paragraphIndent", "paragraph", "advanced", "number", "段首缩进", "First-line Indent", "em", ReaderControl.ParagraphIndent, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("0", "reader.catalog.option.READER_PARAGRAPH_INDENT_OPTIONS.0", "关闭", "Off"), ReaderSettingOption("1", "reader.catalog.option.READER_PARAGRAPH_INDENT_OPTIONS.1", "一字", "1 character"), ReaderSettingOption("2", "reader.catalog.option.READER_PARAGRAPH_INDENT_OPTIONS.2", "两字", "2 characters"), ReaderSettingOption("3", "reader.catalog.option.READER_PARAGRAPH_INDENT_OPTIONS.3", "三字", "3 characters")), 0.0, 4.0, 0.1, setOf("publisherStylesOff")),
+        ReaderSettingDefinition("paragraphSpacing", "reader.catalog.paragraphSpacing", "paragraph", "advanced", "number", "段间距", "Paragraph Spacing", "em", ReaderControl.ParagraphSpacing, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("0", "reader.catalog.option.READER_PARAGRAPH_SPACING_OPTIONS.0", "原书", "Publisher Default"), ReaderSettingOption("0.4", "reader.catalog.option.READER_PARAGRAPH_SPACING_OPTIONS.0.4", "小", "Small"), ReaderSettingOption("0.8", "reader.catalog.option.READER_PARAGRAPH_SPACING_OPTIONS.0.8", "中", "Medium"), ReaderSettingOption("1.2", "reader.catalog.option.READER_PARAGRAPH_SPACING_OPTIONS.1.2", "大", "Large")), 0.0, 1.5, 0.1, setOf("publisherStylesOff")),
+        ReaderSettingDefinition("textAlign", "reader.catalog.textAlign", "paragraph", "advanced", "choice", "文本对齐", "Text Alignment", "", ReaderControl.TextAlignment, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("publisher", "reader.catalog.option.READER_TEXT_ALIGN_OPTIONS.publisher", "原书", "Publisher Default"), ReaderSettingOption("left", "reader.catalog.option.READER_TEXT_ALIGN_OPTIONS.left", "左对齐", "Left"), ReaderSettingOption("center", "reader.catalog.option.READER_TEXT_ALIGN_OPTIONS.center", "居中", "Center"), ReaderSettingOption("right", "reader.catalog.option.READER_TEXT_ALIGN_OPTIONS.right", "右对齐", "Right"), ReaderSettingOption("justify", "reader.catalog.option.READER_TEXT_ALIGN_OPTIONS.justify", "两端对齐", "Justified")), 0.0, 0.0, 0.0, setOf("publisherStylesOff")),
+        ReaderSettingDefinition("headingScale", "reader.catalog.headingScale", "paragraph", "advanced", "number", "标题字号比例", "Heading scale", "×", ReaderControl.TextDesign, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, Double.POSITIVE_INFINITY, 0.05, setOf("textLayout", "publisherStylesOff")),
+        ReaderSettingDefinition("ruby", "reader.catalog.ruby", "paragraph", "advanced", "toggle", "显示注音", "Show ruby text", "", ReaderControl.TextDesign, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf("textLayout")),
+        ReaderSettingDefinition("wordSpacing", "reader.catalog.wordSpacing", "western", "advanced", "number", "单词间距", "Word spacing", "em", ReaderControl.TextDesign, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, Double.POSITIVE_INFINITY, 0.05, setOf("textLayout", "publisherStylesOff")),
+        ReaderSettingDefinition("hyphens", "reader.catalog.hyphens", "western", "advanced", "toggle", "自动断词", "Hyphenation", "", ReaderControl.TextDesign, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf("textLayout", "publisherStylesOff")),
+        ReaderSettingDefinition("ligatures", "reader.catalog.ligatures", "western", "advanced", "toggle", "字体连字", "Ligatures", "", ReaderControl.TextDesign, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf("textLayout", "publisherStylesOff")),
+        ReaderSettingDefinition("pageMargin", "reader.catalog.pageMargin", "measure", "measure", "choice", "页边距", "Page Margins", "", ReaderControl.PageMargins, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("narrow", "reader.catalog.option.READER_PAGE_MARGIN_OPTIONS.narrow", "窄", "Narrow"), ReaderSettingOption("standard", "reader.catalog.option.READER_PAGE_MARGIN_OPTIONS.standard", "标准", "Standard"), ReaderSettingOption("wide", "reader.catalog.option.READER_PAGE_MARGIN_OPTIONS.wide", "宽", "Wide"), ReaderSettingOption("custom", "reader.catalog.option.READER_PAGE_MARGIN_OPTIONS.custom", "自定义", "Custom")), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("marginTop", "reader.catalog.marginTop", "measure", "measure", "number", "上边距", "Top", "px", ReaderControl.PageMargins, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, Double.POSITIVE_INFINITY, 2.0, setOf("textLayout")),
+        ReaderSettingDefinition("marginRight", "reader.catalog.marginRight", "measure", "measure", "number", "右边距", "Right", "px", ReaderControl.PageMargins, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, Double.POSITIVE_INFINITY, 2.0, setOf("textLayout")),
+        ReaderSettingDefinition("marginBottom", "reader.catalog.marginBottom", "measure", "measure", "number", "下边距", "Bottom", "px", ReaderControl.PageMargins, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, Double.POSITIVE_INFINITY, 2.0, setOf("textLayout")),
+        ReaderSettingDefinition("marginLeft", "reader.catalog.marginLeft", "measure", "measure", "number", "左边距", "Left", "px", ReaderControl.PageMargins, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, Double.POSITIVE_INFINITY, 2.0, setOf("textLayout")),
+        ReaderSettingDefinition("textPageWidth", "reader.catalog.textPageWidth", "measure", "measure", "number", "页宽", "Page Width", "px", ReaderControl.PageWidth, listOf(ReaderMorphology.Reflowable), listOf(), 600.0, 1350.0, 10.0, setOf("wideViewport")),
+        ReaderSettingDefinition("columnGap", "reader.catalog.columnGap", "measure", "measure", "number", "双栏间距", "Column gap", "px", ReaderControl.PageMargins, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, Double.POSITIVE_INFINITY, 4.0, setOf("textLayout")),
+        ReaderSettingDefinition("optimalLineLength", "reader.catalog.optimalLineLength", "measure", "measure", "number", "每行字数", "Characters per line", "", ReaderControl.PageMargins, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, Double.POSITIVE_INFINITY, 1.0, setOf("textLayout")),
+        ReaderSettingDefinition("comicPageWidth", "reader.catalog.comicPageWidth", "comicAppearance", "comicAppearance", "number", "页宽", "Page Width", "px", ReaderControl.PageWidth, listOf(ReaderMorphology.Comic), listOf(), 600.0, 1350.0, 10.0, setOf("wideViewport")),
+        ReaderSettingDefinition("comicZoom", "reader.catalog.comicZoom", "comicAppearance", "comicAppearance", "number", "缩放", "Zoom", "", ReaderControl.ComicZoom, listOf(ReaderMorphology.Comic), listOf(), 0.6, 2.4, 0.1, setOf("zoom")),
+        ReaderSettingDefinition("comicBrightness", "reader.catalog.comicBrightness", "comicAppearance", "comicAppearance", "number", "画面亮度（%）", "Image brightness (%)", "%", ReaderControl.ComicBrightness, listOf(ReaderMorphology.Comic), listOf(), 10.0, 180.0, 5.0, setOf()),
+        ReaderSettingDefinition("comicContrast", "reader.catalog.comicContrast", "comicAppearance", "comicAppearance", "number", "画面对比度（%）", "Image contrast (%)", "%", ReaderControl.ComicContrast, listOf(ReaderMorphology.Comic), listOf(), 20.0, 220.0, 5.0, setOf()),
+        ReaderSettingDefinition("comicStripInset", "reader.catalog.comicStripInset", "comicAppearance", "comicAppearance", "number", "条漫两侧留白", "Strip side margins", "px", ReaderControl.ComicStripInset, listOf(ReaderMorphology.Comic), listOf(), 0.0, 64.0, 2.0, setOf()),
+        ReaderSettingDefinition("comicStripGap", "reader.catalog.comicStripGap", "comicAppearance", "comicAppearance", "number", "条漫上下页距", "Strip page gap", "px", ReaderControl.ComicStripGap, listOf(ReaderMorphology.Comic), listOf(), 0.0, 80.0, 2.0, setOf()),
+        ReaderSettingDefinition("comicWhiteBalance", "reader.catalog.comicWhiteBalance", "comicImage", "advanced", "toggle", "校正泛黄纸色", "Neutralize yellow paper", "", ReaderControl.ComicWhiteBalance, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("comicSharpen", "reader.catalog.comicSharpen", "comicImage", "advanced", "toggle", "锐化线条", "Sharpen lines", "", ReaderControl.ComicSharpen, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("comicDescreen", "reader.catalog.comicDescreen", "comicImage", "advanced", "toggle", "减轻网纹", "Reduce moiré", "", ReaderControl.ComicDescreen, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("comicQuality", "reader.catalog.comicQuality", "comicImage", "advanced", "choice", "画质", "Image Quality", "", ReaderControl.ComicQuality, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("original", "reader.catalog.option.READER_COMIC_IMAGE_VARIANT_OPTIONS.original", "原图", "Original"), ReaderSettingOption("data-saver", "reader.catalog.option.READER_COMIC_IMAGE_VARIANT_OPTIONS.data-saver", "省流", "Data Saver")), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("pdfFit", "reader.catalog.pdfFit", "pdfAppearance", "pdfAppearance", "choice", "页面适配", "Fit page to", "", ReaderControl.PdfFit, listOf(ReaderMorphology.Pdf), listOf(ReaderSettingOption("width", "reader.catalog.option.READER_PDF_FIT_OPTIONS.width", "适合宽度", "Fit width"), ReaderSettingOption("page", "reader.catalog.option.READER_PDF_FIT_OPTIONS.page", "适合整页", "Fit page")), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("pdfZoom", "reader.catalog.pdfZoom", "pdfAppearance", "pdfAppearance", "number", "缩放", "Zoom", "", ReaderControl.PdfZoom, listOf(ReaderMorphology.Pdf), listOf(), 0.6, 5.0, 0.1, setOf("zoom")),
+        ReaderSettingDefinition("pdfPageWidth", "reader.catalog.pdfPageWidth", "pdfAppearance", "pdfAppearance", "number", "页宽", "Page Width", "px", ReaderControl.PageWidth, listOf(ReaderMorphology.Pdf), listOf(), 600.0, 1350.0, 10.0, setOf("wideViewport")),
+        ReaderSettingDefinition("pdfPaper", "reader.catalog.pdfPaper", "pdfAppearance", "pdfAppearance", "choice", "纸面颜色", "Paper Color", "", ReaderControl.PdfPaper, listOf(ReaderMorphology.Pdf), listOf(ReaderSettingOption("auto", "reader.catalog.option.READER_PDF_PAPER_OPTIONS.auto", "跟随主题", "Theme"), ReaderSettingOption("original", "reader.catalog.option.READER_PDF_PAPER_OPTIONS.original", "原色", "Original"), ReaderSettingOption("warm", "reader.catalog.option.READER_PDF_PAPER_OPTIONS.warm", "暖纸", "Warm"), ReaderSettingOption("dark", "reader.catalog.option.READER_PDF_PAPER_OPTIONS.dark", "暗纸", "Dark")), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("pdfPreserveColors", "reader.catalog.pdfPreserveColors", "pdfAppearance", "pdfAppearance", "toggle", "保留彩色", "Preserve Colors", "", ReaderControl.PdfPreserveColors, listOf(ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf("tintedPdfPaper")),
+        ReaderSettingDefinition("textFlow", "reader.catalog.textFlow", "layout", "layout", "choice", "阅读方式", "Reading Mode", "", ReaderControl.ReadingMode, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("paginated", "reader.catalog.option.READER_FLOW_OPTIONS.paginated", "分页", "Paginated"), ReaderSettingOption("scrolled", "reader.catalog.option.READER_FLOW_OPTIONS.scrolled", "滚动", "Scroll")), 0.0, 0.0, 0.0, setOf("horizontalWritingMode")),
+        ReaderSettingDefinition("comicFlow", "reader.catalog.comicFlow", "layout", "layout", "choice", "阅读方式", "Reading Mode", "", ReaderControl.ReadingMode, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("paginated", "reader.catalog.option.READER_COMIC_FLOW_OPTIONS.paginated", "分页", "Paginated"), ReaderSettingOption("scrolled", "reader.catalog.option.READER_COMIC_FLOW_OPTIONS.scrolled", "竖向连续", "Vertical Continuous")), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("pdfFlow", "reader.catalog.pdfFlow", "layout", "layout", "choice", "阅读方式", "Reading Mode", "", ReaderControl.PdfFlow, listOf(ReaderMorphology.Pdf), listOf(ReaderSettingOption("paged", "reader.catalog.option.READER_PDF_FLOW_OPTIONS.paged", "单页", "Single Page"), ReaderSettingOption("continuous", "reader.catalog.option.READER_PDF_FLOW_OPTIONS.continuous", "连续纵向", "Continuous")), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("textWritingMode", "reader.catalog.textWritingMode", "layout", "layout", "choice", "排版方向", "Writing Direction", "", ReaderControl.WritingMode, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("horizontal", "reader.catalog.option.READER_WRITING_MODE_OPTIONS.horizontal", "横排", "Horizontal"), ReaderSettingOption("vertical", "reader.catalog.option.READER_WRITING_MODE_OPTIONS.vertical", "竖排", "Vertical")), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("textReadingProgression", "reader.catalog.textReadingProgression", "layout", "layout", "choice", "阅读方向", "Reading Direction", "", ReaderControl.ReadingProgression, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("ltr", "reader.catalog.option.READER_READING_PROGRESSION_OPTIONS.ltr", "左至右", "Left to Right"), ReaderSettingOption("rtl", "reader.catalog.option.READER_READING_PROGRESSION_OPTIONS.rtl", "右至左", "Right to Left")), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("comicDirection", "reader.catalog.comicDirection", "layout", "layout", "choice", "阅读方向", "Reading direction", "", ReaderControl.ComicDirection, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("ltr", "reader.catalog.option.READER_COMIC_DIRECTION_OPTIONS.ltr", "左至右", "Left to Right"), ReaderSettingOption("rtl", "reader.catalog.option.READER_COMIC_DIRECTION_OPTIONS.rtl", "右至左", "Right to Left")), 0.0, 0.0, 0.0, setOf("paginatedComic")),
+        ReaderSettingDefinition("textSpread", "reader.catalog.textSpread", "layout", "layout", "choice", "页面", "Pages", "", ReaderControl.Spread, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("auto", "reader.catalog.option.READER_TEXT_SPREAD_MODE_OPTIONS.auto", "自动", "Auto"), ReaderSettingOption("single", "reader.catalog.option.READER_TEXT_SPREAD_MODE_OPTIONS.single", "单页", "Single Page"), ReaderSettingOption("double", "reader.catalog.option.READER_TEXT_SPREAD_MODE_OPTIONS.double", "双页", "Two Pages")), 0.0, 0.0, 0.0, setOf("paginatedReflowable", "horizontalWritingMode")),
+        ReaderSettingDefinition("comicSpread", "reader.catalog.comicSpread", "layout", "layout", "choice", "页面", "Pages", "", ReaderControl.Spread, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("single", "reader.catalog.option.READER_SPREAD_MODE_OPTIONS.single", "单页", "Single Page"), ReaderSettingOption("double", "reader.catalog.option.READER_SPREAD_MODE_OPTIONS.double", "双页", "Two Pages")), 0.0, 0.0, 0.0, setOf("paginatedComic")),
+        ReaderSettingDefinition("epubAnimation", "reader.catalog.epubAnimation", "layout", "layout", "choice", "翻页动画", "Page turn animation", "", ReaderControl.CommandAnimation, listOf(ReaderMorphology.Reflowable), listOf(ReaderSettingOption("slide", "reader.catalog.option.READER_PAGE_TURN_ANIMATION_OPTIONS.slide", "平移", "Slide"), ReaderSettingOption("off", "reader.catalog.option.READER_PAGE_TURN_ANIMATION_OPTIONS.off", "关闭", "Off")), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("comicAnimation", "reader.catalog.comicAnimation", "layout", "layout", "choice", "翻页动画", "Page turn animation", "", ReaderControl.CommandAnimation, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("slide", "reader.catalog.option.READER_PAGE_TURN_ANIMATION_OPTIONS.slide", "平移", "Slide"), ReaderSettingOption("off", "reader.catalog.option.READER_PAGE_TURN_ANIMATION_OPTIONS.off", "关闭", "Off")), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("comicVerticalPaging", "reader.catalog.comicVerticalPaging", "layout", "layout", "toggle", "纵向逐页翻动", "Vertical page turns", "", ReaderControl.ComicVerticalPaging, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf("paginatedComic")),
+        ReaderSettingDefinition("comicFlashOnTurn", "reader.catalog.comicFlashOnTurn", "layout", "layout", "toggle", "翻页时刷新墨水屏", "Flash screen on page turn", "", ReaderControl.ComicFlashOnTurn, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("comicFit", "reader.catalog.comicFit", "layout", "layout", "choice", "适配", "Fit", "", ReaderControl.ComicFit, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("width", "reader.catalog.option.READER_COMIC_IMAGE_FIT_OPTIONS.width", "宽度", "Width"), ReaderSettingOption("height", "reader.catalog.option.READER_COMIC_IMAGE_FIT_OPTIONS.height", "高度", "Height"), ReaderSettingOption("contain", "reader.catalog.option.READER_COMIC_IMAGE_FIT_OPTIONS.contain", "完整", "Complete"), ReaderSettingOption("original", "reader.catalog.option.READER_COMIC_IMAGE_FIT_OPTIONS.original", "原始", "Original")), 0.0, 0.0, 0.0, setOf("paginatedComic")),
+        ReaderSettingDefinition("comicWidePage", "reader.catalog.comicWidePage", "layout", "layout", "choice", "宽图阅读", "Wide pages", "", ReaderControl.ComicWidePage, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("whole", "reader.catalog.option.READER_COMIC_WIDE_PAGE_OPTIONS.whole", "整图", "Whole page"), ReaderSettingOption("ltr", "reader.catalog.option.READER_COMIC_WIDE_PAGE_OPTIONS.ltr", "先左后右", "Left half first"), ReaderSettingOption("rtl", "reader.catalog.option.READER_COMIC_WIDE_PAGE_OPTIONS.rtl", "先右后左", "Right half first")), 0.0, 0.0, 0.0, setOf("paginatedComic")),
+        ReaderSettingDefinition("comicTrimMargins", "reader.catalog.comicTrimMargins", "layout", "layout", "toggle", "自动裁去黑白边", "Trim black and white margins", "", ReaderControl.ComicTrimMargins, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("comicCoverSingle", "reader.catalog.comicCoverSingle", "layout", "layout", "toggle", "双页时封面单独显示", "Show Cover Separately in Two-page Mode", "", ReaderControl.ComicCoverSingle, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf("paginatedComic", "doubleComicSpread")),
+        ReaderSettingDefinition("comicPageGap", "reader.catalog.comicPageGap", "layout", "layout", "choice", "页间距", "Page Gap", "", ReaderControl.ComicPageGap, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("0", "reader.catalog.option.READER_PAGE_GAP_OPTIONS.0", "无", "None"), ReaderSettingOption("8", "reader.catalog.option.READER_PAGE_GAP_OPTIONS.8", "8px", "8px"), ReaderSettingOption("16", "reader.catalog.option.READER_PAGE_GAP_OPTIONS.16", "16px", "16px"), ReaderSettingOption("24", "reader.catalog.option.READER_PAGE_GAP_OPTIONS.24", "24px", "24px")), 0.0, 0.0, 0.0, setOf("paginatedComic", "doubleComicSpread")),
+        ReaderSettingDefinition("pdfLockHorizontal", "reader.catalog.pdfLockHorizontal", "layout", "layout", "toggle", "锁定横向滚动", "Lock Horizontal Scrolling", "", ReaderControl.PdfLockHorizontal, listOf(ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("pdfRotation", "reader.catalog.pdfRotation", "layout", "layout", "choice", "页面旋转", "Page Rotation", "", ReaderControl.PdfRotation, listOf(ReaderMorphology.Pdf), listOf(ReaderSettingOption("0", "reader.catalog.option.READER_PDF_ROTATION_OPTIONS.0", "0°", "0°"), ReaderSettingOption("90", "reader.catalog.option.READER_PDF_ROTATION_OPTIONS.90", "90°", "90°"), ReaderSettingOption("180", "reader.catalog.option.READER_PDF_ROTATION_OPTIONS.180", "180°", "180°"), ReaderSettingOption("270", "reader.catalog.option.READER_PDF_ROTATION_OPTIONS.270", "270°", "270°")), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("pdfCrop", "reader.catalog.pdfCrop", "layout", "layout", "choice", "页面裁边", "Crop Margins", "", ReaderControl.PdfCrop, listOf(ReaderMorphology.Pdf), listOf(ReaderSettingOption("off", "reader.catalog.option.READER_PDF_CROP_OPTIONS.off", "关闭", "Off"), ReaderSettingOption("auto", "reader.catalog.option.READER_PDF_CROP_OPTIONS.auto", "自动", "Auto"), ReaderSettingOption("manual", "reader.catalog.option.READER_PDF_CROP_OPTIONS.manual", "手动", "Manual")), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("pdfCropLeft", "reader.catalog.pdfCropLeft", "layout", "layout", "number", "左侧裁边 (%)", "Crop Left (%)", "%", ReaderControl.PdfCrop, listOf(ReaderMorphology.Pdf), listOf(), 0.0, 40.0, 1.0, setOf("manualPdfCrop")),
+        ReaderSettingDefinition("pdfCropTop", "reader.catalog.pdfCropTop", "layout", "layout", "number", "上侧裁边 (%)", "Crop Top (%)", "%", ReaderControl.PdfCrop, listOf(ReaderMorphology.Pdf), listOf(), 0.0, 40.0, 1.0, setOf("manualPdfCrop")),
+        ReaderSettingDefinition("pdfCropRight", "reader.catalog.pdfCropRight", "layout", "layout", "number", "右侧裁边 (%)", "Crop Right (%)", "%", ReaderControl.PdfCrop, listOf(ReaderMorphology.Pdf), listOf(), 0.0, 40.0, 1.0, setOf("manualPdfCrop")),
+        ReaderSettingDefinition("pdfCropBottom", "reader.catalog.pdfCropBottom", "layout", "layout", "number", "下侧裁边 (%)", "Crop Bottom (%)", "%", ReaderControl.PdfCrop, listOf(ReaderMorphology.Pdf), listOf(), 0.0, 40.0, 1.0, setOf("manualPdfCrop")),
+        ReaderSettingDefinition("inputBindings", "reader.catalog.inputBindings", "turning", "turning", "library", "自定义操作", "Custom controls", "", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("comicDoubleTap", "reader.catalog.comicDoubleTap", "turning", "turning", "choice", "双击操作", "Double-tap Action", "", null, listOf(ReaderMorphology.Comic), listOf(ReaderSettingOption("off", "reader.catalog.option.READER_COMIC_DOUBLE_TAP_OPTIONS.off", "关闭", "Off"), ReaderSettingOption("zoom", "reader.catalog.option.READER_COMIC_DOUBLE_TAP_OPTIONS.zoom", "放大", "Zoom"), ReaderSettingOption("guide", "reader.catalog.option.READER_COMIC_DOUBLE_TAP_OPTIONS.guide", "逐格阅读", "Guided Reading")), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("swipePageTurn", "reader.catalog.swipePageTurn", "turning", "turning", "toggle", "滑动翻页", "Swipe to Turn Pages", "", ReaderControl.Swipe, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("volumeKeyPageTurn", "reader.catalog.volumeKeyPageTurn", "turning", "turning", "toggle", "音量键翻页", "Volume Key Page Turning", "", ReaderControl.VolumeKeys, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("progressStyle", "reader.catalog.progressStyle", "interface", "interface", "choice", "阅读进度", "Reading progress", "", ReaderControl.ProgressStyle, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(ReaderSettingOption("auto", "reader.catalog.option.READER_PROGRESS_STYLE_OPTIONS.auto", "自动", "Auto"), ReaderSettingOption("percent", "reader.catalog.option.READER_PROGRESS_STYLE_OPTIONS.percent", "百分比", "Percentage"), ReaderSettingOption("position", "reader.catalog.option.READER_PROGRESS_STYLE_OPTIONS.position", "当前位置", "Current Location"), ReaderSettingOption("remaining", "reader.catalog.option.READER_PROGRESS_STYLE_OPTIONS.remaining", "剩余量", "Remaining"), ReaderSettingOption("hidden", "reader.catalog.option.READER_PROGRESS_STYLE_OPTIONS.hidden", "隐藏", "Hidden")), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("showClock", "reader.catalog.showClock", "interface", "interface", "toggle", "时钟", "Clock", "", ReaderControl.Clock, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("showTitle", "reader.catalog.showTitle", "interface", "interface", "toggle", "书名", "Book title", "", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("showChapter", "reader.catalog.showChapter", "interface", "interface", "toggle", "章节", "Chapter", "", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("keepScreenAwake", "reader.catalog.keepScreenAwake", "screen", "", "toggle", "保持屏幕唤醒", "Keep Screen Awake", "", ReaderControl.KeepAwake, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf("wakeLock")),
+        ReaderSettingDefinition("autoRead", "reader.catalog.autoRead", "automatic", "", "action", "自动阅读", "Auto-read", "", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("comicTurnSeconds", "reader.catalog.comicTurnSeconds", "automatic", "", "number", "自动翻页间隔（秒）", "Page turn interval (s)", "", ReaderControl.ComicTurnSeconds, listOf(ReaderMorphology.Comic), listOf(), 1.0, 120.0, 1.0, setOf()),
+        ReaderSettingDefinition("comicScrollSpeed", "reader.catalog.comicScrollSpeed", "automatic", "", "number", "自动滚动速度（每秒像素）", "Scroll speed (px/s)", "", ReaderControl.ComicScrollSpeed, listOf(ReaderMorphology.Comic), listOf(), 5.0, 300.0, 1.0, setOf()),
+        ReaderSettingDefinition("pdfTurnSeconds", "reader.catalog.pdfTurnSeconds", "automatic", "", "number", "自动翻页间隔（秒）", "Page turn interval (s)", "", ReaderControl.PdfTurnSeconds, listOf(ReaderMorphology.Pdf), listOf(), 1.0, 120.0, 1.0, setOf()),
+        ReaderSettingDefinition("pdfScrollSpeed", "reader.catalog.pdfScrollSpeed", "automatic", "", "number", "自动滚动速度（每秒像素）", "Scroll speed (px/s)", "", ReaderControl.PdfScrollSpeed, listOf(ReaderMorphology.Pdf), listOf(), 5.0, 300.0, 1.0, setOf()),
+        ReaderSettingDefinition("speechSpeed", "reader.catalog.speechSpeed", "speech", "speech", "stepper", "语速", "Speed", "", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("speechVoice", "reader.catalog.speechVoice", "speech", "speech", "voice", "音色", "Voice", "", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("optimization", "reader.catalog.optimization", "optimization", "optimization", "toggle", "优化正文排版", "Optimize body text", "", ReaderControl.SmartOptimization, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf("publisherStylesOff")),
+        ReaderSettingDefinition("deduplicateIndent", "reader.catalog.deduplicateIndent", "optimization", "optimization", "toggle", "避免重复缩进", "Remove Duplicate Indentation", "", ReaderControl.DeduplicateIndent, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf("optimizationEnabled", "publisherStylesOff")),
+        ReaderSettingDefinition("indentUnindented", "reader.catalog.indentUnindented", "optimization", "optimization", "toggle", "补齐段首缩进", "Indent paragraphs without a first-line indent", "", ReaderControl.IndentUnindented, listOf(ReaderMorphology.Reflowable), listOf(), 0.0, 0.0, 0.0, setOf("optimizationEnabled", "publisherStylesOff")),
+        ReaderSettingDefinition("comicSkipRead", "reader.catalog.comicSkipRead", "operations", "operations", "toggle", "换卷时跳过已读完的卷", "Skip finished volumes", "", ReaderControl.ComicSkipRead, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("comicSkipDuplicates", "reader.catalog.comicSkipDuplicates", "operations", "operations", "toggle", "换卷时跳过重复卷号", "Skip duplicate volume numbers", "", ReaderControl.ComicSkipDuplicates, listOf(ReaderMorphology.Comic), listOf(), 0.0, 0.0, 0.0, setOf()),
+        ReaderSettingDefinition("reset", "reader.catalog.reset", "reset", "", "action", "重置通用和当前阅读器设置", "Reset shared and current reader settings", "", null, listOf(ReaderMorphology.Reflowable, ReaderMorphology.Comic, ReaderMorphology.Pdf), listOf(), 0.0, 0.0, 0.0, setOf()),
     )
     val settings = androidSettings.filterNot { it.id in setOf("eInk", "comicFlashOnTurn") }
 }
@@ -439,23 +434,58 @@ object ReaderPreferenceFields {
         "text" to listOf("epub.fontSize", "epub.fontWeight", "epub.lineHeight", "epub.letterSpacing", "epub.typography.paragraphIndent", "epub.typography.paragraphSpacing", "epub.typography.textAlign", "epub.typography.preservePublisherStyles", "epub.design.wordSpacing", "epub.design.hyphens", "epub.design.ligatures", "epub.design.headingScale", "epub.design.ruby", "epub.optimization.enabled", "epub.optimization.deduplicateIndent", "epub.optimization.indentUnindented"),
         "layout" to listOf("epub.pageWidth", "epub.spreadMode", "epub.design.columnGap", "epub.design.optimalLineLength", "epub.pageMargin", "epub.design.customMargins", "epub.design.marginTop", "epub.design.marginBottom", "epub.design.marginLeft", "epub.design.marginRight"),
         "mode" to listOf("epub.flow", "epub.readingProgression", "epub.writingMode", "epub.pageTurnAnimation"),
-        "controls" to listOf("interaction.tapZones", "interaction.swipePageTurn", "interaction.keyboardPageTurn", "interaction.keepScreenAwake", "epub.comfort.zones", "epub.comfort.keys"),
+        "controls" to listOf("interaction.tapZones", "interaction.swipePageTurn", "interaction.keyboardPageTurn", "epub.comfort.zones", "epub.comfort.keys", "epub.comfort.profiles"),
         "status" to listOf("display.progressStyle", "display.showClock", "epub.comfort.showTitle", "epub.comfort.showChapter"),
+        "screen" to listOf("interaction.keepScreenAwake"),
     )
     val commonDeviceCategories: Map<String, List<String>> = mapOf(
         "theme" to listOf("appearance.theme", "appearance.themeMode"),
-        "controls" to listOf("interaction.tapZones", "interaction.swipePageTurn", "interaction.keyboardPageTurn", "interaction.keepScreenAwake", "epub.comfort.zones", "epub.comfort.keys"),
+        "controls" to listOf("interaction.tapZones", "interaction.swipePageTurn", "interaction.keyboardPageTurn", "epub.comfort.zones", "epub.comfort.keys", "epub.comfort.profiles"),
         "status" to listOf("display.progressStyle", "display.showClock", "epub.comfort.showTitle", "epub.comfort.showChapter"),
+        "screen" to listOf("interaction.keepScreenAwake"),
     )
+    val explainUnavailable = setOf("fixedTextSwipe", "scrollingMode", "requiresDoubleSpread", "optimizationDisabled", "publisherStylesActive", "verticalWritingMode")
     val groups: Map<String, List<String>> = mapOf(
         "text" to listOf("epub.fontFamily", "epub.fontSize", "epub.fontWeight", "epub.lineHeight", "epub.letterSpacing", "epub.personal.chineseFont", "epub.personal.latinFont", "epub.typography.paragraphIndent", "epub.typography.paragraphSpacing", "epub.typography.textAlign", "epub.typography.preservePublisherStyles", "epub.design.wordSpacing", "epub.design.hyphens", "epub.design.ligatures", "epub.design.headingScale", "epub.design.ruby", "epub.optimization.enabled", "epub.optimization.deduplicateIndent", "epub.optimization.indentUnindented"),
         "colors" to listOf("appearance.theme", "appearance.themeMode", "epub.personal.day", "epub.personal.night", "epub.personal.paper", "epub.personal.paperImage", "epub.design.imageFilter"),
         "mode" to listOf("epub.flow", "epub.readingProgression", "epub.writingMode", "epub.pageTurnAnimation"),
         "width" to listOf("epub.pageWidth", "epub.spreadMode", "epub.design.columnGap", "epub.design.optimalLineLength"),
         "margins" to listOf("epub.pageMargin", "epub.design.customMargins", "epub.design.marginTop", "epub.design.marginBottom", "epub.design.marginLeft", "epub.design.marginRight"),
-        "controls" to listOf("interaction.tapZones", "interaction.swipePageTurn", "interaction.keyboardPageTurn", "interaction.keepScreenAwake", "epub.comfort.zones", "epub.comfort.keys"),
+        "controls" to listOf("interaction.tapZones", "interaction.swipePageTurn", "interaction.keyboardPageTurn", "epub.comfort.zones", "epub.comfort.keys", "epub.comfort.profiles"),
         "status" to listOf("display.progressStyle", "display.showClock", "epub.comfort.showTitle", "epub.comfort.showChapter"),
         "library" to listOf("epub.personal.themes", "epub.personal.fonts"),
+        "screen" to listOf("interaction.keepScreenAwake"),
+    )
+    val tapLayouts: Map<String, List<String>> = mapOf(
+        "horizontal" to listOf("back", "menu", "forward", "back", "menu", "forward", "back", "menu", "forward"),
+        "vertical" to listOf("previous", "previous", "previous", "menu", "menu", "menu", "next", "next", "next"),
+        "left" to listOf("next", "previous", "previous", "next", "menu", "previous", "next", "next", "next"),
+        "right" to listOf("previous", "previous", "next", "previous", "menu", "next", "next", "next", "next"),
+        "grid" to listOf("previous", "previous", "previous", "back", "menu", "forward", "next", "next", "next"),
+        "disabled" to listOf("menu", "menu", "menu", "menu", "menu", "menu", "menu", "menu", "menu"),
+    )
+    val pageTurnKeys = mapOf(
+        "ArrowLeft" to "back",
+        "ArrowRight" to "forward",
+        "PageUp" to "previous",
+        "PageDown" to "next",
+        "Space" to "next",
+        "Shift+Space" to "previous",
+        "Home" to "first",
+        "End" to "last",
+    )
+    val comicPageTurnKeys = mapOf(
+        "ArrowUp" to "previous",
+        "ArrowDown" to "next",
+    )
+    val presets = listOf(
+        ReaderSettingOption("standard", "reader.catalog.option.READER_TAP_PRESETS.standard", "跟随阅读方式", "Follow reading mode"),
+        ReaderSettingOption("horizontal", "reader.catalog.option.READER_TAP_PRESETS.horizontal", "左右翻页", "Left and right"),
+        ReaderSettingOption("vertical", "reader.catalog.option.READER_TAP_PRESETS.vertical", "上下翻页", "Top and bottom"),
+        ReaderSettingOption("left", "reader.catalog.option.READER_TAP_PRESETS.left", "左手 L 形", "Left hand"),
+        ReaderSettingOption("right", "reader.catalog.option.READER_TAP_PRESETS.right", "右手 L 形", "Right hand"),
+        ReaderSettingOption("grid", "reader.catalog.option.READER_TAP_PRESETS.grid", "九宫格", "Grid"),
+        ReaderSettingOption("disabled", "reader.catalog.option.READER_TAP_PRESETS.disabled", "仅显示菜单", "Menu only"),
     )
     val actions = listOf(
         ReaderSettingOption("previous", "reader.catalog.option.READER_INPUT_ACTIONS.previous", "上一页", "Previous page"),
@@ -470,20 +500,25 @@ object ReaderPreferenceFields {
         ReaderSettingOption("auto", "reader.catalog.option.READER_INPUT_ACTIONS.auto", "自动阅读", "Auto-read"),
         ReaderSettingOption("none", "reader.catalog.option.READER_INPUT_ACTIONS.none", "不操作", "No action"),
     )
+    val keyNavigation = listOf(
+        ReaderSettingOption("first", "reader.catalog.option.READER_KEY_NAVIGATION.first", "返回第一页", "Go to first page"),
+        ReaderSettingOption("last", "reader.catalog.option.READER_KEY_NAVIGATION.last", "转到最后一页", "Go to last page"),
+    )
     val scopes = listOf(
         ReaderSettingOption("global", "reader.catalog.option.READER_PREFERENCE_SCOPES.global", "所有图书", "All books"),
         ReaderSettingOption("book", "reader.catalog.option.READER_PREFERENCE_SCOPES.book", "仅本书", "This book"),
         ReaderSettingOption("device", "reader.catalog.option.READER_PREFERENCE_SCOPES.device", "本设备", "This device"),
         ReaderSettingOption("session", "reader.catalog.option.READER_PREFERENCE_SCOPES.session", "仅本次", "This session"),
     )
-    val deviceGroups = listOf(
-        ReaderSettingOption("text", "reader.catalog.option.READER_DEVICE_GROUPS.text", "字体与段落", "Type and paragraphs"),
-        ReaderSettingOption("colors", "reader.catalog.option.READER_DEVICE_GROUPS.colors", "主题与背景", "Theme and paper"),
-        ReaderSettingOption("mode", "reader.catalog.option.READER_DEVICE_GROUPS.mode", "阅读方式与方向", "Mode and direction"),
-        ReaderSettingOption("width", "reader.catalog.option.READER_DEVICE_GROUPS.width", "页宽与分栏", "Width and columns"),
-        ReaderSettingOption("margins", "reader.catalog.option.READER_DEVICE_GROUPS.margins", "页边距", "Margins"),
-        ReaderSettingOption("controls", "reader.catalog.option.READER_DEVICE_GROUPS.controls", "点击与快捷键", "Taps and shortcuts"),
-        ReaderSettingOption("status", "reader.catalog.option.READER_DEVICE_GROUPS.status", "状态栏", "Status bar"),
+    val deviceCategoryOptions = listOf(
+        ReaderSettingOption("theme", "reader.catalog.option.READER_DEVICE_CATEGORIES.theme", "主题与背景", "Theme and background"),
+        ReaderSettingOption("fonts", "reader.catalog.option.READER_DEVICE_CATEGORIES.fonts", "字体", "Fonts"),
+        ReaderSettingOption("text", "reader.catalog.option.READER_DEVICE_CATEGORIES.text", "字号与排版", "Text size and typography"),
+        ReaderSettingOption("layout", "reader.catalog.option.READER_DEVICE_CATEGORIES.layout", "页边距与页面布局", "Margins and page layout"),
+        ReaderSettingOption("mode", "reader.catalog.option.READER_DEVICE_CATEGORIES.mode", "翻页方式", "Page turning"),
+        ReaderSettingOption("controls", "reader.catalog.option.READER_DEVICE_CATEGORIES.controls", "手势与快捷键", "Gestures and shortcuts"),
+        ReaderSettingOption("status", "reader.catalog.option.READER_DEVICE_CATEGORIES.status", "阅读状态栏", "Reading status bar"),
+        ReaderSettingOption("screen", "reader.catalog.option.READER_DEVICE_CATEGORIES.screen", "保持屏幕唤醒", "Keep screen awake"),
     )
     val mouse = listOf(
         ReaderSettingOption("wheelUp", "reader.catalog.option.READER_MOUSE_INPUTS.wheelUp", "滚轮向上", "Wheel up"),

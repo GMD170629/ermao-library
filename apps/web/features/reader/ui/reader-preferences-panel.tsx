@@ -1,12 +1,12 @@
 'use client';
 
 import {
-  READER_SETTINGS_CATALOG, changeReaderSetting, readerSettingAvailability, readerSettingValue, selectReaderTheme,
+  READER_SETTINGS_CATALOG, changeReaderSetting, readerSettingAvailability, readerSettingInPanel, readerSettingValue, selectReaderTheme,
   type ReaderKind, type ReaderSettingId
 } from '@shuku/reader-core';
 import {
   AlignHorizontalSpaceAround, AlignLeft, ArrowLeftRight, Bold, BookOpen, Check, Clock, Columns2, Crop,
-  FileImage, Gauge, Grid3X3, Hand, Headphones, Image as ImageIcon, IndentIncrease, Keyboard, LayoutPanelTop,
+  FileImage, Gauge, Hand, Headphones, Image as ImageIcon, IndentIncrease, List, LayoutPanelTop,
   LetterText, LockKeyhole, Maximize, Mic, Minus, MonitorSmartphone, MoonStar, MousePointerClick, MoveHorizontal, Palette, Plus,
   RectangleHorizontal, RotateCcw, Scan, ScrollText, SlidersHorizontal, Sparkles, SunMoon, TextCursorInput,
   Timer, Type, Volume2, WrapText, ZoomIn, type LucideIcon
@@ -18,7 +18,7 @@ import type { ReaderSettings } from '../reader-shell';
 import { preferencesToReaderSettings, readerSettingsToPreferences } from '../v3/presentation';
 import type { ReadingComfort } from '../v3/use-reading-comfort';
 import { ReaderActionSheet } from './reader-action-sheet';
-import { InputBindings, ReaderBrightness, ReaderBrightnessGesture, ReaderStatusItems, type ComfortPage } from './reader-comfort';
+import { InputBindings, ReaderBrightness, ReaderBrightnessGesture, type ComfortPage } from './reader-comfort';
 import { DetailLink, ReaderSegmentedControl, ReaderSettingLabel, ReaderSlider, ReaderToggleRow } from './reader-control-primitives';
 import { ReaderPaperSelector, ReaderStyleLibrary, ThemeEditor } from './reader-style-library';
 
@@ -27,26 +27,26 @@ type Sheet = Exclude<Setting['sheet'], ''>;
 
 const sheetIcons: Record<Sheet, LucideIcon> = {
   textAppearance: LetterText, comicAppearance: ImageIcon, pdfAppearance: FileImage,
-  turning: BookOpen, layout: LayoutPanelTop, speech: Headphones, optimization: Sparkles, advanced: SlidersHorizontal
+  turning: Hand, interface: Clock, measure: Scan, operations: BookOpen, layout: LayoutPanelTop, speech: Headphones, optimization: Sparkles, advanced: SlidersHorizontal
 };
 
 const settingIcons: Partial<Record<ReaderSettingId, LucideIcon>> = {
   themeMode: SunMoon, fontSize: Type, progressStyle: Gauge, showClock: Clock, keepScreenAwake: MonitorSmartphone,
-  imageFilter: MoonStar, quickFontSize: Type, lineHeight: AlignHorizontalSpaceAround, fontWeight: Bold,
+  showTitle: BookOpen, showChapter: List, imageFilter: MoonStar, lineHeight: AlignHorizontalSpaceAround, fontWeight: Bold,
   letterSpacing: MoveHorizontal, pageMargin: Scan, textPageWidth: MoveHorizontal,
   comicPageWidth: MoveHorizontal, pdfPageWidth: MoveHorizontal, comicZoom: ZoomIn, pdfZoom: ZoomIn,
   pdfPaper: MoonStar, pdfPreserveColors: Palette, pdfLockHorizontal: LockKeyhole, pdfFlow: ScrollText,
-  epubAnimation: BookOpen, comicAnimation: BookOpen, tapZones: Grid3X3, swipePageTurn: Hand,
+  epubAnimation: BookOpen, comicAnimation: BookOpen, swipePageTurn: Hand,
   textFlow: ScrollText, comicFlow: ScrollText, textSpread: Columns2, comicSpread: Columns2, comicDirection: ArrowLeftRight,
   comicFit: Maximize, pdfFit: Maximize, pdfCrop: Crop, pdfRotation: RotateCcw, comicCoverSingle: BookOpen,
   comicPageGap: MoveHorizontal, optimization: Sparkles, deduplicateIndent: IndentIncrease, indentUnindented: IndentIncrease,
-  textReadingProgression: ArrowLeftRight, textWritingMode: LetterText, fineLineHeight: AlignHorizontalSpaceAround,
-  paragraphIndent: IndentIncrease, fineIndent: IndentIncrease, paragraphSpacing: AlignHorizontalSpaceAround,
-  fineSpacing: AlignHorizontalSpaceAround, textAlign: AlignLeft, headingScale: Type, ruby: TextCursorInput,
+  textReadingProgression: ArrowLeftRight, textWritingMode: LetterText,
+  paragraphIndent: IndentIncrease, paragraphSpacing: AlignHorizontalSpaceAround,
+  textAlign: AlignLeft, headingScale: Type, ruby: TextCursorInput,
   preservePublisherStyles: BookOpen, wordSpacing: MoveHorizontal, hyphens: WrapText, ligatures: LetterText,
-  customMargins: Scan, marginTop: RectangleHorizontal, marginBottom: RectangleHorizontal, marginLeft: RectangleHorizontal,
+  marginTop: RectangleHorizontal, marginBottom: RectangleHorizontal, marginLeft: RectangleHorizontal,
   marginRight: RectangleHorizontal, columnGap: Columns2, optimalLineLength: MoveHorizontal, comicQuality: ImageIcon,
-  keyboardPageTurn: Keyboard, volumeKeyPageTurn: Volume2
+  volumeKeyPageTurn: Volume2
 };
 
 function CompactSettingOptions<T extends string>({ icon, label, value, options, onChange, dark, disabled, description }: {
@@ -167,8 +167,7 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
       entries: READER_SETTINGS_CATALOG.settings.filter((setting) =>
         setting.section === section.id && setting.formats.some((format) => format === readerType)
         && (text || !READER_SETTINGS_CATALOG.availabilityRules.textLayout.some((rule) => rule === setting.id))
-        && setting.id !== 'comicTurnSeconds' && setting.id !== 'comicScrollSpeed'
-        && setting.id !== 'pdfTurnSeconds' && setting.id !== 'pdfScrollSpeed'
+        && readerSettingInPanel(preferences, setting.id)
         && (setting.id !== 'imageFilter' || dark))
     }))
     .filter(({ entries }) => entries.length);
@@ -187,6 +186,12 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
   function summary(id: Sheet, entries: Setting[]) {
     if (id === 'advanced') return;
     if (id === 'speech') return speedLabel;
+    if (id === 'turning' || id === 'operations') return;
+    if (id === 'interface') {
+      const visible = entries.filter((entry) => entry.id === 'progressStyle'
+        ? settings.progressStyle !== 'hidden' : readerSettingValue(preferences, entry.id) === 'true');
+      return visible.map((entry) => entry.label[locale]).join(' · ') || t('隐藏');
+    }
     if (id === 'optimization') return settings.smartOptimization ? t('已启用') : t('已停用');
     if (id === 'textAppearance') {
       const line = entries.find((entry) => entry.id === 'lineHeight');
@@ -197,7 +202,6 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
     }
     const first = entries.find((entry) => entry.sheet === id && entry.options);
     if (!first) return;
-    if (first.id === 'tapZones' && settings.comfort.zones.length) return t('自定义');
     return optionName(first) || undefined;
   }
 
@@ -210,7 +214,6 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
       updateSettings({ themeMode: value === 'system' ? 'system' : 'manual', theme: value === 'system' ? settings.theme : settings.manualTheme });
     } else {
       const next = preferencesToReaderSettings(changeReaderSetting(preferences, id, value));
-      if (id === 'pageMargin') next.design = { ...next.design, customMargins: false };
       if (id === 'fontFamily') next.personal = { ...next.personal, chineseFont: '' };
       updateSettings(next);
     }
@@ -223,15 +226,13 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
     const state = readerSettingAvailability(id, {
       morphology: readerType, ready: true, supportedControls, wideViewport: !mobilePageWidth, wakeLockSupported, canZoom, preferences
     });
+    const fixedSwipe = state.reason === 'fixedTextSwipe';
     const disabled = state.availability !== 'available';
-    const actionableReasons = ['scrollingMode', 'requiresDoubleSpread', 'optimizationDisabled', 'publisherStylesActive', 'verticalWritingMode'];
+    const actionableReasons: readonly string[] = READER_SETTINGS_CATALOG.explainUnavailable;
     const description = state.reason && actionableReasons.includes(state.reason)
       ? READER_SETTINGS_CATALOG.availabilityReasons[state.reason][locale]
       : undefined;
-    if (['marginTop', 'marginBottom', 'marginLeft', 'marginRight'].includes(id) && !settings.design.customMargins) return null;
-    if (state.reason === 'manualCropRequired' || state.reason === 'tintedPaperRequired') return null;
-    if (id === 'columnGap' && (settings.ebookSpreadMode === 'single' || settings.ebookFlow === 'scrolled' || settings.writingMode === 'vertical')) return null;
-    if (id === 'localFonts') return null;
+    if (!fixedSwipe && (state.availability === 'notApplicable' || state.availability === 'notImplemented')) return null;
     if (id === 'comicDoubleTap') return comicTools ? <CompactSettingOptions key={id} icon={Hand} label={label}
       options={READER_SETTINGS_CATALOG.optionGroups[setting.options].map(option => ({ value: option.value, label: option.label[locale] }))}
       value={comicTools.doubleTap} onChange={comicTools.setDoubleTap} dark={dark} disabled={disabled}/> : null;
@@ -239,8 +240,6 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
     if (id === 'inputBindings') return comfort.input
       ? <DetailLink key={id} icon={MousePointerClick} title={label} open={() => setBindings(true)}/> : null;
     if (id === 'brightness') return comfort.input ? <ReaderBrightness key={id} comfort={comfort} label={label}/> : null;
-    if (id === 'statusItems') return comfort.input
-      ? <ReaderStatusItems key={id} title={label} settings={settings} update={updateSettings}/> : null;
     if (id === 'fontFamily') return <ReaderStyleLibrary key={id} userId={userId} settings={settings}
       title={label} change={updateSettings} disabled={disabled} description={description}/>;
     if (id === 'speechVoice') return <ReaderVoiceSelect key={id} localOnly={readerType === 'pdf'} value={settings.speech.voice}
@@ -255,9 +254,9 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
     if (id === 'reset') return onResetSettings ? <button key={id} type="button" onClick={() => { void onResetSettings(); keepControlsOpen(); }}
       className="reader-setting-row hover:bg-current/5 active:bg-current/10" aria-label={label}>
       <ReaderSettingLabel icon={RotateCcw}>{label}</ReaderSettingLabel>
+      <span className="reader-list-description">{t('重置通用和当前阅读器的设置，保留其他阅读器的专属设置。')}</span>
     </button> : null;
     if (setting.kind === 'toggle') {
-      const fixedSwipe = id === 'swipePageTurn' && readerType === 'reflowable';
       const checked = fixedSwipe || saved === 'true' || saved === 'system';
       return <ReaderToggleRow key={id} icon={icon} label={label} description={description} checked={checked} disabled={disabled}
         onChange={(value) => update(id, id === 'themeMode' ? value ? 'system' : 'manual' : String(value))}/>;
@@ -279,20 +278,25 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
       }
       const zoom = id === 'comicZoom' || id === 'pdfZoom';
       const automatic = (id === 'columnGap' || id === 'optimalLineLength' || id === 'headingScale') && !number;
-      const suffix = id.startsWith('pdfCrop') ? '%' : 'unit' in setting ? setting.unit : 'px';
+      const suffix = 'unit' in setting ? setting.unit : '';
       const formatted = automatic ? t('自动') : zoom ? number.toLocaleString(locale, { style: 'percent' }) : number.toLocaleString(locale) + suffix;
       const next = automatic ? (id === 'columnGap' ? 24 : id === 'optimalLineLength' ? 32 : 1.2) : number + step;
-      return <CompactStepper key={id} icon={icon} label={label} value={formatted} disabled={disabled} description={description}
+      const amount = <CompactStepper key={id} icon={icon} label={label} value={formatted} disabled={disabled} description={description}
         onMinus={() => update(id, String(Math.max(minimum, Number((number - step).toFixed(2)))))}
         onPlus={() => update(id, String(Math.min(maximum ?? Infinity, Number(next.toFixed(2)))))}/>;
+      if (!setting.options) return amount;
+      return <div key={id} className="pb-2">{amount}
+        <ReaderSegmentedControl ariaLabel={label} dark={dark} value={saved} disabled={disabled}
+          options={READER_SETTINGS_CATALOG.optionGroups[setting.options].map((option) => ({
+            value: option.value, label: option.label[locale], ariaLabel: label + ' ' + option.label[locale]
+          }))} onChange={(value) => update(id, value)}/>
+      </div>;
     }
     if (!setting.options) return null;
-    if (id === 'tapZones' && settings.comfort.zones.length) return <DetailLink key={id} icon={icon} title={label}
-      summary={t('自定义')} open={() => setBindings(true)}/>;
     const options = READER_SETTINGS_CATALOG.optionGroups[setting.options];
-    const contextualLabel = ['lineHeight', 'quickFontSize', 'epubAnimation', 'comicAnimation', 'tapZones', 'pdfCrop', 'paragraphIndent'].includes(id);
+    const contextualLabel = ['epubAnimation', 'comicAnimation', 'pdfCrop', 'pdfFit'].includes(id);
     if (id === 'progressStyle' || id === 'imageFilter') return <ReaderChoiceLink key={id} icon={icon}
-      title={label} parent={parent} backLabel={backLabel} disabled={disabled} options={options.map((option) => ({
+      title={label} parent={sheet ? title(sheet) : parent} backLabel={sheet ? undefined : backLabel} disabled={disabled} options={options.map((option) => ({
         label: option.label[locale], active: option.value === saved, choose: () => update(id, option.value)
       }))}/>;
     return <CompactSettingOptions key={id} icon={icon} label={label} value={saved} disabled={disabled} description={description}
@@ -304,7 +308,7 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
   }
 
   function autoLink(label: string) {
-    return <DetailLink key="autoRead" icon={Timer} title={label} summary={comfort.continuous ? t('匀速滚屏') : t('定时翻页')} open={() => open('auto')}/>;
+    return <DetailLink key="autoRead" icon={Timer} title={label} summary={comfort.continuous ? t('匀速滚屏') : comfort.vertical ? t('定时前进一屏') : t('定时翻页')} open={() => open('auto')}/>;
   }
 
   // A sheet occupies the first visible entry's slot, even when it spans multiple catalog sections.
@@ -326,7 +330,7 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
         append(section.id, control(entry));
       } else if (!linked.has(target)) {
         linked.add(target);
-        append(section.id === 'turning' ? 'turning' : 'details', <DetailLink key={target} title={title(target)}
+        append(section.id === 'interface' || section.id === 'turning' || section.id === 'layout' ? 'navigation' : 'details', <DetailLink key={target} title={title(target)}
           icon={sheetIcons[target]} summary={summary(target, section.entries)} open={() => setSheet(target)}/>);
       }
     }
@@ -352,11 +356,6 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
     </div>
     {sheet && <ReaderActionSheet kind="preferences" title={title(sheet)} parent={parent} backLabel={backLabel} close={() => setSheet(undefined)}>
       <div className="min-h-0 space-y-4 overflow-auto overscroll-contain p-4" data-pwa-scroll="true">
-        {sheet === 'pdfAppearance' && <div className="reader-setting-group">
-          <button type="button" className="reader-setting-row" onClick={() => updateSettings({ pdfFit: 'page', pdfZoom: 1 })}>
-            <BookOpen className="reader-list-icon"/>{t('整页')}
-          </button>
-        </div>}
         {sheet === 'speech' && startPdfSpeech && <div className="reader-setting-group">
           <button type="button" className="reader-setting-row" onClick={startPdfSpeech}>
             <Headphones className="reader-list-icon"/>{t('开始朗读')}
@@ -372,6 +371,6 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
         })}
       </div>
     </ReaderActionSheet>}
-    {bindings && <InputBindings format={readerType} dark={dark} parent={sheet && title(sheet)} settings={settings} update={updateSettings} close={() => setBindings(false)}/>}
+    {bindings && <InputBindings format={readerType} scrolling={comfort.continuous} dark={dark} parent={sheet && title(sheet)} settings={settings} update={updateSettings} close={() => setBindings(false)}/>}
   </>;
 }

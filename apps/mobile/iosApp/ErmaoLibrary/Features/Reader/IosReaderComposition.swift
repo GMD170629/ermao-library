@@ -1152,12 +1152,12 @@ final class IosReaderBootstrapHost: ObservableObject {
                 composition.downloads?.prepareOffline(target.resourceID, context: target.context)
                 if case .comic(let ready) = next {
                     ready.recordVolumeArrival()
-                    if automatic { ready.start() }
+                    if automatic, case .comic(let old) = current { ready.begin(scrolling: old.scrolling) }
                 } else if automatic, case .reflowable(let old) = current, case .reflowable(let ready) = next,
                           let comfort = old.comfort {
                     ready.comfort?.seconds = comfort.seconds
                     ready.comfort?.speed = comfort.speed
-                    ready.comfort?.start()
+                    ready.comfort?.begin(scrolling: comfort.scrolling)
                 }
                 await close(current)
             } catch {

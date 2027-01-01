@@ -324,6 +324,7 @@ final class ReaderSecurityTests: XCTestCase {
             let beforeReopen = try await reopenedRuntime.store.syncState()
             XCTAssertNil(beforeReopen.pending)
             XCTAssertGreaterThan(beforeReopen.confirmedRevision, 0)
+            let uploadsBeforeReopen = port.uploadCount
             let coordination = IosReaderProgressSessionCoordination(
                 runtime: reopenedRuntime, database: database, target: target, server: port,
                 clientID: identity.clientId, bootstrapSnapshot: nil, bootstrapFailure: failure
@@ -354,7 +355,12 @@ final class ReaderSecurityTests: XCTestCase {
             let expected = failure?.recoverable == true ? readiumLocator : firstReadiumLocator
             XCTAssertEqual(actual.href, expected.href)
             XCTAssertEqual(actual.locations.position, expected.locations.position)
+            let bounds = try XCTUnwrap(reopened.navigator?.view.bounds)
+            await reopened.handleTap(at: CGPoint(x: bounds.midX, y: bounds.midY), width: bounds.width)
+            XCTAssertTrue(reopened.controlsVisible)
+            await reopened.enterBackground()
             try await reopened.close()
+            XCTAssertEqual(port.uploadCount, uploadsBeforeReopen, "Opening controls and leaving must not upload a new position")
         }
     }
 
@@ -1726,6 +1732,8 @@ final class ReaderSecurityTests: XCTestCase {
 private final class PhysicalReaderV5PositionPort: ErmaoShared.ReaderPositionServerPort, @unchecked Sendable {
     private let lock = NSLock()
     private var uploads: [ErmaoShared.ReaderPositionUpload] = []
+
+    var uploadCount: Int { withLock { uploads.count } }
 
     var lastUploadedPosition: ErmaoShared.ReaderPositionReport? {
         withLock { uploads.last?.mutation.position }

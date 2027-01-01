@@ -105,6 +105,72 @@ class ReaderEpubInstrumentedTest {
         publicationStore.delete(sourceId)
     }
 
+    private fun saveOriginalPosition() {
+        val href = "OEBPS/chapter1.xhtml"
+        val original = ReaderPositionReport(
+            locator = ReaderOpaqueLocator.parse(
+                """{"href":"$href","type":"application/xhtml+xml","locations":{"progression":0.0,"totalProgression":0.003044,"inkOffset":3214}}""",
+            ),
+            presentation = ReaderPositionPresentation(0.3044, 0.003044, href, null, null, null),
+        )
+        runBlocking { saveLocalReaderV5Position(context, source, original, capturedAtEpochMillis = 1L) }
+    }
+
+    @Test
+    fun tappingControlsAndLeavingPreservesTheOriginalPositionAndCaptureTime() {
+        saveOriginalPosition()
+        fun saved() = runBlocking { loadLocalReaderV5Position(context, source) }
+        val original = checkNotNull(saved())
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            val reader = controller(scenario)
+            assertTrue(runBlocking { checkNotNull(reader.textNavigation).awaitFirstPage() })
+            waitUntilValue("settled SDK locator") { currentLocation(scenario).position != null }
+            val bounds = android.graphics.Rect()
+            scenario.onActivity { activity ->
+                assertFalse(activity.controlsVisibleForTesting)
+                assertTrue(checkNotNull(activity.navigatorOrNull()?.view).getGlobalVisibleRect(bounds))
+            }
+            val down = SystemClock.uptimeMillis()
+            sendTouchEvent(MotionEvent.ACTION_DOWN, down, down, bounds.exactCenterX(), bounds.exactCenterY())
+            sendTouchEvent(MotionEvent.ACTION_UP, down, SystemClock.uptimeMillis(), bounds.exactCenterX(), bounds.exactCenterY())
+            waitUntil(scenario, "tap opened reader controls") { it.controlsVisibleForTesting }
+            scenario.moveToState(Lifecycle.State.CREATED)
+            runBlocking { reader.flush() }
+            assertEquals(original, saved())
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitUntilValue("reader closed") { scenario.state == Lifecycle.State.DESTROYED }
+        }
+        assertEquals(original, saved())
+    }
+
+    @Test
+    fun nativeSwipeAfterRestoreSavesTheNewPage() {
+        saveOriginalPosition()
+        ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
+            scenario.keepReaderTestFixtureVisible()
+            waitForReader(scenario)
+            val reader = controller(scenario)
+            assertTrue(runBlocking { checkNotNull(reader.textNavigation).awaitFirstPage() })
+            waitUntilValue("settled SDK locator") { currentLocation(scenario).position != null }
+            val original = currentLocation(scenario)
+            swipeNavigatorForward(scenario)
+            waitUntilValue("swipe moved to a new page") {
+                val current = currentLocation(scenario)
+                current.resourceKey != original.resourceKey || current.progression != original.progression
+            }
+            waitUntilValue("swipe saved the new page") {
+                val saved = runBlocking { loadLocalReaderV5Position(context, source) } ?: return@waitUntilValue false
+                val current = currentLocation(scenario)
+                val locator = org.json.JSONObject(saved.position.locator.canonicalJson)
+                saved.capturedAtEpochMillis > 1L && locator.getString("href") == current.resourceKey &&
+                    locator.getJSONObject("locations").optInt("position") == current.position
+            }
+        }
+    }
+
     @Test
     fun importedFontAndPaperSurviveReopeningWithoutChangingTheSavedAnchor() {
         publishRealEpub(semantic = true)
@@ -585,6 +651,10 @@ class ReaderEpubInstrumentedTest {
             }
             val initial = currentLocation(scenario)
             val initialTotal = checkNotNull(initial.totalProgression)
+            runBlocking {
+                activeController.flush()
+                assertEquals(null, loadLocalReaderV5Position(context, source))
+            }
             val seekAccepted = AtomicBoolean(false)
             scenario.onActivity { activity ->
                 seekAccepted.set(checkNotNull(activity.controllerForTesting).goToTotalProgression(0.8))
@@ -818,6 +888,7 @@ class ReaderEpubInstrumentedTest {
     @Test
     fun semanticAnchorsAndFootnotesStayInThePublicationAndReturnToTheExactPage() {
         publishRealEpub(semantic = true)
+        saveOriginalPosition()
         ActivityScenario.launch<ReaderActivity>(ReaderActivity.createIntent(context, source)).use { scenario ->
             scenario.keepReaderTestFixtureVisible()
             waitForReader(scenario)
@@ -837,7 +908,7 @@ class ReaderEpubInstrumentedTest {
             waitUntilValue("settled SDK locator") { currentLocation(scenario).position != null }
             val origin = currentLocation(scenario)
             main { reader.flush() }
-            val recorded = saved()?.locator
+            val recorded = checkNotNull(saved()).locator
             tapElement(scenario, "ref")
             waitUntilValue("note popup", { currentLocation(scenario).toString() }) { navigation.footnote.value != null }
             val note = checkNotNull(navigation.footnote.value)
@@ -887,11 +958,17 @@ class ReaderEpubInstrumentedTest {
                 withTimeout(TEST_TIMEOUT_MILLIS) { action.await() }
             }
             assertTrue(!navigation.visit.value.consulting)
+            val beforeReturn = currentLocation(scenario)
+            assertTrue(abs(checkNotNull(beforeReturn.progression) - part) < 0.001)
             assertTrue(main { quickReturn() })
             assertTrue(!navigation.visit.value.consulting)
             waitUntilValue("before rapid jumps") {
                 abs((currentLocation(scenario).progression ?: 0.0) - part) < 0.001
             }
+            main { reader.flush() }
+            assertEquals(beforeReturn, currentLocation(scenario))
+            val returned = org.json.JSONObject(checkNotNull(saved()).locator.canonicalJson)
+            assertEquals(part, returned.getJSONObject("locations").getDouble("progression"), 0.001)
         }
     }
 
@@ -1106,6 +1183,7 @@ class ReaderEpubInstrumentedTest {
     @Test
     fun searchConsultationAndAnnotationLifecycleUseIndependentLayers() {
         publishRealEpub(semantic = true)
+        saveOriginalPosition()
         val noteId = UUID.randomUUID().toString()
         fun <T> main(block: suspend () -> T) = runBlocking { withContext(Dispatchers.Main) { block() } }
         fun saved() = runBlocking { loadLocalReaderV5Position(context, source) }?.position?.locator

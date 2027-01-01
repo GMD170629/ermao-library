@@ -5,7 +5,7 @@ import { pdfBookmarkPage } from './adapters/pdf-locator';
 import fixture from '../../../../../packages/reader-contracts/fixtures/comic-bookmarks-v1.json';
 import enhancements from '../../../../../packages/reader-contracts/fixtures/comic-enhancements-v1.json';
 import { comicBookmarkRegion, comicPageResolver } from './adapters/comic-locator';
-import { comicTapIntent } from './input-router';
+import { tapAction, tapPreset } from './reader-bindings';
 import { ReaderBookmarkSession } from './bookmark-session';
 import { readBookmarkState, readerBookmarkId, type ReaderBookmark, type ReaderBookmarkState, type RemoteReaderBookmarks } from './bookmarks';
 
@@ -54,9 +54,8 @@ function setup(local: ReaderBookmark[] = [], pendingIds: string[] = []) {
 
 test('tap layouts and canonical image fragments match the shared mobile samples', () => {
   for (const { x, y, layout, zones, rtl, vertical, action } of enhancements.taps) {
-    const result = comicTapIntent(x, y, layout as Parameters<typeof comicTapIntent>[2],
-      zones as Parameters<typeof comicTapIntent>[3], rtl, vertical);
-    assert.equal(result, action === 'controls' ? 'toggle-controls' : action);
+    const grid = tapPreset(zones as Parameters<typeof tapPreset>[0], layout as Parameters<typeof tapPreset>[1], vertical, rtl);
+    assert.equal(tapAction(grid, x, y), action === 'controls' ? 'menu' : action);
   }
   for (const { fragment, rect } of enhancements.areas) {
     const position = entry(18).position;

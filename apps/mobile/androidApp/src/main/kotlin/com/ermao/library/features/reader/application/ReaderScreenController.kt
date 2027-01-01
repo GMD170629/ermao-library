@@ -1,10 +1,6 @@
 package com.ermao.library.features.reader.application
 
-import com.ermao.library.shared.modules.reader.ReaderComicDirection
-import com.ermao.library.shared.modules.reader.ReaderReadingProgression
-import com.ermao.library.shared.modules.reader.ReaderNavigationPolicy
-import com.ermao.library.shared.modules.reader.ReaderPageTurnDirection
-import com.ermao.library.shared.modules.reader.ReaderPhysicalHorizontalSide
+import com.ermao.library.shared.modules.reader.ReaderComfortPolicy
 import com.ermao.library.shared.modules.reader.ReaderError
 import com.ermao.library.shared.modules.reader.ReaderCapabilities
 import com.ermao.library.shared.modules.reader.ReaderLocation
@@ -83,22 +79,8 @@ internal interface ReaderStyleAssets {
     suspend fun remove(id: String)
 }
 
-internal fun ReaderScreenController.physicalTurn(
-    side: ReaderPhysicalHorizontalSide,
-    settings: ReaderPreferences = preferences.value,
-): ReaderPageTurnDirection {
-    val progression = when {
-        morphology == ReaderMorphology.Comic && capabilities.comic.supportsDirection ->
-            when (settings.comic.direction) {
-                ReaderComicDirection.LeftToRight -> ReaderReadingProgression.LeftToRight
-                ReaderComicDirection.RightToLeft -> ReaderReadingProgression.RightToLeft
-            }
-        morphology == ReaderMorphology.Reflowable && capabilities.supportsReadingProgression ->
-            settings.epub.readingProgression
-        else -> ReaderReadingProgression.LeftToRight
-    }
-    return ReaderNavigationPolicy.physicalHorizontalPageTurn(side, progression)
-}
+internal fun ReaderScreenController.inputBindings(settings: ReaderPreferences = preferences.value) =
+    ReaderComfortPolicy.bindings(settings, morphology, (this as? ComicPageActions)?.automatic?.scrolling, capabilities)
 
 internal interface ReaderScreenController {
     val comfort: ReaderReadingComfort? get() = null
@@ -186,14 +168,9 @@ internal interface ReaderScreenController {
         return applyReaderPreferenceChange { updatePreferences(updated) }
     }
 
-    fun canApplyPreferences(updated: ReaderPreferences): Boolean {
-        if (updated == com.ermao.library.shared.modules.reader.ReaderStyleLibrary.resetForReader(preferences.value, morphology)) return true
-        return com.ermao.library.shared.modules.reader.changedReaderControls(preferences.value, updated).all { control ->
-            com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.resolveReaderControl(
-                control, morphology, capabilities, preferences.value, true, unavailableControls(preferences.value),
-            ) == com.ermao.library.shared.modules.reader.ReaderControlAvailability.Available
-        }
-    }
+    fun canApplyPreferences(updated: ReaderPreferences): Boolean = capabilities.canApplyPreferences(
+        preferences.value, updated, morphology, true, unavailableControls(preferences.value),
+    )
 
     fun toggleCurrentBookmark(): ReaderBookmarkChange?
 

@@ -45,6 +45,10 @@ Web 使用 Readium TS，Android 使用 Readium Kotlin Toolkit 3.4.0。iOS pins o
 
 [设置契约](../packages/reader-contracts/reader-settings.json)定义顺序、选项、数值和双语文字。V6 偏好按设备、服务器和账号本地保存，独立于 v5 进度。无效记录忽略且不覆盖，保留合法自定义值。先保存，再提交必要的 SDK 偏好。不可用选项保留并标明状态，效果以真实排版为准。
 
+- 「操作设置 → 自定义操作」的预览和分派使用同一套分区。Web 使用 [reader-bindings.ts](../apps/web/features/reader/v3/reader-bindings.ts)，Android 和 iOS 使用 [ReaderComfortPolicy](../apps/mobile/shared/src/commonMain/kotlin/com/ermao/library/shared/modules/reader/domain/ReaderComfortPolicy.kt)，布局矩阵与默认翻页键来自设置契约。
+- 通用预设沿用 `interaction.tapZones`。旧 `reversed` 仅交换预设中的上一页与下一页，`disabled` 为仅显示菜单。通用九格和按键沿用 `epub.comfort.zones`、`keys`。旧完整九格逐格保留，空字符串表示继承，`none` 表示无操作。各格式覆盖保存在 `epub.comfort.profiles`，显式选择格式预设时从该预设开始叠加本格式的格子。
+- 漫画本书基础分区沿用 `comic.tapLayout`，跟随阅读方式时使用。逐格阅读使用通用预设，忽略自定义格子。按键优先级为格式绑定、通用绑定、已启用的默认键。屏幕唤醒独立于操作同步，按书保存的漫画布局不参与设备间复制。
+- 自动阅读仅保存各格式的间隔与速度。导航使用临时布局，暂停时保留，结束时恢复手动布局。手动修改阅读方式结束本次自动阅读。竖排定时前进一屏。文本阅读固定开启的滑动只参与当前呈现，复制操作设置时仍保存漫画和 PDF 的滑动偏好。
 - `preservePublisherStyles` 控制出版方字体、间距、缩进和对齐。主题、字号、页面几何和阅读模式仍归 Reader。Android 墨水屏模式只覆盖本地外观和动效，保留主题及翻页偏好。
 - 页宽按 CSS px、dp、pt 解释。可用宽度不超过 640 时铺满并停用宽度选择，宽屏只约束居中的内容容器。滚动模式按[导航契约](../packages/reader-contracts/reader-navigation-policy.json)移动可见区域。字体变化由 Readium 重新排版和定位。
 
@@ -64,4 +68,4 @@ Web 使用 Readium TS，Android 使用 Readium Kotlin Toolkit 3.4.0。iOS pins o
 | iOS | TtsSessionController、PublicationSpeechSynthesizer 与 AVTTSEngine，复用系统媒体命令和底部播放栏。 |
 | Android | TtsNavigator 接入 Media3，普通有声书仍用 ExoPlayer。TXT 按模板段落 ID 取文。详情起听等待首次定位完成再播放一次。 |
 
-朗读和暂停期间以语音位置为准。手动翻页或跳转可自由浏览，不覆盖语音进度。回书可恢复跟随，结束后视觉阅读接管进度，不自动标已读。切换播放源、停止、账号或原件失效时释放相应资源。
+朗读和暂停期间默认以语音位置为准。暂停后启动自动阅读，浏览位置接管进度，当前会话保留朗读断点。继续朗读时先回到断点，再恢复语音进度。回书可恢复跟随，结束后视觉阅读接管进度，不自动标已读。切换播放源、停止、账号或原件失效时释放相应资源。

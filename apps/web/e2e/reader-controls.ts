@@ -104,9 +104,10 @@ export async function checkSharedReadingControls(page: Page) {
   await expect(page.getByRole('checkbox', { name: '沿左边缘滑动调亮度', exact: true })).toBeVisible();
   await button('阅读设置').click();
   const settings = page.locator('[data-reader-settings]').first();
-  for (const name of ['状态栏信息', '自动阅读', '同步阅读设置', '自定义操作']) {
+  for (const name of ['状态栏信息', '自动阅读', '同步阅读设置', '操作设置']) {
     await expect(settings.getByRole('button', { name, exact: true })).toHaveCount(1);
   }
+  await button('操作设置').click();
   await button('自定义操作').click();
   const actions = page.locator('[data-reader-actions]');
   await page.getByRole('button', { name: /^第 1 行，第 1 列/ }).click();
@@ -116,6 +117,7 @@ export async function checkSharedReadingControls(page: Page) {
   await button('添加快捷键').click();
   await page.keyboard.press('j');
   await actions.getByRole('button', { name: '目录', exact: true }).click();
+  await button('返回操作设置').click();
   await button('返回阅读设置').click();
   await button('关闭面板').click();
   await page.mouse.click(195, 422);

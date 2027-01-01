@@ -259,20 +259,21 @@ class ReaderPdfInstrumentedTest {
                     it.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ESCAPE))
                 }
                 compose.onNodeWithTag("reader-settings").performClick()
-                for (tag in listOf("statusItems", "auto", "inputBindings")) {
-                    compose.onNodeWithTag("reader-comfort-$tag").performScrollTo().assertIsDisplayed()
-                }
-                compose.onNodeWithTag("reader-comfort-inputBindings").performClick()
+                compose.onNodeWithTag("reader-setting-sheet-interface").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithTag("reader-comfort-auto").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithTag("reader-setting-sheet-turning").performScrollTo().performClick()
+                compose.onNodeWithTag("reader-comfort-inputBindings").performScrollTo().performClick()
                 compose.onNodeWithTag("reader-zone-1").performScrollTo().performClick()
                 compose.onNodeWithTag("reader-action-appearance").performScrollTo().performClick()
                 waitUntil(scenario, "custom zone saved") {
-                    it.controllerForTesting?.preferences?.value?.epub?.comfort?.zones?.getOrNull(1) == "appearance"
+                    it.controllerForTesting?.preferences?.value?.epub?.comfort?.profiles?.get("pdf")?.zones?.getOrNull(1) == "appearance"
                 }
                 compose.onNodeWithTag("reader-bindings-close").performClick()
+                compose.onNodeWithTag("reader-action-close").performClick()
                 compose.onNodeWithTag("reader-appearance").performClick()
                 compose.onNodeWithTag("reader-comfort-brightness").performScrollTo().assertIsDisplayed()
                 compose.onNodeWithTag("reader-setting-sheet-pdfAppearance").performScrollTo().performClick()
-                compose.onNodeWithTag("reader-pdf-fit-page").performScrollTo().performClick()
+                compose.onNodeWithTag("reader-option-pdfFit-page").performScrollTo().performClick()
                 waitUntil(scenario, "PDF restored") { it.controllerForTesting?.preferences?.value?.pdf?.zoom == 1.0 }
             }
         } finally {

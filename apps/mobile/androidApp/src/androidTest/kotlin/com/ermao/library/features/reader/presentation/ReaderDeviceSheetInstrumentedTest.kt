@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ermao.library.R
+import com.ermao.library.shared.modules.reader.ReaderPreferenceFields
 import com.ermao.library.features.reader.infrastructure.AndroidReaderDeviceIdentity
 import com.ermao.library.features.reader.infrastructure.androidSettingsLabel
 import com.ermao.library.shared.modules.reader.ReaderSourceDevice
@@ -130,6 +131,9 @@ class ReaderDeviceSheetInstrumentedTest {
             }
         }
         fun row(id: Int) = compose.onNodeWithText(context.getString(id))
+        fun category(id: String) = ReaderPreferenceFields.deviceCategoryOptions.first { it.value == id }.let {
+            compose.onNodeWithText(if (context.resources.configuration.locales[0].language == "zh") it.chinese else it.english)
+        }
         row(R.string.reader_device_empty).assertIsDisplayed()
         capture("sync-empty")
         row(R.string.reader_device_refresh).performClick()
@@ -139,21 +143,22 @@ class ReaderDeviceSheetInstrumentedTest {
         compose.onNodeWithText("iPad Air").performClick()
         row(R.string.reader_device_apply).assertIsNotEnabled()
         row(R.string.reader_device_all).performClick()
-        row(R.string.reader_device_status).assertIsOn()
+        category("status").assertIsOn()
+        category("screen").assertIsOn()
         capture("sync-all")
         compose.onNodeWithTag("reader-device-selection-close").performClick()
         compose.onNodeWithText("iPad Air").assertIsDisplayed().performClick()
-        row(R.string.reader_device_status).assertIsOn()
+        category("status").assertIsOn()
         row(R.string.reader_device_none).performClick()
         row(R.string.reader_device_apply).assertIsNotEnabled()
-        row(R.string.reader_device_text).performScrollTo().performClick()
+        category("text").performScrollTo().performClick()
         row(R.string.reader_device_change).performScrollTo().performClick()
         compose.onNodeWithText("Windows · Chrome").performClick()
-        row(R.string.reader_device_text).assertIsOn()
+        category("text").assertIsOn()
         capture("sync-choice")
         row(R.string.reader_device_apply).assertIsDisplayed().performClick()
         row(R.string.reader_device_failed).assertIsDisplayed()
-        row(R.string.reader_device_text).assertIsOn()
+        category("text").assertIsOn()
         row(R.string.reader_device_apply).performClick()
         row(R.string.reader_device_apply).assertDoesNotExist()
         assertEquals(List(2) { "pc" to listOf("text") }, attempts)

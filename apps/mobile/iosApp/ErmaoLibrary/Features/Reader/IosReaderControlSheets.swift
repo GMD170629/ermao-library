@@ -588,6 +588,7 @@ struct IosReaderSettingRow {
     let definition: ReaderSettingDefinition
     let options: [ReaderSettingOption]
     let value: String
+    var unavailableReason: String?
 
     func sliderValue(_ proposed: Double) -> Double {
         let steps = ((proposed - definition.minimum) / definition.step).rounded()
@@ -606,7 +607,8 @@ struct IosReaderSettingRow {
     ) -> [Self] {
         let catalog = ReaderSettingsCatalog.shared
         return definitions.compactMap { setting in
-            guard catalog.resolveReaderSetting(
+            guard setting.inPanel(preferences: preferences) else { return nil }
+            let state = catalog.resolveReaderSetting(
                 setting: setting,
                 morphology: morphology,
                 capabilities: capabilities,
@@ -616,15 +618,20 @@ struct IosReaderSettingRow {
                 wideViewport: wideViewport,
                 wakeLockSupported: true,
                 canZoom: true
-            ).availability == .available else { return nil }
+            )
+            let reason = state.reasonId.flatMap { key -> String? in
+                guard ReaderPreferenceFields.shared.explainUnavailable.contains(key) else { return nil }
+                return catalog.availabilityReasons[key]?.key
+            }
+            guard state.availability == .available || reason != nil else { return nil }
             var options = setting.options
-            var value = setting.value(preferences: preferences)
+            var value = state.reasonId == "fixedTextSwipe" ? "true" : setting.value(preferences: preferences)
             if setting.id == "letterSpacing" && !capabilities.supportsNegativeLetterSpacing {
                 options.removeAll { (Double($0.value) ?? 0) < 0 }
                 // Readium renders a saved negative spacing as zero. Keep the stored preference intact.
                 if (Double(value) ?? 0) < 0 { value = "0" }
             }
-            return Self(definition: setting, options: options, value: value)
+            return Self(definition: setting, options: options, value: value, unavailableReason: reason)
         }
     }
 }
@@ -676,10 +683,8 @@ private extension IosReaderSettingRow {
             if definition.id.hasPrefix("pdfCrop") {
                 return Text(number / 100, format: .percent.precision(.fractionLength(0)))
             }
-            if definition.id.hasSuffix("PageWidth") {
-                return Text(number, format: .number) + Text(verbatim: " px")
-            }
-            return Text(number, format: .number.precision(.fractionLength(0 ... 4)))
+            let amount = Text(number, format: .number.precision(.fractionLength(0 ... 4)))
+            return definition.unit.isEmpty ? amount : amount + Text(verbatim: " " + definition.unit)
         }
         return Text(verbatim: value)
     }
@@ -692,16 +697,16 @@ private extension IosReaderSettingRow {
 // Keep symbols local to the native UI. Membership, labels and visibility belong to ReaderSettingsCatalog.
 private func settingSymbol(_ id: String) -> String {
     switch id {
-    case "fontSize", "quickFontSize", "textAppearance": "textformat.size"
+    case "fontSize", "textAppearance": "textformat.size"
     case "fontFamily": "textformat"
     case "fontWeight": "bold"
     case "theme": "paintpalette"
     case "themeMode": "circle.lefthalf.filled"
     case "imageFilter", "comicAppearance", "comicImage", "comicQuality": "photo"
     case "pdfAppearance": "doc"
-    case "lineHeight", "fineLineHeight": "line.3.horizontal"
+    case "lineHeight": "line.3.horizontal"
     case "letterSpacing", "wordSpacing": "arrow.left.and.right"
-    case "pageMargin", "customMargins": "rectangle.inset.filled"
+    case "pageMargin", "measure": "rectangle.inset.filled"
     case "textPageWidth", "pdfPageWidth", "comicPageWidth", "optimalLineLength": "arrow.left.and.right.square"
     case "pdfZoom", "comicZoom": "plus.magnifyingglass"
     case "progressStyle": "chart.bar"
@@ -709,7 +714,7 @@ private func settingSymbol(_ id: String) -> String {
     case "keepScreenAwake": "lightbulb"
     case "turning", "epubAnimation", "comicAnimation": "book.pages"
     case "comicDoubleTap": "hand.tap"
-    case "tapZones": "square.grid.3x3"
+    case "inputBindings": "square.grid.3x3"
     case "swipePageTurn": "hand.draw"
     case "layout", "textSpread", "comicSpread": "rectangle.split.2x1"
     case "textFlow", "comicFlow": "book"
@@ -726,9 +731,9 @@ private func settingSymbol(_ id: String) -> String {
     case "speech": "headphones"
     case "speechSpeed": "speedometer"
     case "optimization": "wand.and.stars"
-    case "deduplicateIndent", "indentUnindented", "paragraphIndent", "fineIndent": "increase.indent"
+    case "deduplicateIndent", "indentUnindented", "paragraphIndent": "increase.indent"
     case "textWritingMode": "textformat.abc"
-    case "paragraphSpacing", "fineSpacing": "arrow.up.and.down"
+    case "paragraphSpacing": "arrow.up.and.down"
     case "textAlign": "text.alignleft"
     case "headingScale": "textformat.size.larger"
     case "ruby": "character.phonetic"
@@ -739,7 +744,10 @@ private func settingSymbol(_ id: String) -> String {
     case "marginBottom": "arrow.down.to.line"
     case "marginLeft": "arrow.left.to.line"
     case "marginRight": "arrow.right.to.line"
-    case "keyboardPageTurn": "keyboard"
+    case "interface": "rectangle.topthird.inset.filled"
+    case "showTitle": "book"
+    case "showChapter": "list.bullet"
+    case "operations": "books.vertical"
     case "reset": "arrow.counterclockwise"
     default: "slider.horizontal.3"
     }
@@ -775,13 +783,9 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
         if IosReaderComfortRow.settings.contains(setting.id), session.comfort == nil { return false }
         switch setting.id {
         case "speechVoice", "speechSpeed": return reader?.speech != nil || (session as? IosPdfReaderSession)?.speech != nil
-        case "autoRead": return (session as? IosComicReaderSession)?.guide == nil
-        case "localFonts": return false // Part of the font picker.
-        case "comicTurnSeconds", "comicScrollSpeed", "pdfTurnSeconds", "pdfScrollSpeed": return false // Edited together in the auto-read sheet.
+        case "autoRead", "inputBindings": return (session as? IosComicReaderSession)?.guide == nil
         case "customThemes": return text && reader?.styleFiles != nil
         case "imageFilter": return text && (palette.theme == .night || palette.theme == .black)
-        case "marginLeft", "marginRight", "marginTop", "marginBottom": return text && editor.draft.customMargins
-        case "columnGap": return text && editor.draft.spreadMode != .single && editor.draft.readingMode == .paged && editor.draft.writingMode == .horizontal
         default: return text || !setting.availabilityRules.contains("textLayout")
         }
     }
@@ -810,7 +814,7 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
             if editor.applyFailed || preferences == nil {
                 Text("reader.preferences.apply.failed").foregroundStyle(.red).accessibilityIdentifier("reader.preferences.failure")
             }
-            if panel == "settings", let change = session.changeLayout {
+            if settingsRoot, let change = session.changeLayout {
                 Button {
                     checkingImages = true
                 } label: {
@@ -838,18 +842,8 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
                 }
                 if let layoutMessage { Text(layoutMessage).foregroundStyle(palette.secondary) }
             }
-            if panel == "settings", session.controlMorphology == .comic {
+            if settingsRoot, session.controlMorphology == .comic {
                 Text("reader.comic.layout.note").font(.footnote).foregroundStyle(palette.secondary)
-            }
-            if sheet == "pdfAppearance" {
-                Section {
-                    Button {
-                        editor.change { $0.pdfFit = .page; $0.pdfZoom = 1 }
-                    } label: {
-                        ReaderSettingLabel(title: Text("reader.pdf.zoom.fit"), symbol: "arrow.down.right.and.arrow.up.left", palette: palette)
-                    }
-                    .accessibilityIdentifier("reader.pdf.zoom.fit")
-                }
             }
             if sheet == "speech", let pdf = session as? IosPdfReaderSession, let speech = pdf.speech, !speech.active {
                 Section {
@@ -868,6 +862,10 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
                             detailLink(row, visible: rows)
                         } else {
                             settingRow(row)
+                                .disabled(row.unavailableReason != nil)
+                            if let reason = row.unavailableReason {
+                                Text(LocalizedStringKey(reason)).font(.footnote).foregroundStyle(palette.secondary)
+                            }
                         }
                     }
                 } header: {
@@ -920,6 +918,7 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(palette.danger)
                 .accessibilityIdentifier("reader.setting.reset")
+                Text("reader.input.reset_scope").font(.footnote).foregroundStyle(palette.secondary)
             }
         }
     }
@@ -933,7 +932,14 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
 
     private func summary(_ row: IosReaderSettingRow, visible: [IosReaderSettingRow]) -> Text? {
         switch row.definition.sheet {
-        case "advanced": return nil
+        case "advanced", "turning", "operations": return nil
+        case "interface":
+            let active = visible.filter {
+                $0.definition.sheet == "interface" && ($0.definition.id == "progressStyle" ? $0.value != "hidden" : $0.value == "true")
+            }
+            if active.isEmpty { return Text("reader.catalog.option.READER_PROGRESS_STYLE_OPTIONS.hidden") }
+            return active.map { Text(LocalizedStringKey($0.definition.key)) }
+                .reduce(nil as Text?) { result, next in result.map { $0 + Text(verbatim: " · ") + next } ?? next }
         case "speech": return Text(verbatim: speechSpeed)
         case "optimization": return Text(editor.draft.smartOptimization ? "reader.setting.enabled" : "reader.setting.disabled")
         case "textAppearance":
@@ -962,8 +968,6 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
                 comic.doubleTapAction = ComicDoubleTapAction.companion.fromStored(value: value, legacyGuide: false)
             }
             .accessibilityIdentifier(row.identifier)
-        } else if setting.id == "tapZones", !editor.draft.comfort.zones.isEmpty, let owner = session.comfort {
-            IosReaderComfortRow(owner: owner, editor: editor, id: setting.id, title: label, palette: palette)
         } else if setting.id == "autoRead", let comic = session as? IosComicReaderSession {
             ReaderAutoLink(owner: comic, title: label, palette: palette)
         } else if setting.id == "autoRead", let pdf = session as? IosPdfReaderSession {
@@ -1009,7 +1013,19 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
             .modifier(ReaderOptionFocus(palette: palette))
             .accessibilityIdentifier(row.identifier)
         } else if setting.kind == "number" {
-            numberRow(row, label: label, symbol: symbol)
+            VStack(spacing: .spaceHalf) {
+                numberRow(row, label: label, symbol: symbol)
+                if !row.options.isEmpty {
+                    PanelSegments(palette: palette) {
+                        ForEach(row.options, id: \.value) { item in
+                            PanelSegment(selected: row.selected == item.value, palette: palette, choose: {
+                                editor.changeSetting(setting, value: item.value)
+                            }) { Text(LocalizedStringKey(item.key)) }
+                        }
+                    }
+                    .accessibilityLabel(label)
+                }
+            }
         } else {
             picker(row, symbol: symbol)
                 .accessibilityIdentifier(row.identifier)
@@ -1019,10 +1035,11 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
     @ViewBuilder private func numberRow(_ row: IosReaderSettingRow, label: Text, symbol: String) -> some View {
         let setting = row.definition
         let number = Double(row.value) ?? setting.minimum
-        if setting.id == "fontSize" || !setting.maximum.isFinite {
+        if !row.options.isEmpty || !setting.maximum.isFinite {
             let automatic = number == 0 && ["optimalLineLength", "columnGap", "headingScale"].contains(setting.id)
             let initial = setting.id == "optimalLineLength" ? 32.0 : setting.id == "columnGap" ? 24.0 : 1.2
-            let amount = number.formatted() + (setting.id == "fontSize" ? " px" : "")
+            let suffix = setting.unit.isEmpty ? "" : " " + setting.unit
+            let amount = number.formatted() + suffix
             let display = automatic ? String(localized: "reader.style.auto") : amount
             ReaderSettingAmount(title: label, symbol: symbol, palette: palette, value: display,
                                 identifier: row.identifier, canDecrease: number > setting.minimum,

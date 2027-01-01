@@ -3,10 +3,13 @@ package com.ermao.library.features.reader.infrastructure
 import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ermao.library.shared.modules.reader.LocalReaderSource
+import com.ermao.library.shared.modules.reader.ReaderFormat
 import com.ermao.library.shared.modules.reader.ReaderLocalProgressIdentity
 import com.ermao.library.shared.modules.reader.ReaderOpaqueLocator
 import com.ermao.library.shared.modules.reader.ReaderPositionLocalState
 import com.ermao.library.shared.modules.reader.ReaderPositionPresentation
+import com.ermao.library.shared.modules.reader.ReaderPositionSyncingStore
 import com.ermao.library.shared.modules.reader.ReaderPositionWriteResponse
 import com.ermao.library.shared.modules.reader.ReaderProgressSnapshotV5
 import com.ermao.library.shared.modules.reader.ReaderSyncNamespace
@@ -18,6 +21,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.readium.r2.shared.publication.Locator
 
 /**
  * Verifies the Android v5 store on a device, including its latest-only outbox
@@ -46,6 +50,37 @@ class ReaderV5PersistenceInstrumentedTest {
     fun closeV5Store() {
         database.close()
         context.deleteDatabase(databaseName)
+    }
+
+    @Test
+    fun flushOnlyRetriesAnUnfinishedCaptureAndKeepsItsTimestamp() = runBlocking {
+        val attempts = mutableListOf<ReaderPositionLocalState>()
+        val store = object : ReaderPositionSyncingStore by AndroidReaderV5LocalStore(database) {
+            override suspend fun save(position: ReaderPositionLocalState) {
+                attempts += position
+                if (attempts.size == 1) throw java.io.IOException("Simulated local write failure")
+            }
+        }
+        var now = 1_000L
+        val writer = ReadiumPositionWriter(
+            LocalReaderSource(identity.resourceId, "EPUB", ReaderFormat.Epub),
+            store, AndroidReaderDeviceIdentity(context), ReadiumLocatorMapper(), { now }, null, {},
+        )
+        writer.restored(local(100).position)
+        writer.flush()
+        assertEquals(0, attempts.size)
+
+        val locator = checkNotNull(Locator.fromJSON(org.json.JSONObject(
+            """{"href":"chapter.xhtml","type":"application/xhtml+xml","locations":{"progression":0.25}}""",
+        )))
+        writer.persist(locator)
+        assertEquals(1, attempts.size)
+        now = 2_000L
+        writer.flush()
+        writer.flush()
+        assertEquals(2, attempts.size)
+        assertEquals(1_000L, attempts.first().capturedAtEpochMillis)
+        assertEquals(attempts.first(), attempts.last())
     }
 
     @Test

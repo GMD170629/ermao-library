@@ -1,4 +1,4 @@
-import { readerPhysicalHorizontalPageTurn } from '@shuku/reader-core';
+import { defaultPageKeys } from './reader-bindings';
 
 export type ReaderDirection = 'ltr' | 'rtl';
 export type ReaderInputIntent = 'previous' | 'next' | 'first' | 'last' | 'escape' | 'toggle-controls';
@@ -10,7 +10,7 @@ export type ReaderViewportRect = {
   height: number;
 };
 
-type KeyInput = Pick<KeyboardEvent, 'key' | 'shiftKey'>;
+type KeyInput = Pick<KeyboardEvent, 'key' | 'shiftKey'> & Partial<Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'metaKey'>>;
 type RepeatableKeyInput = Pick<KeyboardEvent, 'key'> & Partial<Pick<KeyboardEvent, 'repeat'>>;
 
 type ActiveKeyboardNavigation = {
@@ -19,14 +19,10 @@ type ActiveKeyboardNavigation = {
 };
 
 export type ReaderInputPreferences = Readonly<{
-  tapZones?: 'standard' | 'reversed' | 'disabled';
   keyboardPageTurn?: boolean;
+  comic?: boolean;
   volumeKeyPageTurn?: boolean;
 }>;
-
-function physicalSideIntent(side: 'left' | 'right', direction: ReaderDirection): 'previous' | 'next' {
-  return readerPhysicalHorizontalPageTurn(side, direction);
-}
 
 export function isReaderControlTarget(target: EventTarget | null) {
   const element = target as Element | null;
@@ -59,17 +55,20 @@ export function hasActiveTextSelection(selection: Selection | null | undefined) 
   return Boolean(selection && !selection.isCollapsed && selection.toString().trim());
 }
 
+export function readerKeyName(event: KeyInput) {
+  if (['Control', 'Shift', 'Alt', 'Meta', 'Dead', 'Unidentified', 'Process'].includes(event.key)) return '';
+  const key = event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  return [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Meta', key].filter(Boolean).join('+');
+}
+
 export function readerKeyIntent(input: KeyInput, direction: ReaderDirection, preferences: ReaderInputPreferences = {}): ReaderInputIntent | null {
   if (input.key === 'Escape') return 'escape';
   if (preferences.volumeKeyPageTurn && (input.key === 'AudioVolumeUp' || input.key === 'VolumeUp')) return 'previous';
   if (preferences.volumeKeyPageTurn && (input.key === 'AudioVolumeDown' || input.key === 'VolumeDown')) return 'next';
   if (preferences.keyboardPageTurn === false) return null;
-  if (input.key === 'ArrowLeft') return physicalSideIntent('left', direction);
-  if (input.key === 'ArrowRight') return physicalSideIntent('right', direction);
-  if (input.key === 'PageUp' || (input.key === ' ' && input.shiftKey)) return 'previous';
-  if (input.key === 'PageDown' || input.key === ' ') return 'next';
-  if (input.key === 'Home') return 'first';
-  if (input.key === 'End') return 'last';
+  const key = readerKeyName(input);
+  const defaults = defaultPageKeys(direction === 'rtl', !!preferences.comic);
+  if (Object.hasOwn(defaults, key)) return defaults[key];
   return null;
 }
 
@@ -115,55 +114,11 @@ export class ReaderKeyboardNavigationController {
   }
 }
 
-export function readerPointerIntent(
-  clientX: number,
-  clientY: number,
-  viewportWidth: number,
-  viewportHeight: number,
-  direction: ReaderDirection,
-  tapZones: ReaderInputPreferences['tapZones'] = 'standard'
-): ReaderInputIntent | null {
-  if (viewportWidth <= 0 || viewportHeight <= 0) return null;
-  if (clientX < 0 || clientY < 0 || clientX > viewportWidth || clientY > viewportHeight) return null;
-  if (tapZones === 'disabled') return 'toggle-controls';
-  const resolvedDirection = tapZones === 'reversed' ? (direction === 'rtl' ? 'ltr' : 'rtl') : direction;
-  if (clientX < viewportWidth * 0.33) return physicalSideIntent('left', resolvedDirection);
-  if (clientX > viewportWidth * 0.67) return physicalSideIntent('right', resolvedDirection);
-  return 'toggle-controls';
-}
-
-export function comicTapIntent(
-  x: number, y: number, layout: 'edges' | 'left' | 'right' | 'grid',
-  zones: ReaderInputPreferences['tapZones'], rtl: boolean, vertical: boolean
-): ReaderInputIntent {
-  if (zones === 'disabled' || !(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return 'toggle-controls';
-  const column = x < 0.33 ? -1 : x > 0.67 ? 1 : 0;
-  const row = y < 0.33 ? -1 : y > 0.67 ? 1 : 0;
-  const horizontal = rtl ? -column : column;
-  let turn = vertical ? row : horizontal;
-  if (layout === 'left' || layout === 'right') {
-    const thumb = layout === 'left' ? -1 : 1;
-    turn = row > 0 || column === thumb ? 1 : row < 0 || column === -thumb ? -1 : 0;
-  } else if (layout === 'grid') turn = row || horizontal;
-  if (!turn) return 'toggle-controls';
-  return (turn > 0) !== (zones === 'reversed') ? 'next' : 'previous';
-}
-
-export function readerPointerIntentInViewport(
-  clientX: number,
-  clientY: number,
-  viewport: ReaderViewportRect,
-  direction: ReaderDirection,
-  tapZones: ReaderInputPreferences['tapZones'] = 'standard'
-) {
-  return readerPointerIntent(
-    clientX - viewport.left,
-    clientY - viewport.top,
-    viewport.width,
-    viewport.height,
-    direction,
-    tapZones
-  );
+export function readerViewportPoint(clientX: number, clientY: number, viewport: ReaderViewportRect) {
+  if (viewport.width <= 0 || viewport.height <= 0) return null;
+  const x = (clientX - viewport.left) / viewport.width;
+  const y = (clientY - viewport.top) / viewport.height;
+  return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
 }
 
 export function projectReaderFramePointer(
@@ -178,27 +133,6 @@ export function projectReaderFramePointer(
     clientX: frame.left + (clientX * frame.width / frameViewportWidth),
     clientY: frame.top + (clientY * frame.height / frameViewportHeight)
   };
-}
-
-export function readerFramePointerIntent(
-  clientX: number,
-  clientY: number,
-  frameViewportWidth: number,
-  frameViewportHeight: number,
-  frame: ReaderViewportRect,
-  viewport: ReaderViewportRect,
-  direction: ReaderDirection,
-  tapZones: ReaderInputPreferences['tapZones'] = 'standard'
-) {
-  const projected = projectReaderFramePointer(
-    clientX,
-    clientY,
-    frameViewportWidth,
-    frameViewportHeight,
-    frame
-  );
-  if (!projected) return null;
-  return readerPointerIntentInViewport(projected.clientX, projected.clientY, viewport, direction, tapZones);
 }
 
 export function readerSwipeIntent(deltaX: number, deltaY: number, elapsedMs: number, direction: ReaderDirection): ReaderInputIntent | null {

@@ -439,7 +439,6 @@
     <string name="undo_action">Undo</string>
     <string name="reader_position">Position %1$d</string>
     <string name="reader_comic_page">Page %1$d</string>
-    <string name="reader_pdf_fit_page">Full Page</string>
     <string name="reader_pdf_page">Page %1$d</string>
     <string name="reader_progress_remaining_percent">%1$d%% remaining</string>
     <string name="reader_advanced_settings">Advanced settings</string>

@@ -3,6 +3,33 @@ package com.ermao.library.shared.modules.reader.domain
 /** Rebase queued edits onto the latest committed settings without losing unrelated changes. */
 fun mergeReaderPreferenceChanges(base: ReaderPreferences, requested: ReaderPreferences, current: ReaderPreferences): ReaderPreferences {
     fun <T> select(before: T, after: T, latest: T): T = if (before == after) latest else after
+    fun mergeZones(before: List<String>, after: List<String>, latest: List<String>): List<String> {
+        if (before == after || before == latest) return select(before, after, latest)
+        return List(9) { index ->
+            select(before.getOrNull(index).orEmpty(), after.getOrNull(index).orEmpty(), latest.getOrNull(index).orEmpty())
+        }.takeIf { it.any(String::isNotEmpty) }.orEmpty()
+    }
+    fun <V> mergeMap(before: Map<String, V>, after: Map<String, V>, latest: Map<String, V>,
+                     merge: (V?, V?, V?) -> V?): Map<String, V> {
+        if (before == after || before == latest) return select(before, after, latest)
+        val next = latest.toMutableMap()
+        for (key in before.keys + after.keys) {
+            if (before[key] == after[key]) continue
+            val value = merge(before[key], after[key], latest[key])
+            if (value == null) next.remove(key) else next[key] = value
+        }
+        return next
+    }
+    fun mergeProfile(before: ReaderBindingProfile?, after: ReaderBindingProfile?, latest: ReaderBindingProfile?): ReaderBindingProfile? {
+        val old = before ?: ReaderBindingProfile()
+        val edit = after ?: ReaderBindingProfile()
+        val saved = latest ?: ReaderBindingProfile()
+        return ReaderBindingProfile(
+            preset = select(old.preset, edit.preset, saved.preset),
+            zones = mergeZones(old.zones, edit.zones, saved.zones),
+            keys = mergeMap(old.keys, edit.keys, saved.keys, ::select),
+        ).takeUnless { it == ReaderBindingProfile() }
+    }
     return current.copy(
         speech = current.speech.copy(
             speed = select(base.speech.speed, requested.speech.speed, current.speech.speed),
@@ -58,8 +85,9 @@ fun mergeReaderPreferenceChanges(base: ReaderPreferences, requested: ReaderPrefe
                 edgeLight = select(base.epub.comfort.edgeLight, requested.epub.comfort.edgeLight, current.epub.comfort.edgeLight),
                 turnSeconds = select(base.epub.comfort.turnSeconds, requested.epub.comfort.turnSeconds, current.epub.comfort.turnSeconds),
                 scrollSpeed = select(base.epub.comfort.scrollSpeed, requested.epub.comfort.scrollSpeed, current.epub.comfort.scrollSpeed),
-                zones = select(base.epub.comfort.zones, requested.epub.comfort.zones, current.epub.comfort.zones),
-                keys = select(base.epub.comfort.keys, requested.epub.comfort.keys, current.epub.comfort.keys),
+                zones = mergeZones(base.epub.comfort.zones, requested.epub.comfort.zones, current.epub.comfort.zones),
+                profiles = mergeMap(base.epub.comfort.profiles, requested.epub.comfort.profiles, current.epub.comfort.profiles, ::mergeProfile),
+                keys = mergeMap(base.epub.comfort.keys, requested.epub.comfort.keys, current.epub.comfort.keys, ::select),
             ),
             personal = current.epub.personal.copy(
                 chineseFont = select(base.epub.personal.chineseFont, requested.epub.personal.chineseFont, current.epub.personal.chineseFont),
@@ -137,9 +165,7 @@ fun changedReaderControls(before: ReaderPreferences, after: ReaderPreferences): 
     if (before.display.progressStyle != after.display.progressStyle) add(ReaderControl.ProgressStyle)
     if (before.display.showClock != after.display.showClock) add(ReaderControl.Clock)
     if (before.interaction.keepScreenAwake != after.interaction.keepScreenAwake) add(ReaderControl.KeepAwake)
-    if (before.interaction.tapZones != after.interaction.tapZones) add(ReaderControl.TapZones)
     if (before.interaction.swipePageTurn != after.interaction.swipePageTurn) add(ReaderControl.Swipe)
-    if (before.interaction.keyboardPageTurn != after.interaction.keyboardPageTurn) add(ReaderControl.Keyboard)
     if (before.interaction.volumeKeyPageTurn != after.interaction.volumeKeyPageTurn) add(ReaderControl.VolumeKeys)
     if (before.epub.writingMode != after.epub.writingMode) add(ReaderControl.WritingMode)
     if (before.epub.readingProgression != after.epub.readingProgression) add(ReaderControl.ReadingProgression)
@@ -193,7 +219,6 @@ fun changedReaderControls(before: ReaderPreferences, after: ReaderPreferences): 
     if (before.comic.verticalPaging != after.comic.verticalPaging) add(ReaderControl.ComicVerticalPaging)
     if (before.comic.stripInset != after.comic.stripInset) add(ReaderControl.ComicStripInset)
     if (before.comic.stripGap != after.comic.stripGap) add(ReaderControl.ComicStripGap)
-    if (before.comic.tapLayout != after.comic.tapLayout) add(ReaderControl.ComicTapLayout)
     if (before.comic.turnSeconds != after.comic.turnSeconds) add(ReaderControl.ComicTurnSeconds)
     if (before.comic.scrollSpeed != after.comic.scrollSpeed) add(ReaderControl.ComicScrollSpeed)
     if (before.comic.brightness != after.comic.brightness) add(ReaderControl.ComicBrightness)

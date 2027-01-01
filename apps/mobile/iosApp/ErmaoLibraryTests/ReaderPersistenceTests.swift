@@ -344,13 +344,14 @@ final class ReaderPersistenceTests: XCTestCase {
         XCTAssertEqual(try row("comicStripInset").sliderValue(9.8), 10)
         XCTAssertEqual(try row("comicBrightness").sliderValue(102), 100)
         XCTAssertEqual(try row("comicContrast").sliderValue(221), 220)
-        XCTAssertEqual(try row("fineLineHeight").sliderValue(1.46), 1.45)
+        XCTAssertEqual(try row("lineHeight").sliderValue(1.46), 1.45)
         XCTAssertEqual(try row("pdfZoom").sliderValue(5.1), 5)
     }
 
     func testReaderSettingsOnlyShowApplicableControlsAndOptions() throws {
         var draft = IosReaderPreferences()
         draft.letterSpacing = -0.02
+        draft.swipePageTurn = false
         let capabilities = ErmaoShared.ReaderCapabilities.companion.Epub
         func rows(wide: Bool, unavailable: Set<ErmaoShared.ReaderControl> = []) throws -> [IosReaderSettingRow] {
             IosReaderSettingRow.visible(
@@ -365,15 +366,19 @@ final class ReaderPersistenceTests: XCTestCase {
         }
         let compact = try rows(wide: false, unavailable: [.paragraphindent])
         let ids = Set(compact.map(\.definition.id))
-        XCTAssertTrue(ids.isSuperset(of: ["textFlow", "textSpread", "fontSize", "keyboardPageTurn"]))
+        XCTAssertTrue(ids.isSuperset(of: ["textFlow", "textSpread", "fontSize", "lineHeight"]))
         XCTAssertTrue(ids.isSuperset(of: [
-            "brightness", "autoRead", "inputBindings", "statusItems"
+            "brightness", "autoRead", "inputBindings", "showTitle", "showChapter"
         ]))
         XCTAssertTrue(ids.isDisjoint(with: [
-            "appearanceScope", "preferenceScope",
-            "swipePageTurn", "volumeKeyPageTurn", "textPageWidth", "comicSpread", "pdfFit",
+            "appearanceScope", "preferenceScope", "keyboardPageTurn", "tapZones",
+            "volumeKeyPageTurn", "textPageWidth", "comicSpread", "pdfFit",
             "paragraphIndent", "optimization", "deduplicateIndent", "indentUnindented",
         ]))
+        let swipe = try XCTUnwrap(compact.first { $0.definition.id == "swipePageTurn" })
+        XCTAssertEqual(swipe.value, "true")
+        XCTAssertNotNil(swipe.unavailableReason)
+        XCTAssertFalse(draft.swipePageTurn)
         func panel(_ id: String, sheet: String = "") -> [IosReaderSettingRow] {
             let sections = ReaderSettingsCatalog.shared.sections.filter { $0.panel == id }
             return IosReaderSettingGroup.groups(sections: sections, rows: compact, sheet: sheet).flatMap(\.rows)
@@ -381,14 +386,17 @@ final class ReaderPersistenceTests: XCTestCase {
         let appearance = panel("appearance")
         XCTAssertEqual(appearance.prefix(3).map(\.definition.id), ["brightness", "fontSize", "theme"])
         XCTAssertEqual(appearance.filter { $0.definition.sheet == "textAppearance" }.count, 1)
-        XCTAssertTrue(panel("appearance", sheet: "textAppearance").contains { $0.definition.id == "quickFontSize" })
+        let font = try XCTUnwrap(compact.first { $0.definition.id == "fontSize" })
+        XCTAssertFalse(font.options.isEmpty)
+        XCTAssertGreaterThan(font.definition.step, 0)
+        XCTAssertTrue(panel("appearance", sheet: "textAppearance").contains { $0.definition.id == "lineHeight" })
         let root = panel("settings")
-        XCTAssertEqual(root.filter { $0.definition.sheet == "advanced" }.count, 1)
+        XCTAssertFalse(root.contains { $0.definition.sheet == "advanced" })
         XCTAssertEqual(root.filter { $0.definition.sheet == "layout" }.count, 1)
-        XCTAssertTrue(root.contains { $0.definition.id == "inputBindings" && $0.definition.sheet.isEmpty })
+        XCTAssertTrue(panel("settings", sheet: "turning").contains { $0.definition.id == "inputBindings" })
         XCTAssertFalse(root.contains { $0.definition.sheet == "optimization" })
-        XCTAssertTrue(panel("settings", sheet: "advanced").contains { $0.definition.id == "keyboardPageTurn" })
-        XCTAssertEqual(panel("settings", sheet: "layout").map(\.definition.id), ["textFlow", "textSpread"])
+        XCTAssertEqual(panel("settings", sheet: "interface").map(\.definition.id), ["progressStyle", "showClock", "showTitle", "showChapter"])
+        XCTAssertEqual(panel("settings", sheet: "layout").map(\.definition.id), ["textFlow", "textWritingMode", "textReadingProgression", "textSpread", "epubAnimation"])
         let spacing = try XCTUnwrap(compact.first { $0.definition.id == "letterSpacing" })
         XCTAssertTrue(spacing.options.allSatisfy { (Double($0.value) ?? -1) >= 0 })
         XCTAssertEqual(Double(spacing.value), 0)
@@ -397,7 +405,48 @@ final class ReaderPersistenceTests: XCTestCase {
         draft.preservePublisherStyles = true
         let scrolled = Set(try rows(wide: true).map(\.definition.id))
         XCTAssertTrue(scrolled.isSuperset(of: ["textPageWidth", "textFlow", "preservePublisherStyles"]))
-        XCTAssertTrue(scrolled.isDisjoint(with: ["textSpread", "letterSpacing", "fontFamily", "lineHeight"]))
+        for id in ["textSpread", "letterSpacing", "fontFamily", "lineHeight"] {
+            let row = try XCTUnwrap(try rows(wide: true).first { $0.definition.id == id })
+            XCTAssertNotNil(row.unavailableReason)
+        }
+    }
+
+    func testBindingsPreserveOldCellsAndKeepComicEditsOutOfPDF() throws {
+        var original = IosReaderPreferences()
+        original.tapZones = .reversed
+        original.comfort.profiles = nil
+        original.comfort.zones = ["none", "menu", "search", "next", "menu", "previous", "contents", "auto", "bookmark"]
+        original.comfort.keys = ["Home": "search"]
+        let saved = try IosReaderPreferences(canonicalJSON: original.canonicalJSON())
+        let comic = saved.bindings(for: .comic)
+        XCTAssertEqual(comic.tap(x: 0.9, y: 0.1), "menu")
+        XCTAssertEqual(comic.shortcuts(enabled: false)["Home"], "menu")
+        XCTAssertEqual(comic.defaultKeys(enabled: true)["Home"], "first")
+        let edited = ReaderComfortPolicy.shared.update(
+            preferences: try XCTUnwrap(saved.sharedPreferences), format: .comic, common: false,
+            profile: comic.local.withZone(index: 1, action: "appearance")
+        )
+        let reopened = try IosReaderPreferences(canonicalJSON: ReaderPreferencesJson.shared.encode(preferences: edited))
+        XCTAssertEqual(reopened.comfort.zones, original.comfort.zones)
+        XCTAssertEqual(reopened.bindings(for: .pdf).grid(common: false), original.comfort.zones)
+        XCTAssertEqual(reopened.bindings(for: .comic).tap(x: 0.5, y: 0.1), "appearance")
+        XCTAssertEqual(reopened.comfort.profiles?["comic"]?.zones, ["", "appearance", "", "", "", "", "", "", ""])
+    }
+
+    func testAutomaticTimingSurvivesWithoutReplacingManualLayout() throws {
+        var original = IosReaderPreferences()
+        original.comicFlow = .paginated
+        original.comicTapLayout = "left"
+        let timed = try XCTUnwrap(original.automaticTiming(.comic, seconds: 6, speed: 47))
+        XCTAssertEqual(timed.renderedForAutoRead(.comic, scrolling: true).comicFlow, .scrolled)
+        let reopened = try IosReaderPreferences(canonicalJSON: timed.canonicalJSON())
+        XCTAssertEqual(reopened.comicFlow, .paginated)
+        XCTAssertEqual(reopened.comicScrollSpeed, 47)
+        XCTAssertEqual(reopened.comicTurnSeconds, 6)
+        XCTAssertEqual(reopened.comicTapLayout, "left")
+        original.writingMode = .vertical
+        XCTAssertEqual(original.renderedForAutoRead(.reflowable, scrolling: false).readingMode, .continuousScroll)
+        XCTAssertEqual(original.readingMode, .paged)
     }
 
     func testReaderComfortKeepsBookOverridesAndDropsTemporaryEdits() throws {
@@ -415,7 +464,7 @@ final class ReaderPersistenceTests: XCTestCase {
         var next = IosReaderPreferences()
         next.comfort.showTitle = true
         next.comfort.keys = ["j": "next"]
-        next.comfort.zones = ReaderComfortPolicy.shared.preset(reversed: false, disabled: false, rtl: false)
+        next.comfort.zones = ReaderComfortPolicy.shared.preset(name: "standard", bookLayout: "edges", vertical: false, rtl: false)
         next.fontSize = 21
         layers.select(value: "book")
         layers.edit(next: try XCTUnwrap(next.sharedPreferences))

@@ -19,10 +19,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.sp
 import com.ermao.library.design.GeneratedDesignTokens.ReaderControls as Metrics
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -36,12 +34,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ermao.library.R
 import com.ermao.library.features.reader.application.ReaderInputSession
 import com.ermao.library.features.reader.application.ReaderComfortState
-import com.ermao.library.shared.modules.reader.ReaderMorphology
-import com.ermao.library.shared.modules.reader.ReaderComfort
 import com.ermao.library.shared.modules.reader.ReaderPreferences
 import com.ermao.library.ui.theme.WarmPageThemeValues
 
-internal enum class ReaderDetail { Devices, Input, Auto, Search }
+internal enum class ReaderDetail { Devices, Auto, Search }
 
 private tailrec fun Context.activity(): Activity? = when (this) {
     is Activity -> this
@@ -75,16 +71,14 @@ internal fun ReaderEdgeLightSetting(prefs: ReaderPreferences, change: (ReaderPre
         description = stringResource(R.string.reader_comfort_light_hint))
 }
 
-internal val comfortRows = setOf("statusItems", "brightness", "autoRead", "inputBindings")
+internal val comfortRows = setOf("brightness", "autoRead")
 
 @Composable
 internal fun ComfortSetting(
-    id: String, label: String, owner: ReaderInputSession, morphology: ReaderMorphology, prefs: ReaderPreferences,
-    change: (ReaderPreferences) -> Unit, open: (ReaderDetail) -> Unit,
+    id: String, label: String, owner: ReaderInputSession, scrolling: Boolean, vertical: Boolean,
+    open: (ReaderDetail) -> Unit,
 ) {
     val brightness by owner.brightness.collectAsStateWithLifecycle()
-    val values = prefs.epub.comfort
-    fun save(updated: ReaderComfort) = change(prefs.copy(epub = prefs.epub.copy(comfort = updated)))
     when (id) {
         "brightness" -> {
             val context = LocalContext.current
@@ -103,36 +97,12 @@ internal fun ComfortSetting(
                 }
             }
         }
-        "statusItems" -> {
-            var showing by remember { mutableStateOf(false) }
-            val fields = listOfNotNull(
-                if (values.showTitle) stringResource(R.string.reader_status_title) else null,
-                if (values.showChapter) stringResource(R.string.reader_status_chapter) else null,
-            )
-            val summary = if (fields.isEmpty()) stringResource(R.string.reader_status_hidden) else fields.joinToString(" · ")
-            ComfortLink(label, summary, tag = id) { showing = true }
-            if (showing) ReaderActionSheet(label, { showing = false }) {
-                ReaderSettingGroup {
-                    ReaderCompactToggle("showTitle", stringResource(R.string.reader_comfort_title), values.showTitle,
-                        { save(values.copy(showTitle = it)) })
-                    ReaderSettingDivider()
-                    ReaderCompactToggle("showChapter", stringResource(R.string.reader_comfort_chapter), values.showChapter,
-                        { save(values.copy(showChapter = it)) })
-                }
-            }
-        }
-        "inputBindings", "tapZones" -> ComfortLink(label, if (id == "tapZones") stringResource(R.string.reader_comfort_custom) else "", id) {
-            open(ReaderDetail.Input)
-        }
-        "autoRead" -> ComfortLink(label, stringResource(if (prefs.scrolls(morphology)) R.string.reader_comfort_continuous
-            else R.string.reader_comfort_timed), "auto") { open(ReaderDetail.Auto) }
+        "autoRead" -> ComfortLink(label, stringResource(when {
+            scrolling -> R.string.reader_comfort_continuous
+            vertical -> R.string.reader_auto_screen
+            else -> R.string.reader_comfort_timed
+        }), "auto") { open(ReaderDetail.Auto) }
     }
-}
-
-internal fun ReaderPreferences.scrolls(morphology: ReaderMorphology = ReaderMorphology.Reflowable) = when (morphology) {
-    ReaderMorphology.Reflowable -> epub.flow.wireValue == "scrolled" || epub.writingMode.wireValue == "vertical"
-    ReaderMorphology.Comic -> comic.flow.wireValue == "scrolled"
-    ReaderMorphology.Pdf -> pdf.flow.wireValue == "continuous"
 }
 
 @Composable

@@ -10,8 +10,8 @@ enum class ReaderControl {
     ReadingMode, ReadingProgression, WritingMode, Spread, ParagraphIndent, ParagraphSpacing, TextAlignment,
     PublisherStyles, SmartOptimization, TextDesign,
     DeduplicateIndent, IndentUnindented, ProgressStyle, Clock, KeepAwake,
-    TapZones, Swipe, CommandAnimation, Keyboard, VolumeKeys,
-    ComicVerticalPaging, ComicStripInset, ComicStripGap, ComicTapLayout, ComicTurnSeconds, ComicScrollSpeed,
+    Swipe, CommandAnimation, VolumeKeys,
+    ComicVerticalPaging, ComicStripInset, ComicStripGap, ComicTurnSeconds, ComicScrollSpeed,
     ComicBrightness, ComicContrast, ComicWhiteBalance, ComicSharpen, ComicDescreen,
     ComicSkipRead, ComicSkipDuplicates, ComicFlashOnTurn,
     ComicZoom, ComicFit, ComicQuality, ComicDirection, ComicWidePage, ComicTrimMargins, ComicCoverSingle, ComicPageGap,
@@ -57,14 +57,11 @@ private fun ReaderCapabilities.supportsDeclaredControl(control: ReaderControl): 
     ReaderControl.ProgressStyle -> supportsProgressStyles
     ReaderControl.Clock -> supportsClock
     ReaderControl.KeepAwake -> supportsKeepAwake
-    ReaderControl.TapZones -> supportsTapZones
     ReaderControl.Swipe -> supportsSwipeToggle
     ReaderControl.CommandAnimation -> supportsPageTurnAnimation
-    ReaderControl.Keyboard -> supportsKeyboardPageTurn
     ReaderControl.VolumeKeys -> supportsVolumeKeyPageTurn
     ReaderControl.ComicVerticalPaging, ReaderControl.ComicStripInset, ReaderControl.ComicStripGap,
     ReaderControl.ComicTurnSeconds, ReaderControl.ComicScrollSpeed -> comic.supportsFit && supportsReadingMode
-    ReaderControl.ComicTapLayout -> comic.supportsFit && supportsTapZones
     ReaderControl.ComicBrightness,
     ReaderControl.ComicContrast,
     ReaderControl.ComicWhiteBalance,

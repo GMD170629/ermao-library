@@ -1047,7 +1047,7 @@ class ReaderScreenContentsInstrumentedTest {
     @Test
     fun unsupportedAndTemporaryReaderControlsUseCanonicalReasons() {
         val controller = DeferredContentsController(
-            unavailable = setOf(ReaderControl.TapZones), supportsSmartOptimization = false,
+            unavailable = setOf(ReaderControl.Swipe), supportsSmartOptimization = false,
         )
         val notImplemented = com.ermao.library.shared.modules.reader.ReaderSettingsCatalog
             .availabilityReasons.getValue("notImplemented")
@@ -1084,7 +1084,7 @@ class ReaderScreenContentsInstrumentedTest {
         assertTrue(compose.onAllNodesWithText(notImplemented).fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("reader-action-close").performClick()
         compose.onNodeWithTag("reader-setting-sheet-turning").performScrollTo().performClick()
-        compose.onNodeWithTag("reader-setting-control-tapZones")
+        compose.onNodeWithTag("reader-setting-control-swipePageTurn")
             .performScrollTo()
             .assertIsDisplayed()
         assertTrue(compose.onAllNodesWithText(constraintCopy).fetchSemanticsNodes().isEmpty())
@@ -1107,14 +1107,14 @@ class ReaderScreenContentsInstrumentedTest {
         }
         showTestHostOverKeyguard()
 
-        compose.onNodeWithTag(READER_SETTINGS_TEST_TAG).performClick()
+        compose.onNodeWithTag("reader-appearance").performClick()
         val advanced = compose.onNodeWithTag("reader-advanced-settings")
             .performScrollTo()
             .assertIsDisplayed()
         val before = advanced.fetchSemanticsNode().boundsInRoot.top
         compose.onNodeWithTag("reader-preference-detail-advanced").assertDoesNotExist()
         advanced.performClick()
-        compose.onNodeWithTag("reader-setting-section-card-textLayoutAdvanced")
+        compose.onNodeWithTag("reader-setting-section-card-paragraph")
             .performScrollTo()
             .assertIsDisplayed()
         compose.onNodeWithTag("reader-action-close").performClick()
@@ -1128,10 +1128,6 @@ class ReaderScreenContentsInstrumentedTest {
             display = ReaderPreferences().display.copy(showClock = false),
         )
         val controller = DeferredContentsController(initialPreferences = initial)
-        val reversedTapZones = com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.settings
-            .first { it.id == "tapZones" }
-            .options.first { it.value == "reversed" }
-            .let { option -> localized(option.chinese, option.english) }
         val reset = com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.settings
             .first { it.id == "reset" }
             .let { setting -> localized(setting.chinese, setting.english) }
@@ -1156,24 +1152,18 @@ class ReaderScreenContentsInstrumentedTest {
         compose.waitUntil { !controller.preferences.value.epub.optimization.enabled }
         optimization.assertIsOff()
         compose.onNodeWithTag("reader-action-close").performClick()
+        compose.onNodeWithTag("reader-appearance").performClick()
         compose.onNodeWithTag("reader-advanced-settings").performScrollTo().performClick()
         val ruby = compose.onNodeWithTag("reader-setting-control-ruby")
         ruby.performScrollTo().assertIsOn().performClick()
         compose.waitUntil { !controller.preferences.value.epub.design.ruby }
         ruby.assertIsOff()
         compose.onNodeWithTag("reader-action-close").performClick()
+        compose.onNodeWithTag(READER_SETTINGS_TEST_TAG).performClick()
+        compose.onNodeWithTag("reader-setting-sheet-interface").performScrollTo().performClick()
         compose.onNodeWithTag("reader-setting-control-showClock").performScrollTo().performClick()
         compose.waitUntil { controller.preferences.value.display.showClock }
         compose.onNodeWithTag("reader-setting-control-showClock").assertIsOn()
-
-        compose.onNodeWithTag("reader-setting-sheet-turning").performScrollTo().performClick()
-        compose.onNodeWithTag("reader-setting-control-tapZones").performScrollTo()
-        compose.onNodeWithText(reversedTapZones).performClick()
-        compose.waitUntil {
-            controller.preferences.value.interaction.tapZones.wireValue == "reversed"
-        }
-
-        compose.onNodeWithTag("reader-action-close").performClick()
         compose.onNodeWithTag("reader-setting-control-progressStyle").performScrollTo().performClick()
         compose.onNodeWithTag("reader-option-progressStyle-percent").performScrollTo().performClick()
         compose.onNodeWithTag("reader-option-progressStyle-percent").assertDoesNotExist()
@@ -1181,6 +1171,11 @@ class ReaderScreenContentsInstrumentedTest {
             controller.preferences.value.display.progressStyle.wireValue == "percent"
         }
 
+        compose.onNodeWithTag("reader-action-close").performClick()
+        compose.onNodeWithTag("reader-setting-sheet-layout").performScrollTo().performClick()
+        compose.onNodeWithTag("reader-option-textFlow-scrolled").performScrollTo().performClick()
+        compose.waitUntil { controller.preferences.value.epub.flow.wireValue == "scrolled" }
+        compose.onNodeWithTag("reader-action-close").performClick()
         compose.onNodeWithText(reset).performScrollTo().performClick()
         compose.waitUntil { controller.preferences.value == ReaderPreferences() }
     }
@@ -1263,24 +1258,17 @@ class ReaderScreenContentsInstrumentedTest {
         compose.waitUntil { controller.preferences.value.appearance.eInk }
         toggle.assertIsOn()
         val settings = com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.androidSettings
-        compose.onNodeWithTag("reader-setting-sheet-textAppearance").performScrollTo().performClick()
-        val large = settings.single { it.id == "quickFontSize" }.options.single { it.value == "22" }
-        compose.onNode(
-            hasText(localized(large.chinese, large.english)) and
-                hasAnyAncestor(hasTestTag("reader-setting-control-quickFontSize")),
-        ).performScrollTo().performClick()
+        compose.onNodeWithTag("reader-option-fontSize-22").performScrollTo().performClick()
         compose.waitUntil { controller.preferences.value.epub.fontSize == 22 }
-        compose.onNodeWithTag("reader-action-close").performClick()
-        val slider = settings.single { it.id == "fontSize" }
-        compose.onNodeWithText("22px").performScrollTo().performClick()
-        compose.onNodeWithContentDescription(localized(slider.chinese, slider.english))
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(30f) }
-        compose.waitUntil { controller.preferences.value.epub.fontSize == 30 }
-        compose.onNodeWithTag("reader-action-close").performClick()
+        val font = settings.single { it.id == "fontSize" }
+        compose.onNodeWithText("22px").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription(localized(font.chinese, font.english) + " +").performScrollTo().performClick()
+        compose.waitUntil { controller.preferences.value.epub.fontSize == 23 }
+        compose.onNodeWithText("23px").assertIsDisplayed()
         toggle.performScrollTo().performClick()
         compose.waitUntil { !controller.preferences.value.appearance.eInk }
         toggle.assertIsOff()
-        assertEquals(black.copy(epub = black.epub.copy(fontSize = 30)), controller.preferences.value)
+        assertEquals(black.copy(epub = black.epub.copy(fontSize = 23)), controller.preferences.value)
     }
 
     @Test
@@ -1304,8 +1292,8 @@ class ReaderScreenContentsInstrumentedTest {
         showTestHostOverKeyguard()
 
         compose.onNodeWithTag("reader-appearance").performClick()
-        compose.onNodeWithTag("reader-setting-sheet-textAppearance").performScrollTo().performClick()
-        assertSettingLabelFits("quickFontSize")
+        assertSettingLabelFits("fontSize")
+        compose.onNodeWithTag("reader-setting-sheet-measure").performScrollTo().performClick()
         assertSettingLabelFits("textPageWidth")
         compose.onNodeWithTag("reader-setting-textPageWidth").performScrollTo()
         compose.onNodeWithContentDescription(pageWidth).assertIsNotEnabled()

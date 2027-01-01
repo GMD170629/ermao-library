@@ -13,6 +13,8 @@ import type {
 export type ReaderAdapterOperationContext = {
   operation: OperationToken;
   signal: AbortSignal;
+  /** Durable settings before display-only layout and capability overrides. */
+  manualPreferences?: ReaderPreferences;
 };
 
 export type ReaderAdapterOpenContext = ReaderAdapterOperationContext & {

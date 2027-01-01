@@ -1,6 +1,6 @@
-import { READER_INPUT_ACTIONS } from './reader-input-actions.generated';
+import { READER_INPUT_ACTIONS, READER_TAP_PRESETS } from './reader-input-actions.generated';
 import { defaultPersonalization, normalizePersonalization } from './reader-styles';
-import { READER_PREFERENCES_VERSION, type ReaderComfort, type ReaderInputAction, type ReaderPreferences, type ReaderTheme } from './types';
+import { READER_PREFERENCES_VERSION, type ReaderBindingProfile, type ReaderComfort, type ReaderInputAction, type ReaderKind, type ReaderPreferences, type ReaderTheme } from './types';
 
 export const DEFAULT_READER_PREFERENCES: Readonly<ReaderPreferences> = Object.freeze({
   schemaVersion: READER_PREFERENCES_VERSION,
@@ -27,7 +27,7 @@ export const DEFAULT_READER_PREFERENCES: Readonly<ReaderPreferences> = Object.fr
     spreadMode: 'single',
     pageTurnAnimation: 'slide',
     flow: 'paginated',
-    comfort: Object.freeze({ showTitle: false, showChapter: false, edgeLight: false, zones: [], keys: {} }),
+    comfort: Object.freeze({ showTitle: false, showChapter: false, edgeLight: false, zones: [], keys: {}, profiles: {} }),
     personal: defaultPersonalization,
     design: Object.freeze({
       wordSpacing: 0,
@@ -133,23 +133,36 @@ function assertOnlyKeys(value: Record<string, unknown>, allowed: readonly string
   }
 }
 
-function normalizeComfort(value: unknown, fallback: ReaderComfort): ReaderComfort {
-  const source = record(value);
-  assertOnlyKeys(source, ['showTitle', 'showChapter', 'edgeLight', 'turnSeconds', 'scrollSpeed', 'zones', 'keys'], 'epub.comfort');
+function normalizeBindings(source: Record<string, unknown>): ReaderBindingProfile {
   const isAction = (action: unknown): action is ReaderInputAction =>
     READER_INPUT_ACTIONS.some((known) => known === action);
-  const zones = source.zones ?? fallback.zones;
-  const keys = Object.entries(record(source.keys ?? fallback.keys)).filter(
+  const zones = source.zones;
+  const keys = Object.entries(record(source.keys)).filter(
     (pair): pair is [string, ReaderInputAction] => !!pair[0] && isAction(pair[1])
   );
+  return {
+    preset: choice(source.preset, [...READER_TAP_PRESETS, ''], ''),
+    zones: Array.isArray(zones) && zones.length === 9 && zones.every((action) => action === '' || isAction(action))
+      ? zones.slice() : [],
+    keys: Object.fromEntries(keys)
+  };
+}
+
+function normalizeComfort(value: unknown, fallback: ReaderComfort): ReaderComfort {
+  const source = record(value);
+  assertOnlyKeys(source, ['showTitle', 'showChapter', 'edgeLight', 'turnSeconds', 'scrollSpeed', 'zones', 'keys', 'profiles'], 'epub.comfort');
+  const { zones, keys } = normalizeBindings({ ...fallback, ...source });
+  const turnSeconds = source.turnSeconds ?? fallback.turnSeconds;
+  const scrollSpeed = source.scrollSpeed ?? fallback.scrollSpeed;
   return {
     showTitle: boolean(source.showTitle, fallback.showTitle),
     showChapter: boolean(source.showChapter, fallback.showChapter),
     edgeLight: boolean(source.edgeLight, fallback.edgeLight),
-    ...(source.turnSeconds !== undefined && { turnSeconds: clamp(source.turnSeconds, 1, 120, fallback.turnSeconds ?? 15, 0) }),
-    ...(source.scrollSpeed !== undefined && { scrollSpeed: clamp(source.scrollSpeed, 1, 150, fallback.scrollSpeed ?? 32, 0) }),
-    zones: Array.isArray(zones) && (zones.length === 9 || !zones.length) && zones.every(isAction) ? zones.slice() : [],
-    keys: Object.fromEntries(keys)
+    ...(turnSeconds !== undefined && { turnSeconds: clamp(turnSeconds, 1, 120, fallback.turnSeconds ?? 15, 0) }),
+    ...(scrollSpeed !== undefined && { scrollSpeed: clamp(scrollSpeed, 1, 150, fallback.scrollSpeed ?? 32, 0) }),
+    zones, keys,
+    profiles: Object.fromEntries(Object.entries(record(source.profiles ?? fallback.profiles))
+      .map(([format, bindings]) => [format, normalizeBindings(record(bindings))]))
   };
 }
 
@@ -181,7 +194,7 @@ function clonePreferences(value: Readonly<ReaderPreferences>): ReaderPreferences
     epub: {
       ...value.epub,
       personal: { ...value.epub.personal },
-      comfort: { ...value.epub.comfort, zones: [...value.epub.comfort.zones], keys: { ...value.epub.comfort.keys } },
+      comfort: normalizeComfort(value.epub.comfort, value.epub.comfort),
       design: { ...value.epub.design },
       typography: { ...value.epub.typography },
       optimization: { ...value.epub.optimization }
@@ -248,7 +261,7 @@ export function normalizeReaderPreferences(value: unknown, base: Readonly<Reader
       showClock: boolean(display.showClock, fallback.display.showClock)
     },
     interaction: {
-      tapZones: choice(interaction.tapZones, ['standard', 'reversed', 'disabled'], fallback.interaction.tapZones),
+      tapZones: choice(interaction.tapZones, READER_TAP_PRESETS, fallback.interaction.tapZones),
       swipePageTurn: boolean(interaction.swipePageTurn, fallback.interaction.swipePageTurn),
       keyboardPageTurn: boolean(interaction.keyboardPageTurn, fallback.interaction.keyboardPageTurn),
       volumeKeyPageTurn: boolean(interaction.volumeKeyPageTurn, fallback.interaction.volumeKeyPageTurn),
@@ -351,4 +364,23 @@ export function inheritReaderPreferences(serverDefault: unknown) {
 export function resetReaderPreferences(current: ReaderPreferences, fallback: unknown = {}) {
   const { fonts, themes } = current.epub.personal;
   return normalizeReaderPreferences({ epub: { personal: { fonts, themes } } }, inheritReaderPreferences(fallback));
+}
+
+/** The reader's reset action only affects shared preferences and the current format. */
+export function resetReaderPreferencesForFormat(current: ReaderPreferences, format: ReaderKind, fallback: unknown = {}): ReaderPreferences {
+  const reset = resetReaderPreferences(current, fallback);
+  const { turnSeconds, scrollSpeed } = current.epub.comfort;
+  const profiles = { ...current.epub.comfort.profiles };
+  delete profiles[format];
+  const text = format === 'reflowable';
+  return {
+    ...reset,
+    epub: {
+      ...(text ? reset.epub : current.epub),
+      comfort: { ...reset.epub.comfort, profiles, ...(!text && { turnSeconds, scrollSpeed }) }
+    },
+    comic: format === 'comic' ? reset.comic : current.comic,
+    pdf: format === 'pdf' ? reset.pdf : current.pdf,
+    speech: format === 'comic' ? current.speech : reset.speech
+  };
 }

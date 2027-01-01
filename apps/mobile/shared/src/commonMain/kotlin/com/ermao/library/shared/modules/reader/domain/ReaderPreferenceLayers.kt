@@ -85,6 +85,12 @@ class ReaderPreferenceLayers(
     private var archive = saved?.let {
         runCatching {
             codec.decodeFromString<PreferenceArchive>(it).also { state ->
+                // Older independent controls also owned the screen-awake preference.
+                for (device in state.screens.values) {
+                    if ("controls" in device.independent && "interaction.keepScreenAwake" in device.values &&
+                        "epub.comfort.profiles" !in device.values
+                    ) device.independent.add("screen")
+                }
                 applyLayers(initial, state.screens[screen]?.values.orEmpty(), state.books[bookId]?.values.orEmpty())
             }
         }.getOrNull()

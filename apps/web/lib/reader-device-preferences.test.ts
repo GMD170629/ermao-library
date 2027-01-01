@@ -127,9 +127,41 @@ test('device storage ignores non-V6 snapshots without rewriting them', () => {
   }
 });
 
+test('existing V6 controls survive reopening a book and editing another format', () => {
+  withComicStorage((records) => {
+    const key = userDevicePreferenceKey(READER_DEVICE_PREFERENCES_KEY, 'alice');
+    const zones = ['none', 'menu', 'next', 'previous', 'menu', 'next', 'auto', 'search', 'bookmark'];
+    const keys = { PageUp: 'next', wheelDown: 'contents' };
+    records.set(key, JSON.stringify({
+      schemaVersion: 6, interaction: { tapZones: 'reversed', swipePageTurn: false, keyboardPageTurn: false },
+      epub: { comfort: { zones, keys } }
+    }));
+    const book = { bookId: 'one', resourceId: 'volume', landscape: false };
+    const original = readDeviceReaderPreferences('alice', {}, book);
+    writeDeviceReaderPreferences('alice', { ...original, comic: { ...original.comic, tapLayout: 'left' } }, book);
+    const text = readDeviceReaderPreferences('alice', {});
+    writeDeviceReaderPreferences('alice', { ...text, epub: { ...text.epub, fontSize: 21 } });
+    const reopened = readDeviceReaderPreferences('alice', {}, book);
+    assert.equal(reopened.comic.tapLayout, 'left');
+    assert.equal(readDeviceReaderPreferences('alice', {}, { ...book, bookId: 'two' }).comic.tapLayout, 'edges');
+    assert.equal(reopened.interaction.tapZones, 'reversed');
+    assert.equal(reopened.interaction.keyboardPageTurn, false);
+    assert.equal(reopened.interaction.swipePageTurn, false);
+    assert.deepEqual(reopened.epub.comfort.zones, zones);
+    assert.deepEqual(reopened.epub.comfort.keys, keys);
+    assert.deepEqual(reopened.epub.comfort.profiles, {});
+  });
+});
+
 test('reader reset preserves unrelated layouts and text auto-reading timing', () => {
   const saved = normalizeReaderPreferences({
-    epub: { fontSize: 26, comfort: { turnSeconds: 23, scrollSpeed: 44, showTitle: true } },
+    epub: { fontSize: 26, comfort: {
+      turnSeconds: 23, scrollSpeed: 44, showTitle: true,
+      profiles: {
+        comic: { preset: 'left', zones: [], keys: { j: 'next' } },
+        pdf: { preset: 'grid', zones: [], keys: {} }
+      }
+    } },
     comic: { zoom: 1.7 }, pdf: { rotation: 90 }
   });
   withComicStorage(() => {
@@ -140,6 +172,7 @@ test('reader reset preserves unrelated layouts and text auto-reading timing', ()
     assert.equal(next.epub.comfort.turnSeconds, 23);
     assert.equal(next.epub.comfort.scrollSpeed, 44);
     assert.equal(next.epub.comfort.showTitle, false);
+    assert.deepEqual(next.epub.comfort.profiles, { comic: saved.epub.comfort.profiles.comic });
     assert.equal(next.comic.zoom, 1.7);
     assert.equal(next.pdf.rotation, 90);
   });

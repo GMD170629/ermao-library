@@ -45,6 +45,7 @@
     "interaction.keyboardPageTurn": true,
     "interaction.keepScreenAwake": false,
     "epub.comfort.zones": [],
+    "epub.comfort.profiles": {},
     "epub.comfort.keys": {
       "d": "next"
     },

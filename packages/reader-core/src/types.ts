@@ -144,13 +144,22 @@ export type ReaderTextDesign = {
 
 export type ReaderInputAction = typeof import('./reader-input-actions.generated').READER_INPUT_ACTIONS[number];
 
+export type ReaderTapPreset = typeof import('./reader-input-actions.generated').READER_TAP_PRESETS[number];
+
+export type ReaderBindingProfile = {
+  preset: ReaderTapPreset | '';
+  zones: (ReaderInputAction | '')[];
+  keys: Record<string, ReaderInputAction>;
+};
+
 export type ReaderComfort = {
   showTitle: boolean;
   showChapter: boolean;
   edgeLight: boolean;
   turnSeconds?: number;
   scrollSpeed?: number;
-  zones: ReaderInputAction[];
+  zones: ReaderBindingProfile['zones'];
+  profiles: Record<string, ReaderBindingProfile>;
   keys: Record<string, ReaderInputAction>;
 };
 
@@ -166,7 +175,7 @@ export type ReaderPreferences = {
     showClock: boolean;
   };
   interaction: {
-    tapZones: 'standard' | 'reversed' | 'disabled';
+    tapZones: ReaderTapPreset;
     swipePageTurn: boolean;
     keyboardPageTurn: boolean;
     volumeKeyPageTurn: boolean;
@@ -323,7 +332,6 @@ export type ReaderCommand =
   | { type: 'go-to-index'; index: number; pdfView?: ReaderPdfView }
   | { type: 'go-to-position'; position: ReaderPositionReport }
   | { type: 'set-zoom'; zoom: number }
-  | { type: 'set-fit'; fit: 'width' | 'page' }
   | { type: 'retry' }
   | { type: 'cancel' };
 

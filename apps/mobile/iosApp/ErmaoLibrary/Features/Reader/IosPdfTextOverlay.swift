@@ -96,7 +96,7 @@ struct IosPdfTextDrag {
 extension IosPdfReaderSession {
     func interruptReading() {
         pause()
-        speech?.stop()
+        if speaking { speech?.stop() }
         textTask?.cancel()
         textDrag = nil
         selectedText = nil

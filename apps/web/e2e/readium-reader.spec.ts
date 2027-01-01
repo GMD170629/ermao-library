@@ -135,7 +135,10 @@ async function fulfillApi(route: Route, snapshot: Record<string, unknown> | null
 
 async function setReaderLayout(
   page: Page,
-  epub: Omit<Partial<ReaderPreferences['epub']>, 'design'> & { design?: Partial<ReaderPreferences['epub']['design']> },
+  epub: Omit<Partial<ReaderPreferences['epub']>, 'design' | 'comfort'> & {
+    design?: Partial<ReaderPreferences['epub']['design']>;
+    comfort?: Partial<ReaderPreferences['epub']['comfort']>;
+  },
   display?: Partial<ReaderPreferences['display']>
 ) {
   await page.addInitScript(settings => {
@@ -631,7 +634,7 @@ for (const direction of ['next', 'previous'] as const) {
 }
 
 async function changeReaderFlow(page: Page, name: string) {
-  await page.getByRole('button', { name: '排版', exact: true }).click();
+  await page.getByRole('button', { name: '阅读方式与页面', exact: true }).click();
   const group = page.getByRole('group', { name: '阅读方式' });
   await group.getByRole('button', { name, exact: true }).click();
   await page.getByRole('button', { name: '返回阅读设置' }).click();
@@ -866,7 +869,7 @@ test.describe('Readium native touch input', () => {
 
     await revealReaderControls(page);
     await page.getByRole('button', { name: '阅读设置', exact: true }).click();
-    await page.getByRole('button', { name: '高级设置', exact: true }).click();
+    await page.getByRole('button', { name: '阅读方式与页面', exact: true }).click();
     const rtl = page.getByRole('group', { name: '阅读方向' }).getByRole('button', { name: '右至左', exact: true });
     await rtl.click();
     await expect(rtl).toHaveAttribute('aria-pressed', 'true');
@@ -1126,7 +1129,7 @@ test('reader keeps scrolling and paging across logout and login on this device',
     await visibleReadiumFrame(page);
     await revealReaderControls(page);
     await page.getByRole('button', { name: '阅读设置', exact: true }).click();
-    await page.getByRole('button', { name: '排版', exact: true }).click();
+    await page.getByRole('button', { name: '阅读方式与页面', exact: true }).click();
     const option = page.getByRole('group', { name: '阅读方式' }).getByRole('button', { name: choice, exact: true });
     await option.click();
     await expect(option).toHaveAttribute('aria-pressed', 'true');
@@ -1152,14 +1155,16 @@ test('reader keeps scrolling and paging across logout and login on this device',
 
 async function expectAlignedTypography(page: Page) {
   const typography = page.getByRole('dialog', { name: '文字外观', exact: true });
+  await expect(typography.getByRole('button', { name: '行距增加' })).toBeVisible();
   const choices = typography.getByRole('group');
-  await expect(choices).toHaveCount(5);
-  const columns = await choices.evaluateAll(groups => groups.map(group => {
-    const { left, right, top, bottom } = group.getBoundingClientRect();
-    const label = group.previousElementSibling?.getBoundingClientRect();
-    return { left, right, inline: label && label.top >= top && label.bottom <= bottom };
-  }));
-  for (const column of columns) expect(column).toEqual({ ...columns[0], inline: true });
+  await expect(choices).toHaveCount(3);
+  for (const group of await choices.all()) {
+    const bounds = await group.evaluate((node) => {
+      const { left, right } = node.getBoundingClientRect();
+      return left >= 0 && right <= window.innerWidth && node.scrollWidth <= node.clientWidth;
+    });
+    expect(bounds).toBe(true);
+  }
   return typography;
 }
 
@@ -1178,35 +1183,37 @@ test('reader settings and appearance group quick controls and stack their detail
   await button('字号增加').click();
   await expect(page.getByText('19px', { exact: true })).toBeVisible();
   await capture('reader-appearance');
+  await expect(page.getByRole('group', { name: '字号' }).getByRole('button', { pressed: true })).toHaveCount(0);
+  await button('字号 大').click();
   await button('文字外观').click();
   const typography = await expectAlignedTypography(page);
   await typography.screenshot({ path: testInfo.outputPath('custom-size.png'), scale: 'css', animations: 'disabled' });
-  await expect(typography.getByText('19', { exact: true })).toHaveCount(0);
-  await expect(typography.getByRole('group', { name: '快捷字号' }).getByRole('button', { pressed: true })).toHaveCount(0);
-  await typography.getByRole('button', { name: '快捷字号 大' }).click();
   await capture('reader-typography');
   await page.keyboard.press('Escape');
   await expect(button('文字外观')).toBeFocused();
   await expect(page.getByText('22px', { exact: true })).toBeVisible();
   await button('阅读设置').click();
-  await expect(button('排版')).toHaveCount(1);
-  await expect(page.getByRole('checkbox', { name: '常显时钟' })).toBeEnabled();
+  await expect(button('阅读方式与页面')).toHaveCount(1);
+  await button('状态栏信息').click();
+  await expect(page.getByRole('checkbox', { name: '时钟' })).toBeEnabled();
+  await button('返回阅读设置').click();
   await expect(page.getByRole('checkbox', { name: '保持屏幕唤醒' })).toBeVisible();
   await capture('reader-settings');
   const settings = page.locator('[data-reader-settings]');
-  const target = button('排版');
+  const target = button('阅读方式与页面');
   await target.scrollIntoViewIfNeeded();
   const scrollTop = await settings.evaluate((node) => node.scrollTop);
   await target.click();
-  const layout = page.getByRole('dialog', { name: '排版', exact: true });
+  const layout = page.getByRole('dialog', { name: '阅读方式与页面', exact: true });
   await expect(layout.getByRole('group', { name: '阅读方式' })).toBeVisible();
   await capture('reader-layout');
   await layout.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(target).toBeFocused();
   await expect(settings).toHaveJSProperty('scrollTop', scrollTop);
+  await button('外观').click();
   await button('高级设置').click();
   const advanced = page.getByRole('dialog', { name: '高级设置' });
-  await button('缩进微调增加').click();
+  await button('段首缩进增加').click();
   await expect(advanced.getByText('2.1em', { exact: true })).toBeVisible();
   await expect(advanced.getByText('2.1', { exact: true })).toHaveCount(0);
 });
@@ -1223,9 +1230,10 @@ test('narrow reader settings keep option labels and buttons inside the panel', a
   await typography.screenshot({ path: testInfo.outputPath('small.png'), scale: 'css', animations: 'disabled' });
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '阅读设置' }).click();
-  const trigger = page.getByRole('button', { name: '进度显示', exact: true });
+  await page.getByRole('button', { name: '状态栏信息', exact: true }).click();
+  const trigger = page.getByRole('button', { name: '阅读进度', exact: true });
   await trigger.click();
-  const progress = page.getByRole('group', { name: '进度显示' });
+  const progress = page.getByRole('group', { name: '阅读进度' });
   await expect(progress.getByRole('button', { name: '当前位置' })).toBeVisible();
   await expect.poll(() => progress.evaluate(group => {
     const bounds = group.getBoundingClientRect();
@@ -1260,7 +1268,7 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
   await page.getByRole('button', { name: '阅读设置' }).click();
 
   const button = (name: string) => page.getByRole('button', { name, exact: true });
-  await button('排版').click();
+  await button('阅读方式与页面').click();
   const flow = page.getByRole('group', { name: '阅读方式' });
   await expect(flow.getByRole('button', { name: '分页' })).toHaveAttribute('aria-pressed', 'true');
   await flow.getByRole('button', { name: '滚动' }).click();
@@ -1275,19 +1283,19 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
   await spread.getByRole('button', { name: '双页' }).click();
   await expect(spread.getByRole('button', { name: '双页' })).toHaveAttribute('aria-pressed', 'true');
 
-  await button('返回阅读设置').click();
-  await button('翻页设置').click();
-  const animation = page.getByRole('group', { name: '动画' });
+  const animation = page.getByRole('group', { name: '翻页动画' });
   await expect(animation.getByRole('button', { name: '平移' })).toBeEnabled();
-  await animation.getByRole('button', { name: '动画 关闭', exact: true }).click();
-  await expect(animation.getByRole('button', { name: '动画 关闭', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await animation.getByRole('button', { name: '翻页动画 关闭', exact: true }).click();
+  await expect(animation.getByRole('button', { name: '翻页动画 关闭', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
+  await button('返回阅读设置').click();
+  await button('操作设置').click();
   const swipe = page.getByRole('checkbox', { name: /滑动翻页/ });
   await expect(swipe).toBeChecked();
   await expect(swipe).toBeDisabled();
   await button('返回阅读设置').click();
 
-  await page.getByRole('button', { name: '高级设置', exact: true }).click();
+  await button('阅读方式与页面').click();
   const readingProgression = page.getByRole('group', { name: '阅读方向' });
   await expect(readingProgression.getByRole('button', { name: '左至右', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await readingProgression.getByRole('button', { name: '右至左', exact: true }).click();
@@ -1296,8 +1304,6 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
   await expect(writingMode.getByRole('button', { name: '横排' })).toHaveAttribute('aria-pressed', 'true');
   await writingMode.getByRole('button', { name: '竖排' }).click();
   await expect(writingMode.getByRole('button', { name: '竖排' })).toHaveAttribute('aria-pressed', 'true');
-  await button('返回阅读设置').click();
-  await button('排版').click();
   await expect(flow.getByRole('button', { name: '分页' })).toBeDisabled();
   await expect(spread.getByRole('button', { name: '单页' })).toBeDisabled();
   const verticalModeHints = page.getByText('竖排模式使用滚动阅读');
@@ -1307,8 +1313,6 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
   await expect.poll(() => verticalFrame.contentFrame().locator('html').evaluate(
     (root) => getComputedStyle(root).writingMode
   )).toContain('vertical');
-  await button('返回阅读设置').click();
-  await button('高级设置').click();
   await readingProgression.getByRole('button', { name: '左至右', exact: true }).click();
   await expect(readingProgression.getByRole('button', { name: '左至右', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const verticalLtrFrame = await visibleReadiumFrame(page);
@@ -1317,11 +1321,10 @@ test('Readium settings expose scrolling, auto spread and publisher styles with t
   )).toContain('vertical');
   await writingMode.getByRole('button', { name: '横排' }).click();
   await expect(writingMode.getByRole('button', { name: '横排' })).toHaveAttribute('aria-pressed', 'true');
-  await button('返回阅读设置').click();
-  await button('排版').click();
   await expect(flow.getByRole('button', { name: '分页' })).toBeEnabled();
   await expect(spread.getByRole('button', { name: '双页' })).toBeEnabled();
   await button('返回阅读设置').click();
+  await button('外观').click();
   await button('高级设置').click();
   const publisher = page.getByRole('checkbox', { name: /出版方样式/ });
   await expect(publisher).toBeEnabled();
@@ -1692,10 +1695,10 @@ test('fixed EPUB keeps its authored pages and ignores reflow-only settings', asy
   const right = Math.min(viewport.width * 2 / 3, bounds.x + bounds.width);
   await page.mouse.click((left + right) / 2, viewport.height / 2);
   await expect(page.getByRole('button', { name: '外观', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '阅读设置', exact: true }).click();
+  await page.getByRole('button', { name: '外观', exact: true }).click();
   await page.getByRole('button', { name: '高级设置', exact: true }).click();
   await expect(page.getByText('显示注音', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('分开调整四边', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('自定义', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '单词间距增加' })).toHaveCount(0);
 });
 
@@ -1714,29 +1717,37 @@ test('typography changes render on the same page without moving the bookmark', a
   await expect.poll(() => opening.evaluate((p) => parseFloat(getComputedStyle(p).textIndent))).toBeGreaterThan(0);
   await revealReaderControls(page);
   await page.getByRole('button', { name: '阅读设置', exact: true }).click();
+  await page.getByRole('button', { name: '操作设置', exact: true }).click();
+  await page.getByRole('button', { name: '自定义操作', exact: true }).click();
+  await page.getByRole('button', { name: '键盘', exact: true }).click();
+  const keyboard = page.getByRole('checkbox', { name: '使用默认翻页键' });
+  await expect(keyboard).toBeChecked();
+  await page.getByText('使用默认翻页键', { exact: true }).click();
+  await expect(keyboard).not.toBeChecked();
+  await page.getByRole('button', { name: '返回操作设置' }).click();
+  await page.getByRole('button', { name: '返回阅读设置' }).click();
+  await page.getByRole('button', { name: '外观', exact: true }).click();
   await page.getByRole('button', { name: '高级设置', exact: true }).click();
   await page.getByRole('group', { name: '文本对齐' }).getByRole('button', { name: '居中' }).click();
   await expect(opening).toHaveCSS('text-align', 'center');
   await page.getByText('显示注音', { exact: true }).click();
   await expect(frame.locator('rt')).toHaveCSS('display', 'none');
   await expect(page.getByRole('button', { name: /调整前|调整后|撤销调整/ })).toHaveCount(0);
-  const keyboard = page.getByRole('checkbox', { name: '键盘翻页' });
-  await expect(keyboard).toBeChecked();
-  await page.getByText('键盘翻页', { exact: true }).click();
-  await expect(keyboard).not.toBeChecked();
   await page.getByRole('group', { name: '文本对齐' }).getByRole('button', { name: '右对齐' }).click();
   await page.getByRole('button', { name: '单词间距增加' }).click();
-  await page.getByText('分开调整四边', { exact: true }).click();
+  await page.getByRole('button', { name: '返回外观' }).click();
+  await page.getByRole('button', { name: '页边距与行宽' }).click();
+  await page.getByRole('group', { name: '页边距' }).getByRole('button', { name: '自定义' }).click();
   await page.getByRole('button', { name: '右边距增加' }).click();
   await expect(frame.locator('rt')).toHaveCSS('display', 'none');
   await expect(opening).toHaveCSS('text-align', 'right');
   await expect(frame.locator('body')).toHaveCSS('padding-right', '18px');
   await expect.poll(() => opening.evaluate((p) => parseFloat(getComputedStyle(p).wordSpacing))).toBeGreaterThan(0);
-  const advanced = page.getByRole('dialog', { name: '高级设置' });
-  await expect(advanced.getByRole('heading', { name: '高级设置' })).toBeInViewport({ ratio: 1 });
+  const advanced = page.getByRole('dialog', { name: '页边距与行宽' });
+  await expect(advanced.getByRole('heading', { name: '页边距与行宽' })).toBeInViewport({ ratio: 1 });
   await expect(advanced.locator('header').getByRole('button', { name: '关闭', exact: true })).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: testInfo.outputPath('type-settings.png'), animations: 'disabled' });
-  await advanced.getByRole('button', { name: '返回阅读设置' }).click();
+  await advanced.getByRole('button', { name: '返回外观' }).click();
   await expect(page.locator('#reader-panel-title')).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: '关闭面板' })).toBeInViewport({ ratio: 1 });
   expect(writes).toHaveLength(initial);
@@ -1823,6 +1834,7 @@ async function verifyStandaloneReader(context: BrowserContext, page: Page, testI
   await expect(layer).toHaveCSS('opacity', '0.24');
   await page.getByRole('button', { name: '阅读设置', exact: true }).tap();
   await page.screenshot({ path: testInfo.outputPath('pwa-settings.png'), scale: 'css', animations: 'disabled' });
+  await page.getByRole('button', { name: '外观', exact: true }).tap();
   const trigger = page.getByRole('button', { name: '高级设置', exact: true });
   await trigger.tap();
   const advanced = page.getByRole('dialog', { name: '高级设置', exact: true });
@@ -1835,7 +1847,7 @@ async function verifyStandaloneReader(context: BrowserContext, page: Page, testI
   await swipe(list, -180);
   await settled;
   await expect.poll(() => list.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
-  await advanced.getByRole('button', { name: '返回阅读设置' }).tap();
+  await advanced.getByRole('button', { name: '返回外观' }).tap();
   await expect(advanced).toHaveCount(0);
   await expect(trigger).toBeFocused();
   expect(Math.abs((await box(footer)).y - bottom)).toBeLessThan(2);
@@ -2945,7 +2957,9 @@ test('reading comfort copies selected device categories and uploads local change
   await phone.click();
   await expect(scope).toBeVisible();
   await button('全选').click();
-  await expect(page.getByText('已选 7 项')).toBeVisible();
+  await expect(page.getByText('已选 8 项')).toBeVisible();
+  await expect(scope.getByRole('checkbox', { name: '保持屏幕唤醒' })).toBeChecked();
+  await expect(scope.getByText(/每本漫画的分区、双击和音量键设置保持不变/)).toBeVisible();
   const rows = page.locator('[data-reader-detail="devices"] label');
   const first = await rows.nth(0).boundingBox();
   const second = await rows.nth(1).boundingBox();
@@ -3016,12 +3030,13 @@ test('reading comfort routes a grid tap and a keyboard shortcut to the chosen pa
   await revealReaderControls(page);
   await button('阅读设置').click();
   await button('状态栏信息').click();
-  await page.getByText('显示章节', { exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: '显示章节' })).toBeChecked();
+  await page.getByText('章节', { exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: '章节' })).toBeChecked();
   await button('返回阅读设置').click();
   await expect(button('状态栏信息')).toBeFocused();
   if (pwaOrigin) await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
-  const settings = page.locator('[data-reader-settings]').first();
+  await button('操作设置').click();
+  const settings = page.getByRole('dialog', { name: '操作设置' }).locator('[data-pwa-scroll]').first();
   const trigger = button('自定义操作');
   await trigger.scrollIntoViewIfNeeded();
   const scrollTop = await settings.evaluate(el => el.scrollTop);
@@ -3044,15 +3059,15 @@ test('reading comfort routes a grid tap and a keyboard shortcut to the chosen pa
   await bindings.getByText('滚轮向下').click();
   await action('下一页').click();
   await expect(action('下一页')).toHaveAttribute('aria-pressed', 'true');
-  await action('默认操作').click();
-  await expect(action('默认操作')).toHaveAttribute('aria-pressed', 'true');
+  await action('沿用通用操作').click();
+  await expect(action('沿用通用操作')).toHaveAttribute('aria-pressed', 'true');
   await button('键盘').click();
   await button('添加快捷键').click();
   await page.keyboard.press('j');
   await action('外观').click();
   await expect(action('外观')).toHaveAttribute('aria-pressed', 'true');
   await page.screenshot({ path: testInfo.outputPath('comfort-input.png'), animations: 'disabled', scale: 'css' });
-  await dialog.getByRole('button', { name: '返回阅读设置' }).click();
+  await dialog.getByRole('button', { name: '返回操作设置' }).click();
   await expect(trigger).toBeFocused();
   await expect(settings).toHaveJSProperty('scrollTop', scrollTop);
   await trigger.click();
@@ -3061,6 +3076,7 @@ test('reading comfort routes a grid tap and a keyboard shortcut to the chosen pa
   await trigger.click();
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(trigger).toBeFocused();
+  await button('返回阅读设置').click();
   await button('关闭面板').click();
   await page.keyboard.press('Escape');
   await expect(button('外观')).toBeHidden();
@@ -3292,14 +3308,14 @@ test('English reading settings fit a narrow screen and return focus after a dark
   await page.keyboard.press('Escape');
 
   await button('Reading Settings').tap();
-  const turning = button('Page Turning');
+  const turning = button('Controls');
   await expect(turning).toBeVisible();
   expect(await fits()).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('settings-en-night.png'), scale: 'css', animations: 'disabled' });
   await turning.tap();
-  const sheet = page.getByRole('dialog', { name: 'Page Turning', exact: true });
-  await expect(sheet.getByText('Tap Zones', { exact: true })).toBeVisible();
-  await expect(sheet.getByText('Off', { exact: true }).first()).toBeVisible();
+  const sheet = page.getByRole('dialog', { name: 'Controls', exact: true });
+  await expect(sheet.getByRole('button', { name: 'Custom controls' })).toBeVisible();
+  await expect(sheet.getByRole('checkbox', { name: /Swipe/ })).toBeDisabled();
   await page.screenshot({ path: testInfo.outputPath('turning-en-night.png'), scale: 'css', animations: 'disabled' });
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
@@ -3343,6 +3359,7 @@ test('English reader panels fit a phone and return one level at a time', async (
     await page.keyboard.press('Escape');
     await expect(settings.getByRole('button', { name: 'Auto-read', exact: true })).toBeFocused();
 
+    await button('Controls').tap();
     await button('Custom controls').tap();
     await capture(dialog('Custom controls'), 'controls');
     await button('Keyboard').tap();
@@ -3350,6 +3367,8 @@ test('English reader panels fit a phone and return one level at a time', async (
     await capture(dialog('Custom controls'), 'keyboard');
     await page.keyboard.press('Escape');
     await expect(button('Custom controls')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(button('Controls')).toBeFocused();
 
     await button('Sync reading settings').tap();
     const device = page.getByRole('button', { name: /Google Pixel 8/ });

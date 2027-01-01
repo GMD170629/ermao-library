@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isReaderKeyboardControlTarget, projectReaderFramePointer, ReaderKeyboardNavigationController, readerFramePointerIntent, readerKeyIntent, readerPinchZoom, readerPointerIntent, readerPointerIntentInViewport, readerSwipeIntent } from './input-router';
+import {
+  isReaderKeyboardControlTarget, projectReaderFramePointer, ReaderKeyboardNavigationController, readerKeyIntent,
+  readerPinchZoom, readerSwipeIntent, readerViewportPoint, type ReaderDirection, type ReaderViewportRect
+} from './input-router';
+import { tapAction, tapPreset } from './reader-bindings';
+
+function tapAt(clientX: number, clientY: number, viewport: ReaderViewportRect, direction: ReaderDirection,
+  preset: Parameters<typeof tapPreset>[0] = 'standard') {
+  const local = readerViewportPoint(clientX, clientY, viewport);
+  return local ? tapAction(tapPreset(preset, 'edges', false, direction === 'rtl'), local.x, local.y) : null;
+}
+
+function frameTap(clientX: number, clientY: number, frame: ReaderViewportRect, viewport: ReaderViewportRect, direction: ReaderDirection) {
+  const point = projectReaderFramePointer(clientX, clientY, frame.width, frame.height, frame);
+  return point && tapAt(point.clientX, point.clientY, viewport, direction);
+}
 
 function deferred() {
   let resolve!: () => void;
@@ -20,6 +35,8 @@ test('maps keyboard navigation for both reading directions', () => {
   assert.equal(readerKeyIntent({ key: 'ArrowLeft', shiftKey: false }, 'rtl'), 'next');
   assert.equal(readerKeyIntent({ key: ' ', shiftKey: true }, 'ltr'), 'previous');
   assert.equal(readerKeyIntent({ key: 'End', shiftKey: false }, 'ltr'), 'last');
+  assert.equal(readerKeyIntent({ key: 'Home', shiftKey: false }, 'rtl'), 'first');
+  assert.equal(readerKeyIntent({ key: 'ArrowRight', shiftKey: false, ctrlKey: true }, 'ltr'), null);
   assert.equal(readerKeyIntent({ key: 'ArrowRight', shiftKey: false }, 'ltr', { keyboardPageTurn: false }), null);
   assert.equal(readerKeyIntent({ key: 'Escape', shiftKey: false }, 'ltr', { keyboardPageTurn: false }), 'escape');
   assert.equal(readerKeyIntent({ key: 'AudioVolumeUp', shiftKey: false }, 'ltr', { keyboardPageTurn: false, volumeKeyPageTurn: true }), 'previous');
@@ -71,45 +88,47 @@ test('allows a held key to repeat after the previous turn settles', async () => 
   assert.deepEqual(turns, ['initial', 'repeat']);
 });
 
+const fullPage = { left: 0, top: 0, width: 1000, height: 800 };
+
 test('supports reversed and disabled tap zones', () => {
-  assert.equal(readerPointerIntent(50, 100, 1000, 800, 'ltr', 'reversed'), 'next');
-  assert.equal(readerPointerIntent(950, 100, 1000, 800, 'ltr', 'reversed'), 'previous');
-  assert.equal(readerPointerIntent(50, 100, 1000, 800, 'ltr', 'disabled'), 'toggle-controls');
-  assert.equal(readerPointerIntent(950, 100, 1000, 800, 'rtl', 'disabled'), 'toggle-controls');
+  assert.equal(tapAt(50, 100, fullPage, 'ltr', 'reversed'), 'next');
+  assert.equal(tapAt(950, 100, fullPage, 'ltr', 'reversed'), 'previous');
+  assert.equal(tapAt(50, 100, fullPage, 'ltr', 'disabled'), 'menu');
+  assert.equal(tapAt(950, 100, fullPage, 'rtl', 'disabled'), 'menu');
 });
 
 test('maps pointer zones without vertical dead strips', () => {
-  assert.equal(readerPointerIntent(500, 400, 1000, 800, 'ltr'), 'toggle-controls');
-  assert.equal(readerPointerIntent(500, 40, 1000, 800, 'ltr'), 'toggle-controls');
-  assert.equal(readerPointerIntent(500, 760, 1000, 800, 'ltr'), 'toggle-controls');
-  assert.equal(readerPointerIntent(50, 100, 1000, 800, 'ltr'), 'previous');
-  assert.equal(readerPointerIntent(950, 100, 1000, 800, 'ltr'), 'next');
-  assert.equal(readerPointerIntent(950, 100, 1000, 800, 'rtl'), 'previous');
-  assert.equal(readerPointerIntent(50, 100, 1000, 800, 'rtl'), 'next');
-  assert.equal(readerPointerIntent(330, 100, 1000, 800, 'ltr'), 'toggle-controls');
-  assert.equal(readerPointerIntent(670, 100, 1000, 800, 'ltr'), 'toggle-controls');
-  assert.equal(readerPointerIntent(-1, 100, 1000, 800, 'ltr'), null);
-  assert.equal(readerPointerIntent(500, 801, 1000, 800, 'ltr'), null);
+  assert.equal(tapAt(500, 400, fullPage, 'ltr'), 'menu');
+  assert.equal(tapAt(500, 40, fullPage, 'ltr'), 'menu');
+  assert.equal(tapAt(500, 760, fullPage, 'ltr'), 'menu');
+  assert.equal(tapAt(50, 100, fullPage, 'ltr'), 'previous');
+  assert.equal(tapAt(950, 100, fullPage, 'ltr'), 'next');
+  assert.equal(tapAt(950, 100, fullPage, 'rtl'), 'previous');
+  assert.equal(tapAt(50, 100, fullPage, 'rtl'), 'next');
+  assert.equal(tapAt(330, 100, fullPage, 'ltr'), 'menu');
+  assert.equal(tapAt(670, 100, fullPage, 'ltr'), 'menu');
+  assert.equal(tapAt(-1, 100, fullPage, 'ltr'), null);
+  assert.equal(tapAt(500, 801, fullPage, 'ltr'), null);
 });
 
 test('projects an expanded EPUB iframe pointer into the visible reader viewport', () => {
   const viewport = { left: 100, top: 40, width: 900, height: 800 };
   const frame = { left: -3500, top: 40, width: 45000, height: 800 };
 
-  assert.equal(readerFramePointerIntent(3690, 400, 45000, 800, frame, viewport, 'ltr'), 'previous');
-  assert.equal(readerFramePointerIntent(4050, 400, 45000, 800, frame, viewport, 'ltr'), 'toggle-controls');
-  assert.equal(readerFramePointerIntent(4410, 400, 45000, 800, frame, viewport, 'ltr'), 'next');
-  assert.equal(readerFramePointerIntent(3690, 400, 45000, 800, frame, viewport, 'rtl'), 'next');
-  assert.equal(readerFramePointerIntent(4410, 400, 45000, 800, frame, viewport, 'rtl'), 'previous');
+  assert.equal(frameTap(3690, 400, frame, viewport, 'ltr'), 'previous');
+  assert.equal(frameTap(4050, 400, frame, viewport, 'ltr'), 'menu');
+  assert.equal(frameTap(4410, 400, frame, viewport, 'ltr'), 'next');
+  assert.equal(frameTap(3690, 400, frame, viewport, 'rtl'), 'next');
+  assert.equal(frameTap(4410, 400, frame, viewport, 'rtl'), 'previous');
 });
 
 test('projects a shifted MOBI iframe using the frame layout box coordinate space', () => {
   const viewport = { left: 0, top: 0, width: 2560, height: 1352 };
   const frame = { left: -2095, top: 48, width: 6750, height: 1256 };
 
-  assert.equal(readerFramePointerIntent(3375, 628, 6750, 1256, frame, viewport, 'ltr'), 'toggle-controls');
-  assert.equal(readerFramePointerIntent(4270, 628, 6750, 1256, frame, viewport, 'ltr'), 'next');
-  assert.equal(readerFramePointerIntent(2480, 628, 6750, 1256, frame, viewport, 'ltr'), 'previous');
+  assert.equal(frameTap(3375, 628, frame, viewport, 'ltr'), 'menu');
+  assert.equal(frameTap(4270, 628, frame, viewport, 'ltr'), 'next');
+  assert.equal(frameTap(2480, 628, frame, viewport, 'ltr'), 'previous');
 });
 
 test('keeps EPUB drag coordinates stable while the continuous iframe moves', () => {
@@ -127,10 +146,10 @@ test('keeps EPUB drag coordinates stable while the continuous iframe moves', () 
 
 test('maps top-level pointer coordinates against an offset reader viewport', () => {
   const viewport = { left: 100, top: 40, width: 900, height: 800 };
-  assert.equal(readerPointerIntentInViewport(190, 60, viewport, 'ltr'), 'previous');
-  assert.equal(readerPointerIntentInViewport(550, 440, viewport, 'ltr'), 'toggle-controls');
-  assert.equal(readerPointerIntentInViewport(910, 820, viewport, 'ltr'), 'next');
-  assert.equal(readerPointerIntentInViewport(550, 20, viewport, 'ltr'), null);
+  assert.equal(tapAt(190, 60, viewport, 'ltr'), 'previous');
+  assert.equal(tapAt(550, 440, viewport, 'ltr'), 'menu');
+  assert.equal(tapAt(910, 820, viewport, 'ltr'), 'next');
+  assert.equal(tapAt(550, 20, viewport, 'ltr'), null);
 });
 
 test('only accepts intentional horizontal swipes', () => {

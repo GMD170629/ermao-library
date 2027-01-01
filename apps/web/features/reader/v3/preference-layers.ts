@@ -88,6 +88,13 @@ export class PreferenceLayers {
     readonly bookId: string,
     public screen: string
   ) {
+    // In older V6 archives independent controls included the screen-awake preference.
+    for (const device of Object.values(archive.screens)) {
+      if (device.independent.includes('controls') && !device.independent.includes('screen')
+        && Object.hasOwn(device.values, 'interaction.keepScreenAwake') && !Object.hasOwn(device.values, 'epub.comfort.profiles')) {
+        device.independent.push('screen');
+      }
+    }
     this.scope = this.hasBook ? 'book' : 'global';
   }
 

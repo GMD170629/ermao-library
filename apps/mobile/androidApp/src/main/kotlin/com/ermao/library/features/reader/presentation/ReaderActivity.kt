@@ -23,7 +23,6 @@ import androidx.fragment.app.commitNow
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import com.ermao.library.features.reader.application.ReaderScreenController
-import com.ermao.library.features.reader.application.physicalTurn
 import com.ermao.library.features.reader.infrastructure.AndroidReaderDeviceIdentity
 import com.ermao.library.features.reader.infrastructure.AndroidReaderV5Database
 import com.ermao.library.features.reader.infrastructure.AndroidReaderV5LocalStore
@@ -76,10 +75,9 @@ import com.ermao.library.shared.modules.reader.application.ReaderPositionQueryRe
 import com.ermao.library.shared.modules.reader.ReaderProgressSyncTarget
 import com.ermao.library.shared.modules.reader.ReaderProgressSnapshotV5
 import com.ermao.library.shared.modules.reader.ReaderSyncNamespace
-import com.ermao.library.shared.modules.reader.ReaderTapZones
+import com.ermao.library.features.reader.application.inputBindings
+import com.ermao.library.shared.modules.reader.ReaderAutoRead
 import com.ermao.library.shared.modules.reader.ReaderMorphology
-import com.ermao.library.shared.modules.reader.ReaderPhysicalHorizontalSide
-import com.ermao.library.shared.modules.reader.ReaderPageTurnDirection
 import com.ermao.library.shared.modules.reader.ReaderPublicationBootstrapContent
 import com.ermao.library.shared.modules.reader.ReaderPublicationBootstrapFailure
 import com.ermao.library.ErmaoLibraryApplication
@@ -105,9 +103,6 @@ import com.ermao.library.features.reader.application.ComicOriginal
 import com.ermao.library.shared.modules.workmanagement.BookManagementContext
 import com.ermao.library.shared.modules.workmanagement.CoverUpload
 import com.ermao.library.shared.modules.workmanagement.domain.WorkManagementResult
-import com.ermao.library.shared.modules.reader.ComicTapZones
-import com.ermao.library.shared.modules.reader.ReaderComicDirection
-import com.ermao.library.shared.modules.reader.ReaderReadingMode
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -411,7 +406,7 @@ class ReaderActivity : AppCompatActivity() {
     private fun shortcut(name: String): Boolean {
         val reader = controller ?: return false
         val inputs = reader.inputs ?: return false
-        val action = reader.preferences.value.epub.comfort.keys[name] ?: return false
+        val action = reader.inputBindings().keys(false)[name] ?: return false
         if (action != "auto") reader.pauseForInput()
         inputs.action(action)
         return true
@@ -442,12 +437,15 @@ class ReaderActivity : AppCompatActivity() {
             return super.dispatchKeyEvent(event)
         }
         val reader = controller ?: return super.dispatchKeyEvent(event)
-        if (shortcut(readerShortcut(event))) return true
+        val name = readerShortcut(event)
+        if (shortcut(name)) return true
         reader.comfort?.pause()
         val interaction = reader.preferences.value.interaction
         val comic = reader as? ComicPageActions
         comic?.automatic?.pause()
         reader.pdfAutomatic?.pause()
+        val defaults = reader.inputBindings()
+            .defaultKeys(interaction.keyboardPageTurn)
         val handled = when (event.keyCode) {
             KeyEvent.KEYCODE_F -> if ((event.isCtrlPressed || event.isMetaPressed) && reader.textTools != null) {
                 searchRequested = true
@@ -457,8 +455,6 @@ class ReaderActivity : AppCompatActivity() {
                 comic.openPageTools(jump = true)
                 true
             } else false
-            KeyEvent.KEYCODE_DPAD_UP -> comic != null && interaction.keyboardPageTurn && reader.goPrevious()
-            KeyEvent.KEYCODE_DPAD_DOWN -> comic != null && interaction.keyboardPageTurn && reader.goNext()
             KeyEvent.KEYCODE_ESCAPE -> {
                 if (comic?.guide?.value != null) {
                     comic.setGuided(false)
@@ -466,81 +462,32 @@ class ReaderActivity : AppCompatActivity() {
                 } else if (!controlsVisible) controlsVisible = true
                 true
             }
-            KeyEvent.KEYCODE_DPAD_LEFT -> interaction.keyboardPageTurn &&
-                routePhysicalHorizontalTurn(reader, ReaderPhysicalHorizontalSide.Left)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> interaction.keyboardPageTurn &&
-                routePhysicalHorizontalTurn(reader, ReaderPhysicalHorizontalSide.Right)
-            KeyEvent.KEYCODE_PAGE_UP -> interaction.keyboardPageTurn && reader.goPrevious()
-            KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_SPACE -> interaction.keyboardPageTurn && reader.goNext()
             KeyEvent.KEYCODE_VOLUME_UP -> interaction.volumeKeyPageTurn && reader.goPrevious()
             KeyEvent.KEYCODE_VOLUME_DOWN -> interaction.volumeKeyPageTurn && reader.goNext()
-            else -> false
+            else -> when (defaults[name]) {
+                "next" -> reader.goNext()
+                "previous" -> reader.goPrevious()
+                "first" -> reader.goToTotalProgression(0.0)
+                "last" -> reader.goToTotalProgression(1.0)
+                else -> false
+            }
         }
-        if (handled && reader.morphology == ReaderMorphology.Pdf) reader.stopTts()
         return if (handled) true else super.dispatchKeyEvent(event)
     }
 
-    private fun routeFixedTap(x: Float, y: Float) {
+    private fun routeReaderTap(x: Float, y: Float) {
         if (readerPanelVisible || readerSelectionMode != null) return
         val reader = controller ?: return
-        if ((reader as? ComicPageActions)?.guide?.value == null) {
-            val zone = com.ermao.library.shared.modules.reader.ReaderComfortPolicy.zone(x.toDouble(), y.toDouble())
-            val action = reader.preferences.value.epub.comfort.zones.getOrNull(zone)
-            if (action != null) {
-                reader.inputs?.action(action)
-                return
-            }
-        }
-        if (reader is ComicPageActions) routeComicTap(x, y) else routeReaderTap(x)
-    }
-
-    private fun routeComicTap(x: Float, y: Float) {
-        if (readerPanelVisible || readerSelectionMode != null) return
-        val reader = controller ?: return
-        val prefs = reader.preferences.value
-        when (ComicTapZones.action(
-            x.toDouble(), y.toDouble(), prefs.comic.tapLayout.wireValue, prefs.interaction.tapZones.wireValue,
-            prefs.comic.direction == ReaderComicDirection.RightToLeft,
-            (reader as? ComicPageActions)?.guide?.value == null &&
-                prefs.comic.verticalPaging && prefs.comic.flow == ReaderReadingMode.Paged,
-        )) {
-            "next" -> reader.goNext()
+        val bindings = reader.inputBindings()
+        val guided = (reader as? ComicPageActions)?.guide?.value != null
+        val action = if (guided) bindings.guidedTap(x.toDouble(), y.toDouble()) else bindings.tap(x.toDouble(), y.toDouble())
+        if (action != "auto") reader.pauseForInput()
+        val inputs = reader.inputs
+        if (inputs != null) inputs.action(action)
+        else when (action) {
             "previous" -> reader.goPrevious()
-            else -> controlsVisible = true
-        }
-    }
-
-    private fun routeReaderTap(horizontalFraction: Float) {
-        if (readerPanelVisible || readerSelectionMode != null) return
-        val reader = controller ?: return
-        reader.comfort?.pause()
-        when (reader.preferences.value.interaction.tapZones) {
-            ReaderTapZones.Disabled -> controlsVisible = true
-            ReaderTapZones.Standard -> when {
-                horizontalFraction < 0.33f -> routePhysicalHorizontalTurn(reader, ReaderPhysicalHorizontalSide.Left)
-                horizontalFraction > 0.67f -> routePhysicalHorizontalTurn(reader, ReaderPhysicalHorizontalSide.Right)
-                else -> controlsVisible = true
-            }
-            ReaderTapZones.Reversed -> when {
-                horizontalFraction < 0.33f -> routePhysicalHorizontalTurn(reader, ReaderPhysicalHorizontalSide.Left, reversed = true)
-                horizontalFraction > 0.67f -> routePhysicalHorizontalTurn(reader, ReaderPhysicalHorizontalSide.Right, reversed = true)
-                else -> controlsVisible = true
-            }
-        }
-    }
-
-    private fun routePhysicalHorizontalTurn(
-        reader: ReaderScreenController,
-        side: ReaderPhysicalHorizontalSide,
-        reversed: Boolean = false,
-    ): Boolean {
-        val effectiveSide = if (!reversed) side else when (side) {
-            ReaderPhysicalHorizontalSide.Left -> ReaderPhysicalHorizontalSide.Right
-            ReaderPhysicalHorizontalSide.Right -> ReaderPhysicalHorizontalSide.Left
-        }
-        return when (reader.physicalTurn(effectiveSide)) {
-            ReaderPageTurnDirection.Previous -> reader.goPrevious()
-            ReaderPageTurnDirection.Next -> reader.goNext()
+            "next" -> reader.goNext()
+            "menu" -> controlsVisible = !controlsVisible
         }
     }
 
@@ -1139,6 +1086,7 @@ class ReaderActivity : AppCompatActivity() {
             next.putExtra(EXTRA_CONTINUOUS_VOLUME, true)
             if (comic?.automatic?.state?.value == AutoReading.Running || text?.auto == AutoReading.Running) {
                 next.putExtra(EXTRA_CONTINUE_AUTO, true)
+                comic?.automatic?.scrolling?.let { next.putExtra(EXTRA_AUTO_SCROLL, it) }
                 if (text != null) {
                     next.putExtra(EXTRA_AUTO_SCROLL, text.scrolling)
                     next.putExtra(EXTRA_AUTO_SECONDS, text.seconds)
@@ -1507,7 +1455,7 @@ class ReaderActivity : AppCompatActivity() {
                 imageBook = imageBook,
                 archivePassword = if (source is LocalReaderSource) comicPassword else null,
                 bookPreferences = preferencesStore,
-                onUnhandledTap = ::routeFixedTap,
+                onUnhandledTap = ::routeReaderTap,
                 onBoundary = ::turnComicVolume,
                 publicationStore = publicationStore,
                 localPageSetDirectory = localPageSetDirectory,
@@ -1557,7 +1505,7 @@ class ReaderActivity : AppCompatActivity() {
                 pdfStore = preferencesStore,
                 descriptor = descriptor,
                 expectedPageCount = pageCount,
-                onUnhandledTap = ::routeFixedTap,
+                onUnhandledTap = ::routeReaderTap,
                 canonicalPages = pdfPages,
                 publicationStore = AndroidReaderPublicationStore(applicationContext, namespace, completedPublication),
                 progressStore = progressStore,
@@ -1683,7 +1631,10 @@ class ReaderActivity : AppCompatActivity() {
             if (intent.getBooleanExtra(EXTRA_CONTINUE_AUTO, false)) {
                 intent.removeExtra(EXTRA_CONTINUE_AUTO)
                 if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
-                    incomingComic?.automatic?.start()
+                    incomingComic?.let { comic ->
+                        val manual = ReaderAutoRead.scrolls(comic.preferences.value, ReaderMorphology.Comic)
+                        comic.automatic.start(intent.getBooleanExtra(EXTRA_AUTO_SCROLL, manual))
+                    }
                     prepared.session.comfort?.let { comfort ->
                         comfort.start(intent.getBooleanExtra(EXTRA_AUTO_SCROLL, false),
                             intent.getIntExtra(EXTRA_AUTO_SECONDS, comfort.state.value.seconds),

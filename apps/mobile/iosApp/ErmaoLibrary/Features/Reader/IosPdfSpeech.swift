@@ -10,7 +10,7 @@ final class IosPdfSpeech: NSObject, IosReaderSpeechPlayback {
     var onPlayback: (() -> Void)?
     @Published private(set) var state: TtsPlaybackState = .idle
     @Published var problem: LocalizedStringKey?
-    var starting: Bool { state == .starting }
+    var starting: Bool { state == .starting || restoring != nil }
     var active: Bool { starting || state == .playing || state == .paused }
     private let session: TtsSession
     private let controller = TtsSessionController()
@@ -21,6 +21,8 @@ final class IosPdfSpeech: NSObject, IosReaderSpeechPlayback {
     private var margins: [String] = []
     private var passages: ArraySlice<ReaderPdfPassage> = []
     private var selectedOnly = false
+    private var currentPassage: ReaderPdfPassage?
+    private var restoring: Task<Void, Never>?
 
     init(session: TtsSession) {
         self.session = session
@@ -33,6 +35,7 @@ final class IosPdfSpeech: NSObject, IosReaderSpeechPlayback {
             if state == .paused { resume() } else { stop() }
             return
         }
+        stop()
         reader.interruptReading()
         reader.stop()
         reader.controlsVisible = false
@@ -55,11 +58,37 @@ final class IosPdfSpeech: NSObject, IosReaderSpeechPlayback {
     }
 
     func resume() {
-        guard state == .paused, reader?.phase == .reading else { return }
-        apply(controller.play())
+        guard state == .paused, let reader, reader.phase == .reading, restoring == nil else { return }
+        reader.stop()
+        problem = nil
+        restoring = Task { [weak self, weak reader] in
+            guard let self, let reader, !Task.isCancelled else { return }
+            if reader.pageIndex != page {
+                let moved = await reader.goToPage(page, automatic: true)
+                guard !Task.isCancelled else { return }
+                guard moved else {
+                    restoring = nil
+                    problem = "reader.speech.content"
+                    reader.objectWillChange.send()
+                    return
+                }
+            }
+            restoring = nil
+            guard state == .paused, reader.phase == .reading else { return }
+            if let currentPassage, callback?.utterance != nil {
+                reader.focusNote(currentPassage.boxes, page: page)
+                if let box = currentPassage.boxes.first { reader.navigator?.reveal(box) }
+            }
+            apply(controller.play())
+        }
+        reader.objectWillChange.send()
     }
 
-    func stop() { if active { apply(controller.stop()) } }
+    func stop() {
+        restoring?.cancel()
+        restoring = nil
+        if active { apply(controller.stop()) }
+    }
 
     private func apply(_ transition: TtsTransition) {
         state = transition.state.playbackState
@@ -104,11 +133,13 @@ final class IosPdfSpeech: NSObject, IosReaderSpeechPlayback {
                 load?.cancel()
                 load = nil
                 passages = []
+                currentPassage = nil
                 margins = []
                 reader?.focusNote([], page: page)
             default: break
             }
         }
+        reader?.objectWillChange.send()
         onPlayback?()
     }
 
@@ -163,6 +194,7 @@ final class IosPdfSpeech: NSObject, IosReaderSpeechPlayback {
             utterance.voice = voice
         }
         SpeechRate.apply(reader.preferences.speechSpeed, to: utterance)
+        currentPassage = next
         reader.focusNote(next.boxes, page: page)
         if !selectedOnly, let box = next.boxes.first {
             reader.navigator?.reveal(box)

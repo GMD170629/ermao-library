@@ -32,7 +32,8 @@ import type { ComicReaderAdapter } from './adapters/comic-adapter';
 import { IMAGE_BOOK_TEMPLATE, type ImageBook } from './adapters/image-book';
 import { comicPageResolver } from './adapters/comic-locator';
 import { flattenReadiumNavigationEntries } from './adapters/readium-navigation';
-import { locationExtra, locationProgress, preferencesToReaderSettings, readerSettingsToPreferences } from './presentation';
+import type { AutoReading } from './use-reading-comfort';
+import { applyReaderSettingsEdit, automaticLayout, locationExtra, locationProgress, preferencesToReaderSettings } from './presentation';
 import { useReaderSession } from './use-reader-session';
 import { isReaderInteractiveAdapter, type ReaderAdapterInputIntent } from './adapters/reader-interaction';
 import { I18nText } from '@/i18n/provider';
@@ -287,12 +288,12 @@ export function ReaderEngineRuntime({
   const shellEventsRef = useRef<ReaderShellEvents | null>(null);
   const boundary = useRef<(forward: boolean) => void>(() => undefined);
   const interactionBlockedRef = useRef(true);
-  const runtimePreferences = useMemo(
-    () => bootstrap.readerType === 'reflowable'
-      ? projectReadiumEffectivePreferences(effectivePreferences)
-      : effectivePreferences,
-    [bootstrap.readerType, effectivePreferences]
-  );
+  const [playback, setPlayback] = useState<AutoReading | null>(null);
+  const automaticScroll = playback?.continuous;
+  const runtimePreferences = useMemo(() => {
+    const rendered = automaticLayout(effectivePreferences, bootstrap.readerType, automaticScroll);
+    return bootstrap.readerType === 'reflowable' ? projectReadiumEffectivePreferences(rendered) : rendered;
+  }, [bootstrap.readerType, effectivePreferences, automaticScroll]);
 
   useEffect(() => {
     if (!container) return undefined;
@@ -418,9 +419,11 @@ export function ReaderEngineRuntime({
     initialLocation: bootstrap.initialLocation,
     initialPosition: bootstrap.initialPosition,
     preferences: runtimePreferences,
+    manualPreferences: preferences,
     onLocationChange: (_, __, position) => { if (position && !readium?.preservingPosition) capture(position); },
     onPreferencesRejected: (restored) => {
-      onPreferencesChange(restored);
+      setPlayback(null);
+      if (restored !== preferences) onPreferencesChange(restored);
       onStorageWarning(i18nAttribute('阅读设置应用失败，已恢复之前的设置。'));
     },
     onExternalLink: (href) => window.open(href, '_blank', 'noopener,noreferrer'),
@@ -489,6 +492,7 @@ export function ReaderEngineRuntime({
       } : undefined;
   const sessionNavigate = session.navigate;
   const beginSpeech = useCallback((selection?: TextAnchor) => {
+    setPlayback(null);
     setSpeechNotice('');
     const identity = {
       userId: bootstrap.userId, resourceId: bootstrap.resource.id, save: onPositionChange,
@@ -520,7 +524,10 @@ export function ReaderEngineRuntime({
     else if (!speech || speech.status === 'paused' || speech.status === 'failed') toggleSpeech();
   }, [ready, speaker, readAloud, speech, speechAvailable, toggleSpeech, bootstrap.userId, bootstrap.resource.id, i18nAttribute]);
 
-  const spokenPosition = speech?.status === 'failed' ? undefined : speech?.position;
+  useEffect(() => {
+    if (playback && speech?.status === 'paused') readerSpeech.yieldToReading(bootstrap.resource.id, bootstrap.userId);
+  }, [playback, speech?.status, bootstrap.resource.id, bootstrap.userId]);
+  const spokenPosition = speech?.status === 'failed' || speech?.reading ? undefined : speech?.position;
   useEffect(() => {
     if (!ready || !speaker) return;
     void speaker.showSpeech(spokenPosition).catch((error) => console.error('Reader speech navigation failed', error));
@@ -587,7 +594,7 @@ export function ReaderEngineRuntime({
     || session.state.phase === 'generating-pagination'
     || Boolean(passwordReason);
   interactionBlockedRef.current = interactionBlocked;
-  const horizontalPaging = pdf && effectivePreferences.pdf.flow === 'continuous' ? 'none' : isReaderInteractiveAdapter(adapter)
+  const horizontalPaging = pdf && runtimePreferences.pdf.flow === 'continuous' ? 'none' : isReaderInteractiveAdapter(adapter)
     ? adapter.getInteractionPolicy().horizontalPaging
     : 'shell-discrete';
 
@@ -672,7 +679,10 @@ export function ReaderEngineRuntime({
     canGoPrevious: capabilities.canGoPrevious || !!previous
   } : capabilities;
   const settings = {
-    ...preferencesToReaderSettings(runtimePreferences),
+    ...preferencesToReaderSettings(preferences),
+    readingProgression: bootstrap.readerType === 'reflowable' && capabilities?.supportedControls?.includes('ReadingProgression') === false
+      ? capabilities.readingDirection ?? preferences.epub.readingProgression : preferences.epub.readingProgression,
+    theme: runtimePreferences.appearance.theme,
     manualTheme: preferences.appearance.theme
   };
   const items = useMemo(() => {
@@ -783,6 +793,7 @@ export function ReaderEngineRuntime({
 
   return (
     <ReaderShell
+      playback={playback} setPlayback={setPlayback}
       bookTitle={bootstrap.book.title}
       resumeAuto={!preparing && ready ? bootstrap.volumeTurn?.automatic : undefined}
       userId={bootstrap.userId}
@@ -799,12 +810,7 @@ export function ReaderEngineRuntime({
         ? runtimePreferences.comic.direction
         : (session.state.capabilities?.readingDirection ?? bootstrap.capabilities.readingDirection)}
       onBack={onBack}
-      onSettingsChange={(next) => {
-        const mapped = readerSettingsToPreferences(next);
-        onPreferencesChange(preferences.appearance.themeMode === 'system' && next.themeMode === 'system'
-          ? { ...mapped, appearance: { ...mapped.appearance, theme: preferences.appearance.theme } }
-          : mapped);
-      }}
+      onSettingsChange={(next) => onPreferencesChange(applyReaderSettingsEdit(preferences, settings, next))}
       layoutAction={layoutAction}
       onResetSettings={async () => {
         if (guide && adapter && 'pageInfo' in adapter) (adapter as ComicReaderAdapter).setGuided(false);

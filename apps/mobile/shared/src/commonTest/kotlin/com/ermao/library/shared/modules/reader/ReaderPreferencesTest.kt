@@ -7,6 +7,96 @@ import kotlin.test.assertTrue
 
 class ReaderPreferencesTest {
     @Test
+    fun firstTapEditInheritsTheBooksLayoutAndMergesOtherPendingCells() {
+        val defaults = ReaderPreferences()
+        val comic = ReaderMorphology.Comic
+        val original = defaults.copy(comic = defaults.comic.copy(tapLayout = ReaderComicTapLayout.Left))
+        val base = ReaderComfortPolicy.bindings(original, comic)
+        fun editing(index: Int, value: String) =
+            ReaderComfortPolicy.update(original, comic, false, base.local.withZone(index, value))
+        val first = editing(0, "appearance")
+        val other = editing(1, "none")
+        val merged = mergeReaderPreferenceChanges(original, first, other)
+        val saved = ReaderPreferencesJson.decode(ReaderPreferencesJson.encode(merged))
+        val resolved = ReaderComfortPolicy.bindings(saved, comic)
+        assertEquals(listOf("appearance", "none") + base.grid(false).drop(2), resolved.grid(false))
+        assertEquals("next", resolved.tap(0.1, 0.5))
+        assertEquals("next", resolved.guidedTap(0.1, 0.1))
+        assertEquals(listOf("appearance", "none") + List(7) { "" }, resolved.local.zones)
+        assertEquals("previous", ReaderComfortPolicy.bindings(saved, ReaderMorphology.Pdf).tap(0.1, 0.1))
+        val cleared = ReaderComfortPolicy.update(saved, comic, false, resolved.local.withZone(0, ""))
+        assertEquals("next", ReaderComfortPolicy.bindings(cleared, comic).tap(0.1, 0.1))
+        assertTrue(ReaderComfortPolicy.update(saved, comic, false, resolved.local.restoreZones()).epub.comfort.profiles.isEmpty())
+    }
+
+    @Test
+    fun legacyZonesAndReversedLayoutRemainIndependentOfFormatOverrides() {
+        val raw = """{"schemaVersion":6,"interaction":{"tapZones":"reversed","keyboardPageTurn":false},
+            "epub":{"comfort":{"zones":["none","menu","search","next","menu","previous","contents","auto","bookmark"],
+            "keys":{"PageUp":"search","wheelDown":"next"}}}}"""
+        val saved = ReaderPreferencesJson.decode(raw)
+        val text = ReaderComfortPolicy.bindings(saved, ReaderMorphology.Reflowable)
+        assertEquals(saved.epub.comfort.zones, text.grid(false))
+        val comic = ReaderComfortPolicy.bindings(saved, ReaderMorphology.Comic)
+        assertEquals("menu", comic.tap(0.9, 0.1))
+        assertEquals("menu", comic.shortcuts(false)["PageUp"])
+        assertEquals("next", comic.shortcuts(false)["wheelDown"])
+        assertFalse("PageDown" in comic.shortcuts(false))
+        assertEquals("next", comic.shortcuts(true)["PageDown"])
+        assertEquals("first", comic.shortcuts(true)["Home"])
+        assertEquals("last", comic.shortcuts(true)["End"])
+        assertFalse("End" in comic.shortcuts(false))
+        assertEquals("menu", comic.fallbackKey("PageUp", common = false, enabled = false))
+        val swapped = ReaderComfortPolicy.update(saved, ReaderMorphology.Comic, false, comic.swap(false))
+        val result = ReaderComfortPolicy.bindings(swapped, ReaderMorphology.Comic)
+        assertEquals(listOf("none", "menu", "menu", "previous", "menu", "next", "contents", "auto", "bookmark"), result.grid(false))
+        assertEquals(text.grid(false), ReaderComfortPolicy.bindings(swapped, ReaderMorphology.Reflowable).grid(false))
+        val preset = ReaderComfortPolicy.update(saved, ReaderMorphology.Comic, true, comic.shared.restoreZones())
+        assertEquals("next", ReaderComfortPolicy.bindings(preset, ReaderMorphology.Comic).tap(0.1, 0.5))
+        assertEquals(swapped.epub.comfort.profiles, ReaderStyleLibrary.resetForReader(swapped, ReaderMorphology.Pdf).epub.comfort.profiles)
+    }
+
+    @Test
+    fun autoReadTemporarilyProjectsOnlyTheActiveLayout() {
+        val defaults = ReaderPreferences()
+        for (format in ReaderMorphology.entries) {
+            val saved = ReaderAutoRead.timing(defaults, format, 17, 42)
+            val automatic = ReaderAutoRead.render(saved, format, true)
+            assertFalse(ReaderAutoRead.scrolls(saved, format))
+            assertTrue(ReaderAutoRead.scrolls(automatic, format))
+            assertEquals(saved, ReaderAutoRead.render(automatic, format, false))
+            assertEquals(saved, ReaderPreferencesJson.decode(ReaderPreferencesJson.encode(saved)))
+        }
+        val vertical = defaults.copy(epub = defaults.epub.copy(writingMode = ReaderWritingMode.Vertical))
+        assertEquals(ReaderReadingMode.ContinuousScroll,
+            ReaderAutoRead.render(vertical, ReaderMorphology.Reflowable, false).epub.flow)
+        assertEquals(ReaderReadingMode.Paged, vertical.epub.flow)
+    }
+
+    @Test
+    fun selectingAPresetKeepsCustomMarginsAndFitClearsPdfMagnification() {
+        val defaults = ReaderPreferences()
+        fun row(id: String) = ReaderSettingsCatalog.settings.single { it.id == id }
+        val separate = row("marginTop").change(row("pageMargin").change(defaults, "custom"), "37")
+        val uniform = row("pageMargin").change(separate, row("pageMargin").value(defaults))
+        assertFalse(row("marginTop").inPanel(uniform))
+        assertEquals(separate, row("pageMargin").change(uniform, "custom"))
+        val zoomed = defaults.copy(pdf = defaults.pdf.copy(zoom = 2.0))
+        for (fit in row("pdfFit").options) assertEquals(1.0, row("pdfFit").change(zoomed, fit.value).pdf.zoom)
+    }
+
+    @Test
+    fun controlsThatPreviouslyOwnedWakeLockKeepTheDeviceOverride() {
+        val archived = """{"screens":{"phone":{"values":{"interaction.keepScreenAwake":true},"independent":["controls"]}}}"""
+        val layers = ReaderPreferenceLayers(ReaderPreferences(), archived, "book", "phone")
+        assertTrue("screen" in layers.independent)
+        layers.independentGroup("controls", false)
+        assertTrue(layers.effective.interaction.keepScreenAwake)
+        layers.independentGroup("screen", false)
+        assertEquals(ReaderPreferences().interaction.keepScreenAwake, layers.effective.interaction.keepScreenAwake)
+    }
+
+    @Test
     fun comicDoubleTapIsOptInAndKeepsLegacyGuideSelections() {
         val setting = ReaderSettingsCatalog.settings.single { it.id == "comicDoubleTap" }
         assertEquals(listOf(ReaderMorphology.Comic), setting.formats)
@@ -21,13 +111,13 @@ class ReaderPreferencesTest {
 
     @Test
     fun sharedActionsAndResetsRespectReaderScope() {
-        for (id in listOf("brightness", "statusItems", "inputBindings", "autoRead")) {
+        for (id in listOf("brightness", "showTitle", "showChapter", "inputBindings", "autoRead")) {
             val row = ReaderSettingsCatalog.settings.single { it.id == id }
             assertEquals(ReaderMorphology.entries.toSet(), row.formats.toSet())
             assertEquals(null, row.control)
             assertFalse("textLayout" in row.availabilityRules)
         }
-        assertEquals(setOf("theme", "controls", "status"), ReaderPreferenceFields.commonDeviceCategories.keys)
+        assertEquals(setOf("theme", "controls", "status", "screen"), ReaderPreferenceFields.commonDeviceCategories.keys)
         val start = ReaderPreferences()
         val edited = start.copy(
             epub = start.epub.copy(fontSize = 26, comfort = start.epub.comfort.copy(
@@ -54,12 +144,16 @@ class ReaderPreferencesTest {
     fun readerSheetsKeepQuickControlsAndDirectActionsOnTheParent() {
         val rows = ReaderSettingsCatalog.androidSettings
         assertEquals(listOf("brightness", "fontSize", "theme"), rows.filter { it.section == "top" }.map { it.id })
-        assertEquals(listOf("comicDoubleTap", "autoRead", "inputBindings"),
-            rows.filter { it.section == "turning" && it.sheet.isEmpty() }.map { it.id })
-        for (id in listOf("epubAnimation", "comicAnimation", "comicTapLayout", "comicTurnSeconds", "comicScrollSpeed")) {
-            assertEquals("turning", rows.single { it.id == id }.sheet)
+        assertEquals(listOf("inputBindings", "comicDoubleTap", "swipePageTurn", "volumeKeyPageTurn"),
+            rows.filter { it.sheet == "turning" }.map { it.id })
+        assertEquals(listOf("autoRead"), rows.filter { it.section == "automatic" && it.inPanel(ReaderPreferences()) }.map { it.id })
+        for (id in listOf("epubAnimation", "comicAnimation", "textWritingMode", "textReadingProgression")) {
+            assertEquals("layout", rows.single { it.id == id }.sheet)
         }
-        assertEquals("textAppearance", rows.single { it.id == "quickFontSize" }.sheet)
+        for (id in listOf("fontSize", "lineHeight", "paragraphIndent", "paragraphSpacing")) {
+            val control = rows.single { it.id == id }
+            assertTrue(control.step > 0 && control.options.isNotEmpty())
+        }
         assertEquals("", rows.single { it.id == "eInk" }.sheet)
         val advanced = ReaderSettingsCatalog.androidSections.filter { it.advanced }.map { it.id }
         assertEquals(setOf("advanced"), rows.filter { it.section in advanced }.map { it.sheet }.toSet())
@@ -149,7 +243,7 @@ class ReaderPreferencesTest {
         )
         assertEquals(ReaderSpeechPreferences(1.25, voice), changed.speech)
         assertEquals(changed, ReaderPreferencesJson.decode(ReaderPreferencesJson.encode(changed)))
-        assertEquals(base, ReaderSettingsCatalog.androidSettings.single { it.id == "reset" }.change(changed, ""))
+        assertEquals(base, ReaderStyleLibrary.resetForReader(changed, ReaderMorphology.Pdf))
     }
 
     @Test
@@ -169,7 +263,7 @@ class ReaderPreferencesTest {
         val resized = original.copy(epub = original.epub.copy(fontSize = 22))
         assertEquals(setting.change(resized, "true"), mergeReaderPreferenceChanges(original, enabled, resized))
         assertEquals(setting.change(resized, "true"), mergeReaderPreferenceChanges(original, resized, enabled))
-        assertEquals(defaults, ReaderSettingsCatalog.settings.single { it.id == "reset" }.change(enabled, ""))
+        assertEquals(defaults, ReaderStyleLibrary.resetForReader(enabled, ReaderMorphology.Reflowable))
     }
 
     @Test
@@ -340,8 +434,10 @@ class ReaderPreferencesTest {
         val swipe = ReaderSettingsCatalog.settings.first { it.id == "swipePageTurn" }
         val fixedCapabilities = ReaderCapabilities.epub(supportsVolumeKeys = true)
 
+        val imported = preferences.copy(interaction = preferences.interaction.copy(swipePageTurn = false))
+        assertTrue(fixedCapabilities.canApplyPreferences(preferences, imported, ReaderMorphology.Reflowable, true, emptySet()))
         assertEquals(
-            ReaderSettingState(ReaderControlAvailability.NotImplemented, "notImplemented"),
+            ReaderSettingState(ReaderControlAvailability.NotImplemented, "fixedTextSwipe"),
             ReaderSettingsCatalog.resolveReaderSetting(
                 swipe,
                 ReaderMorphology.Reflowable,
@@ -384,19 +480,21 @@ class ReaderPreferencesTest {
     }
 
     @Test
-    fun resetClearsAllReadingFormats() {
+    fun readerResetIsScopedAndFullLibraryResetPreservesImportedAssets() {
         val defaults = resetReaderPreferences()
         assertEquals(ReaderPreferences(), defaults)
-        val catalogReset = ReaderSettingsCatalog.settings.first { it.id == "reset" }
         val changed = ReaderPreferences(epub = ReaderEpubPreferences(fontSize = 24), comic = ReaderComicPreferences(pageGap = 16), pdf = ReaderPdfPreferences(rotation = 90))
-        assertEquals(defaults, catalogReset.change(changed, ""))
+        assertEquals(changed.copy(epub = defaults.epub), ReaderStyleLibrary.resetForReader(changed, ReaderMorphology.Reflowable))
+        assertEquals(changed.copy(comic = defaults.comic), ReaderStyleLibrary.resetForReader(changed, ReaderMorphology.Comic))
+        assertEquals(changed.copy(pdf = defaults.pdf), ReaderStyleLibrary.resetForReader(changed, ReaderMorphology.Pdf))
+        assertEquals(defaults, ReaderStyleLibrary.reset(changed))
         val font = ReaderLocalFont("test", "Local font")
         val theme = ReaderCustomTheme("paper", "Paper", ReaderTheme.Day, "#fffaf5", "#332211", "#002244", "paper", "image")
         val imported = ReaderStyleLibrary.selectFont(
             ReaderStyleLibrary.saveFont(ReaderStyleLibrary.saveTheme(changed, theme), font), font.id, latin = false,
         )
         val library = defaults.epub.personal.copy(fonts = listOf(font), themes = listOf(theme))
-        assertEquals(defaults.copy(epub = defaults.epub.copy(personal = library)), catalogReset.change(imported, ""))
+        assertEquals(defaults.copy(epub = defaults.epub.copy(personal = library)), ReaderStyleLibrary.reset(imported))
     }
 
     @Test

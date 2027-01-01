@@ -1,16 +1,24 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import { readerAutoScroll, type ReaderInputAction } from '@shuku/reader-core';
+import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { readerAutoScroll, type ReaderInputAction, type ReaderKind } from '@shuku/reader-core';
 import type { ReaderControls, ReaderSettings } from '../reader-shell';
 import type { ComicReaderAdapter } from './adapters/comic-adapter';
 import type { PdfReaderAdapter } from './adapters/pdf-adapter';
 import type { ReadiumWebReaderAdapter } from './adapters/readium-adapter';
+import { readerBindings } from './reader-bindings';
 import { bindComfortInputs, type ComfortInput } from './comfort-input';
 
-type Input = {
+export type AutoReading = { continuous: boolean; seconds: number; speed: number; paused: boolean };
+export type AutoReadingControls = {
+  playback: AutoReading | null;
+  setPlayback: Dispatch<SetStateAction<AutoReading | null>>;
+};
+
+type Input = AutoReadingControls & {
+  pausedPdf: boolean;
   adapter?: ReadiumWebReaderAdapter;
   resume?: import('./reader-volume-order').VolumeTurn['automatic'];
   controls: ReaderControls | null;
-  pdf: boolean;
+  format: ReaderKind;
   fixed?: Pick<ComicReaderAdapter | PdfReaderAdapter, 'automaticState' | 'scrollAutomatically'>;
   suppressClick: RefObject<number>;
   settings: ReaderSettings;
@@ -22,20 +30,23 @@ type Input = {
 
 export type ReadingComfort = ReturnType<typeof useReadingComfort>;
 
-export function useReadingComfort({ adapter, fixed, pdf, resume, suppressClick, controls, settings, blocked, speaking, dismiss, action }: Input) {
-  const [auto, setAuto] = useState<'off' | 'paused' | 'running'>('off');
-  const [textSeconds, setSeconds] = useState(settings.comfort.turnSeconds ?? 15);
-  const [textSpeed, setSpeed] = useState(settings.comfort.scrollSpeed ?? 32);
-  const seconds = pdf ? settings.pdfTurnSeconds : fixed ? settings.comicTurnSeconds : auto === 'off' ? settings.comfort.turnSeconds ?? 15 : textSeconds;
-  const speed = pdf ? settings.pdfScrollSpeed : fixed ? settings.comicScrollSpeed : auto === 'off' ? settings.comfort.scrollSpeed ?? 32 : textSpeed;
+export function useReadingComfort({ playback, setPlayback, pausedPdf, adapter, fixed, format, resume, suppressClick, controls, settings, blocked, speaking, dismiss, action }: Input) {
+  const pdf = format === 'pdf';
+  const auto: 'off' | 'paused' | 'running' = !playback ? 'off' : playback.paused ? 'paused' : 'running';
+  const seconds = playback?.seconds ?? (pdf ? settings.pdfTurnSeconds : fixed ? settings.comicTurnSeconds : settings.comfort.turnSeconds ?? 15);
+  const speed = playback?.speed ?? (pdf ? settings.pdfScrollSpeed : fixed ? settings.comicScrollSpeed : settings.comfort.scrollSpeed ?? 32);
   const pauseTouch = useRef(false);
   const [brightness, setBrightness] = useState(1);
   const [image, setImage] = useState('');
-  const vertical = settings.writingMode === 'vertical';
+  const vertical = format === 'reflowable' && settings.writingMode === 'vertical';
   const rtl = settings.readingProgression === 'rtl';
-  const [scrolling, setScrolling] = useState(false);
-  const continuous = pdf ? settings.pdfFlow === 'continuous' : fixed ? settings.comicFlow === 'scrolled'
-    : auto === 'off' ? vertical || settings.ebookFlow === 'scrolled' : scrolling;
+  const manualFlow = pdf ? settings.pdfFlow : fixed ? settings.comicFlow : settings.ebookFlow;
+  const continuous = playback?.continuous ?? (vertical || manualFlow === 'continuous' || manualFlow === 'scrolled');
+  const previousFlow = useRef(manualFlow);
+  useEffect(() => {
+    if (previousFlow.current !== manualFlow || speaking) setPlayback(null);
+    previousFlow.current = manualFlow;
+  }, [manualFlow, speaking, setPlayback]);
   const timing = useRef({ deadline: 0, remaining: 0 });
   function remainingMs() {
     const { deadline, remaining } = timing.current;
@@ -47,7 +58,7 @@ export function useReadingComfort({ adapter, fixed, pdf, resume, suppressClick, 
   const latest = useRef({ controls, speed });
   latest.current = { controls, speed };
 
-  function pause() { setAuto((previous) => previous === 'running' ? 'paused' : previous); }
+  function pause() { setPlayback((session) => session && !session.paused ? { ...session, paused: true } : session); }
   const resumed = useRef(false);
   useEffect(() => {
     if (!resume || resumed.current || (!fixed && !adapter) || blocked) return;
@@ -65,17 +76,13 @@ export function useReadingComfort({ adapter, fixed, pdf, resume, suppressClick, 
     if (auto === 'off' || interval !== seconds || scroll !== continuous) {
       timing.current = { deadline: 0, remaining: interval * 1000 };
     }
-    if (!fixed) {
-      setScrolling(scroll);
-      setSeconds(interval);
-      setSpeed(rate);
-    }
     dismiss();
-    setAuto('running');
+    setPlayback({ continuous: scroll, seconds: interval, speed: rate, paused: false });
   }
 
+  const { grid, guided, keys } = readerBindings(settings, format, false, continuous);
   triggers.current = adapter || fixed ? {
-    settings: settings.comfort, blocked: blocked || !!image, brightness, light: setBrightness, pause,
+    settings: { zones: grid, keys, edgeLight: settings.comfort.edgeLight }, blocked: blocked || !!image, brightness, light: setBrightness, pause,
     pausedOnPress: () => pausedOnPress.current,
     press: () => { if (fixed) return; pausedOnPress.current = running; pause(); },
     action: (value) => {
@@ -100,7 +107,7 @@ export function useReadingComfort({ adapter, fixed, pdf, resume, suppressClick, 
   }, [adapter, fixed]);
 
   useEffect(() => {
-    if (!adapter && !fixed) { setAuto('off'); return; }
+    if (!adapter && !fixed) { setPlayback(null); return; }
     if (!running) return;
     if (speaking || blocked || image) { pause(); return; }
     let active = true;
@@ -112,7 +119,7 @@ export function useReadingComfort({ adapter, fixed, pdf, resume, suppressClick, 
     function delay() {
       if (continuous) return window.setTimeout(tick, 180);
       const state = fixed?.automaticState(continuous);
-      if (state === 'failed') { setAuto('off'); return 0; }
+      if (state === 'failed') { setPlayback(null); return 0; }
       if (state === 'waiting') return window.setTimeout(() => { if (active) timer = delay(); }, 80);
       clock.deadline = performance.now() + clock.remaining;
       return window.setTimeout(tick, clock.remaining);
@@ -125,7 +132,7 @@ export function useReadingComfort({ adapter, fixed, pdf, resume, suppressClick, 
       const moved = await latest.current.controls?.next().catch(() => false);
       if (!active) return;
       if (moved) timer = delay();
-      else setAuto('off');
+      else setPlayback(null);
     }
     function tick() {
       if (!active) return;
@@ -154,7 +161,7 @@ export function useReadingComfort({ adapter, fixed, pdf, resume, suppressClick, 
       const elapsed = Math.max(0, Math.min(100, now - last));
       last = now;
       const state = fixed.automaticState(continuous);
-      if (state === 'failed') { setAuto('off'); return; }
+      if (state === 'failed') { setPlayback(null); return; }
       if (state === 'ready' && !fixed.scrollAutomatically(elapsed * latest.current.speed / 1000)) {
         void turn();
         return;
@@ -194,12 +201,12 @@ export function useReadingComfort({ adapter, fixed, pdf, resume, suppressClick, 
       }
       stopDocument();
     };
-  }, [adapter, fixed, continuous, running, seconds, speaking, blocked, image, vertical, rtl, suppressClick]);
+  }, [adapter, fixed, continuous, running, seconds, speaking, blocked, image, vertical, rtl, suppressClick, setPlayback]);
 
   return {
-    format: pdf ? 'pdf' as const : fixed ? 'comic' as const : 'reflowable' as const, pauseTouch,
+    format, grid, guided, pauseTouch, vertical, pausedPdf,
     auto, running, pause, toggle, continuous, speaking, speed, seconds, start, remainingMs,
-    brightness, setBrightness, image, closeImage: () => setImage(''), stop: () => setAuto('off'),
+    brightness, setBrightness, image, closeImage: () => setImage(''), stop: () => setPlayback(null),
     input: triggers.current
   };
 }

@@ -24,7 +24,8 @@ import { ReaderActionSheet } from './ui/reader-action-sheet';
 import { DevicePanel } from './ui/device-settings';
 import { AutoReadBar, AutoReadPanel, type ComfortPage } from './ui/reader-comfort';
 import { ReaderIllustration } from './ui/reader-illustration';
-import { useReadingComfort } from './v3/use-reading-comfort';
+import { tapAction } from './v3/reader-bindings';
+import { useReadingComfort, type AutoReadingControls } from './v3/use-reading-comfort';
 import { contentTap } from './v3/comfort-input';
 import type { ReaderVolumes } from './v3/use-reader-volumes';
 import { ReaderContents } from './ui/reader-contents';
@@ -42,7 +43,7 @@ import { PdfPageText } from './ui/pdf-page-text';
 import { PageTextActions } from './ui/comic-text-tools';
 import { bookmarkExcerpt, type ReaderBookmark } from './v3/bookmarks';
 import type { ReaderInteractionPolicy } from './v3/adapters/reader-interaction';
-import { hasActiveTextSelection, isReaderControlTarget, isReaderKeyboardControlTarget, ReaderKeyboardNavigationController, readerKeyIntent, comicTapIntent, readerPointerIntentInViewport, readerSwipeIntent, type ReaderInputIntent } from './v3/input-router';
+import { hasActiveTextSelection, isReaderControlTarget, isReaderKeyboardControlTarget, ReaderKeyboardNavigationController, readerKeyIntent, readerSwipeIntent, readerViewportPoint, type ReaderInputIntent } from './v3/input-router';
 import {
   MOBILE_READER_VIEWPORT_MAXIMUM,
   readerPageWidthSliderMaximum
@@ -173,7 +174,7 @@ export type ReaderShellEvents = {
   automatic?: import('./v3/reader-volume-order').VolumeTurn['automatic'];
 };
 
-type ReaderShellProps = {
+type ReaderShellProps = AutoReadingControls & {
   bookTitle: string;
   resumeAuto?: ReaderShellEvents['automatic'];
   userId: string;
@@ -324,7 +325,7 @@ function remainingTimeLabel(seconds: number, locale: string) {
     : `${hours} hr${remainder ? ` ${remainder} min` : ''} left`;
 }
 
-export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, userId, offlineReady, speechNotice, speech, readerType, progress, progressExtra = {}, controls, settings, capabilities = null, readingDirection, onBack, onSettingsChange, onResetSettings, interactionBlocked = false, horizontalPaging = 'shell-discrete', navigationItems, resourceNavigation, journey, textTools, onRenameBookmark, bookmarkActive = false, currentBookmarkId = null, bookmarks = [], bookmarkStatus = 'saved', onUndoBookmark, onRetryBookmarks, canBookmark = false, onToggleBookmark, onJumpBookmark, onRemoveBookmark, children }: ReaderShellProps) {
+export function ReaderShell({ playback, setPlayback, bookTitle, resumeAuto, layoutAction, comicTools, userId, offlineReady, speechNotice, speech, readerType, progress, progressExtra = {}, controls, settings, capabilities = null, readingDirection, onBack, onSettingsChange, onResetSettings, interactionBlocked = false, horizontalPaging = 'shell-discrete', navigationItems, resourceNavigation, journey, textTools, onRenameBookmark, bookmarkActive = false, currentBookmarkId = null, bookmarks = [], bookmarkStatus = 'saved', onUndoBookmark, onRetryBookmarks, canBookmark = false, onToggleBookmark, onJumpBookmark, onRemoveBookmark, children }: ReaderShellProps) {
   const { t: i18nAttribute, formatNumber } = useAttributeI18n();
   const { locale } = useI18n();
   const controlsVisibleRef = useRef(false);
@@ -464,22 +465,23 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
   const nextChapterLabel = chapterLabels ? '下一章' : '下一页';
   const leftChapterLabel = leftDirection === 'previous' ? previousChapterLabel : nextChapterLabel;
   const rightChapterLabel = rightDirection === 'previous' ? previousChapterLabel : nextChapterLabel;
+  const scrolled = !guide && ((readerType === 'reflowable' && settings.writingMode === 'vertical') ||
+    (playback?.continuous ?? (readerType === 'reflowable'
+      ? settings.ebookFlow === 'scrolled'
+      : readerType === 'pdf' ? settings.pdfFlow === 'continuous' : settings.comicFlow === 'scrolled')));
   const zoomedPannable = readerType === 'pdf'
-    ? settings.pdfZoom > 1 || settings.pdfFlow === 'continuous' || settings.pdfLockHorizontal
+    ? settings.pdfZoom > 1 || scrolled || settings.pdfLockHorizontal
     : readerType === 'comic' && settings.comicZoom > 1;
-  const scrolled = readerType === 'reflowable'
-    ? settings.ebookFlow === 'scrolled' || settings.writingMode === 'vertical'
-    : readerType === 'pdf' ? settings.pdfFlow === 'continuous'
-      : readerType === 'comic' && !guide && settings.comicFlow === 'scrolled';
   const showStatus = settings.progressStyle !== 'hidden' || settings.showClock
     || settings.comfort.showTitle || settings.comfort.showChapter;
   const pdfReader = textTools && 'hasPageText' in textTools.reader ? textTools.reader : undefined;
   const listening = pdfReader && speech && (speech.status === 'playing' || speech.status === 'paused') ? speech : undefined;
   const comfort = useReadingComfort({
+    playback, setPlayback, pausedPdf: listening?.status === 'paused',
     resume: guide ? undefined : resumeAuto, adapter: textTools && !('hasPageText' in textTools.reader) ? textTools.reader : undefined,
-    fixed: guide ? undefined : pdfReader ?? comicTools?.reader, pdf: Boolean(pdfReader),
+    fixed: guide ? undefined : pdfReader ?? comicTools?.reader, format: readerType,
     suppressClick: suppressClickUntilRef, controls, settings, dismiss: enterImmersive,
-    speaking: speech?.status === 'playing' || speech?.status === 'starting' || Boolean(listening),
+    speaking: speech?.status === 'playing' || speech?.status === 'starting',
     blocked: Boolean(guide || panel || detail || comicTarget || ((comicTools || pdfReader) && controlsVisible) || interactionBlocked || actions.selection || actions.draft || actions.picture || actions.lookup || journey?.footnote),
     action: (action) => {
       if (isInteractionBlocked() || action === 'none') return;
@@ -487,7 +489,7 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
       if (action === 'menu') { toggleControls(); return; }
       if (action === 'bookmark') { toggleBookmark(); return; }
       if (action === 'auto') { if (!guide) setDetail('auto'); return; }
-      if (action === 'search') { if (textTools) openSearch(); else toggleControls(); return; }
+      if (action === 'search') { openSearch(); return; }
       keepControlsOpen();
       if (action === 'notes') { setNotesTab(textTools ? 'annotations' : 'bookmarks'); setPanel(bookmarkPanel); return; }
       setPanel(action === 'contents' ? 'toc' : action);
@@ -495,7 +497,7 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
   });
   const autoBar = Boolean((textTools || comicTools) && comfort.auto !== 'off' && !comfort.speaking && !comfort.image
     && !actions.picture && !actions.selection && !actions.draft && !journey?.footnote);
-  const speechBar = listening && !actions.lookup && !actions.selection && !actions.draft && !actions.picture ? listening : undefined;
+  const speechBar = listening && !playback && !actions.lookup && !actions.selection && !actions.draft && !actions.picture ? listening : undefined;
   const supportsTextAnnotations = Boolean(textTools);
   const customPanel = readerType === 'reflowable' && themeSurface !== readerThemeSurfaces[settings.theme];
   const panelBackground = customPanel ? themeSurface.panel : themeSurface.background;
@@ -721,6 +723,7 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
   const doubleTapAction = readerType === 'pdf' ? 'zoom' : comicTools?.doubleTap ?? 'off';
   useEffect(() => () => cancelPageTap(), [panel, progress.page, doubleTapAction]);
   function handleReaderTap(clientX: number, clientY: number) {
+    if ((comicTools || pdfReader) && controlsVisibleRef.current && !guide) { enterImmersive(); return; }
     const previous = pendingPageTap.current;
     if (doubleTapAction !== 'off' && !guide && controlsRef.current?.zoomAt) {
       cancelPageTap();
@@ -744,16 +747,11 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
   function invokeReaderTap(clientX: number, clientY: number) {
     const bounds = readerViewportRef.current?.getBoundingClientRect();
     if (!bounds) return;
-    const current = settingsRef.current;
-    if (contentTap(comfort.input, null, (clientX - bounds.left) / bounds.width, (clientY - bounds.top) / bounds.height)) return;
-    if (readerType === 'comic') {
-      void handleInputIntent(comicTapIntent(
-        (clientX - bounds.left) / bounds.width, (clientY - bounds.top) / bounds.height, current.comicTapLayout,
-        current.tapZones, readerDirectionRef.current === 'rtl', !guide && current.comicVerticalPaging && current.comicFlow !== 'scrolled'
-      ));
-      return;
-    }
-    void handleInputIntent(readerPointerIntentInViewport(clientX, clientY, bounds, readerDirectionRef.current, settingsRef.current.tapZones));
+    const point = readerViewportPoint(clientX, clientY, bounds);
+    if (!point || contentTap(comfort.input, null, point.x, point.y)) return;
+    const value = tapAction(guide ? comfort.guided : comfort.grid, point.x, point.y);
+    if (value === 'previous' || value === 'next') void handleInputIntent(value);
+    else if (value === 'menu') void handleInputIntent('toggle-controls');
   }
 
   useEffect(() => {
@@ -795,6 +793,7 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
       }
       const intent = readerKeyIntent(event, readerDirectionRef.current, {
         keyboardPageTurn: settingsRef.current.keyboardPageTurn,
+        comic: hasComicTools,
         volumeKeyPageTurn: settingsRef.current.volumeKeyPageTurn
       });
       if (!intent) return;
@@ -1127,7 +1126,7 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
         ]}
         onChange={comicTools.setDefaultDirection}/>
     </div>,
-    pairing: settings.comicMode === 'double' && settings.comicFlow === 'paginated' && resourceNavigation?.toggleSingle ? (
+    pairing: settings.comicMode === 'double' && !scrolled && resourceNavigation?.toggleSingle ? (
       <button type="button" data-comic-pairing=""
         className={cn("grid size-12 shrink-0 place-items-center rounded-full hover:bg-current/5",
           resourceNavigation.singlePages?.includes(progress.page - 1) && "shuku-reader-accent-text")}
@@ -1143,7 +1142,7 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
       <button type="button" aria-label={i18nAttribute('本页操作')} className="grid size-12 shrink-0 place-items-center rounded-full hover:bg-current/5"
         onClick={() => setComicTarget({ mode: 'tools', index: progress.page - 1 })}><Ellipsis size={20} /></button>
     ) : null,
-    speech: speech && <button type="button" onClick={speech.toggle}
+    speech: speech && <button type="button" onClick={() => { comfort.stop(); speech.toggle(); }}
       className="grid size-12 shrink-0 place-items-center rounded-full hover:bg-current/5"
       aria-label={speech.status === 'starting' ? i18nAttribute('取消朗读') : speech.status === 'playing' ? i18nAttribute('结束朗读') : speech.status === 'paused' ? i18nAttribute('继续朗读') : i18nAttribute('开始朗读')}>
       {speech.status === 'starting' ? <X/> : speech.status === 'playing' ? <Square/> : speech.status === 'paused' ? <Play/> : <Headphones/>}
@@ -1300,12 +1299,11 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
         close={closeDetail} closeLabel={i18nAttribute('关闭面板')}>
         <div data-pwa-scroll="true" className="min-h-0 overflow-auto overscroll-contain p-4 text-sm sm:p-5">
           <AutoReadPanel comfort={comfort} dark={dark} onStart={(scrolling, seconds, speed) => {
-            const flow = scrolling ? 'scrolled' : 'paginated';
             if (comicTools) {
-              updateSettings({ comicFlow: flow, comicTurnSeconds: seconds, comicScrollSpeed: speed });
+              updateSettings({ comicTurnSeconds: seconds, comicScrollSpeed: speed });
             } else if (pdfReader) {
-              updateSettings({ pdfFlow: scrolling ? 'continuous' : 'paged', pdfTurnSeconds: seconds, pdfScrollSpeed: speed });
-            } else updateSettings({ ebookFlow: flow, comfort: { ...settings.comfort, turnSeconds: seconds, scrollSpeed: speed } });
+              updateSettings({ pdfTurnSeconds: seconds, pdfScrollSpeed: speed });
+            } else updateSettings({ comfort: { ...settings.comfort, turnSeconds: seconds, scrollSpeed: speed } });
             comfort.start(scrolling, seconds, speed);
           }}/>
         </div>
@@ -1323,7 +1321,7 @@ export function ReaderShell({ bookTitle, resumeAuto, layoutAction, comicTools, u
       </ReaderActionSheet>}
       {comfort.image && <ReaderIllustration src={comfort.image} close={comfort.closeImage}/>}
       {!guide && !controlsVisible && !comfort.image && !actions.selection && !actions.draft && !journey?.footnote && <>
-        {settings.comfort.zones.length > 0 && !settings.comfort.zones.includes('menu') &&
+        {!comfort.grid.includes('menu') &&
           <button type="button" data-reader-control="true" aria-label={i18nAttribute('打开阅读菜单')} onClick={keepControlsOpen}
             className="absolute right-2 top-[calc(0.5rem+var(--shuku-safe-area-top))] z-20 flex size-11 items-center justify-center rounded-full bg-[var(--visual-reader-surface)] opacity-80 shadow-sm"><Menu size={18}/></button>}
       </>}

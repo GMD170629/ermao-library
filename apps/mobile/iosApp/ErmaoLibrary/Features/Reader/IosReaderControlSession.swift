@@ -109,31 +109,48 @@ extension IosReaderControlSession {
     }
 
     func canApplyControlPreferences(_ updated: IosReaderPreferences) -> Bool {
-        if updated == preferences.resettingReadingSettings(controlMorphology) { return true }
-        return updated.changedControls(from: preferences).allSatisfy(isEnabled)
+        guard let previous = preferences.sharedPreferences, let next = updated.sharedPreferences else { return false }
+        return controlCapabilities.canApplyPreferences(
+            previous: previous, updated: next, format: controlMorphology,
+            ready: controlReady, unavailable: nativeUnavailableControls
+        )
     }
 
-    func isControlTap(fraction: CGFloat) -> Bool {
-        preferences.tapZones == .disabled || (fraction >= 0.3 && fraction < 0.7)
+    var inputBindings: ReaderBindings {
+        preferences.bindings(for: controlMorphology, scrolling: (self as? IosComicReaderSession)?.scrolling)
     }
 
-    func controlTapDirection(fraction: CGFloat) -> ErmaoShared.ReaderPageTurnDirection? {
-        guard activeControlPanel == nil else { return nil }
-        guard !isControlTap(fraction: fraction) else {
-            controlsVisible.toggle()
-            return nil
+    func performTap(_ action: String) async {
+        guard activeControlPanel == nil else { return }
+        if let comfort {
+            await comfort.perform(action)
+        } else {
+            switch action {
+            case "previous": await goPrevious()
+            case "first": _ = await seekControlProgress(0)
+            case "last": _ = await seekControlProgress(1)
+            case "next": await goNext()
+            case "menu": controlsVisible.toggle()
+            default: break
+            }
         }
-        let left = (fraction < 0.3) != (preferences.tapZones == .reversed)
-        return preferences.physicalPageTurn(left ? .left : .right, for: controlMorphology)
-    }
-
-    func routeControlTap(fraction: CGFloat) {
-        guard let direction = controlTapDirection(fraction: fraction) else { return }
-        Task { if direction == .previous { await goPrevious() } else { await goNext() } }
     }
 }
 
 extension IosReaderPreferences {
+    func bindings(for format: ErmaoShared.ReaderMorphology, scrolling: Bool? = nil) -> ReaderBindings {
+        let local = comfort.profiles?[ReaderComfortPolicy.shared.formatKey(format: format)]
+        let comic = format == .comic
+        return ReaderBindings(
+            format: format,
+            shared: ReaderBindingProfile(preset: tapZones.rawValue, zones: comfort.zones, keys: comfort.keys),
+            local: ReaderBindingProfile(preset: local?.preset ?? "", zones: local?.zones ?? [], keys: local?.keys ?? [:]),
+            bookLayout: comic ? comicTapLayout : "edges",
+            vertical: comic && comicVerticalPaging && !(scrolling ?? (comicFlow == .scrolled)),
+            rtl: physicalPageTurn(.left, for: format) == .next
+        )
+    }
+
     func physicalPageTurn(
         _ side: ErmaoShared.ReaderPhysicalHorizontalSide,
         for morphology: ErmaoShared.ReaderMorphology
@@ -209,6 +226,10 @@ final class IosReaderPreferenceEditor: ObservableObject {
         }
         change { $0 = updated }
     }
+    func updateBindings(_ profile: ReaderBindingProfile, format: ErmaoShared.ReaderMorphology, common: Bool) {
+        changeLibrary { ReaderComfortPolicy.shared.update(preferences: $0, format: format, common: common, profile: profile) }
+    }
+
     private var committed: IosReaderPreferences
     private var pending: IosReaderPreferences?
     private var pendingReplacement: (@MainActor () async -> IosReaderPreferences?)?
@@ -293,95 +314,6 @@ final class IosReaderPreferenceEditor: ObservableObject {
         pending = nil
         pendingReplacement = operation
         writePending()
-    }
-}
-
-extension IosReaderPreferences {
-    func changedControls(from previous: Self) -> Set<ErmaoShared.ReaderControl> {
-        let changes: [(Bool, ErmaoShared.ReaderControl)] = [
-            (theme != previous.theme, .theme),
-            (themeMode != previous.themeMode, .systemtheme),
-            (progressStyle != previous.progressStyle, .progressstyle),
-            (showClock != previous.showClock, .clock),
-            (tapZones != previous.tapZones, .tapzones),
-            (swipePageTurn != previous.swipePageTurn, .swipe),
-            (keyboardPageTurn != previous.keyboardPageTurn, .keyboard),
-            (volumeKeyPageTurn != previous.volumeKeyPageTurn, .volumekeys),
-            (keepScreenAwake != previous.keepScreenAwake, .keepawake),
-            (readingProgression != previous.readingProgression, .readingprogression),
-            (writingMode != previous.writingMode, .writingmode),
-            (wordSpacing != previous.wordSpacing, .textdesign),
-            (hyphens != previous.hyphens, .textdesign),
-            (ligatures != previous.ligatures, .textdesign),
-            (headingScale != previous.headingScale, .textdesign),
-            (ruby != previous.ruby, .textdesign),
-            (customMargins != previous.customMargins, .pagemargins),
-            (marginTop != previous.marginTop, .pagemargins),
-            (marginBottom != previous.marginBottom, .pagemargins),
-            (marginLeft != previous.marginLeft, .pagemargins),
-            (marginRight != previous.marginRight, .pagemargins),
-            (columnGap != previous.columnGap, .pagemargins),
-            (optimalLineLength != previous.optimalLineLength, .pagemargins),
-            (imageFilter != previous.imageFilter, .theme),
-            (personal.fonts != previous.personal.fonts || personal.chineseFont != previous.personal.chineseFont || personal.latinFont != previous.personal.latinFont, .fontfamily),
-            (personal.paper != previous.personal.paper || personal.paperImage != previous.personal.paperImage ||
-             personal.themes != previous.personal.themes || personal.day != previous.personal.day || personal.night != previous.personal.night, .theme),
-            (fontSize != previous.fontSize, .fontsize),
-            (lineHeight != previous.lineHeight, .lineheight),
-            (pageWidth != previous.pageWidth, .pagewidth),
-            (fontFamily != previous.fontFamily, .fontfamily),
-            (fontWeight != previous.fontWeight, .fontweight),
-            (pageMargin != previous.pageMargin, .pagemargins),
-            (spreadMode != previous.spreadMode, .spread),
-            (readingMode != previous.readingMode, .readingmode),
-            (pageTurnAnimation != previous.pageTurnAnimation, .commandanimation),
-            (paragraphIndent != previous.paragraphIndent, .paragraphindent),
-            (paragraphSpacing != previous.paragraphSpacing, .paragraphspacing),
-            (textAlignment != previous.textAlignment, .textalignment),
-            (preservePublisherStyles != previous.preservePublisherStyles, .publisherstyles),
-            (smartOptimization != previous.smartOptimization, .smartoptimization),
-            (deduplicateIndent != previous.deduplicateIndent, .deduplicateindent),
-            (indentUnindented != previous.indentUnindented, .indentunindented),
-            (comicDirection != previous.comicDirection, .comicdirection),
-            (comicZoom != previous.comicZoom, .comiczoom),
-            (comicPageWidth != previous.comicPageWidth || pdfPageWidth != previous.pdfPageWidth, .pagewidth),
-            (comicImageFit != previous.comicImageFit, .comicfit),
-            (comicImageVariant != previous.comicImageVariant, .comicquality),
-            (comicPageTurnAnimation != previous.comicPageTurnAnimation, .commandanimation),
-            (comicFlow != previous.comicFlow, .readingmode),
-            (comicSpread != previous.comicSpread, .spread),
-            (comicPageGap != previous.comicPageGap, .comicpagegap),
-            (comicWidePageMode != previous.comicWidePageMode, .comicwidepage),
-            (comicVerticalPaging != previous.comicVerticalPaging, .comicverticalpaging),
-            (comicStripInset != previous.comicStripInset, .comicstripinset),
-            (comicStripGap != previous.comicStripGap, .comicstripgap),
-            (comicTapLayout != previous.comicTapLayout, .comictaplayout),
-            (comicTurnSeconds != previous.comicTurnSeconds, .comicturnseconds),
-            (comicScrollSpeed != previous.comicScrollSpeed, .comicscrollspeed),
-            (comicBrightness != previous.comicBrightness, .comicbrightness),
-            (comicContrast != previous.comicContrast, .comiccontrast),
-            (comicWhiteBalance != previous.comicWhiteBalance, .comicwhitebalance),
-            (comicSharpen != previous.comicSharpen, .comicsharpen),
-            (comicDescreen != previous.comicDescreen, .comicdescreen),
-            (comicSkipRead != previous.comicSkipRead, .comicskipread),
-            (comicSkipDuplicates != previous.comicSkipDuplicates, .comicskipduplicates),
-            (comicTrimMargins != previous.comicTrimMargins, .comictrimmargins),
-            (comicCoverSingle != previous.comicCoverSingle, .comiccoversingle),
-            (pdfZoom != previous.pdfZoom, .pdfzoom),
-            (pdfFit != previous.pdfFit, .pdffit),
-            (pdfFlow != previous.pdfFlow, .pdfflow),
-            (pdfTurnSeconds != previous.pdfTurnSeconds, .pdfturnseconds),
-            (pdfScrollSpeed != previous.pdfScrollSpeed, .pdfscrollspeed),
-            (pdfLockHorizontal != previous.pdfLockHorizontal, .pdflockhorizontal),
-            (pdfPaper != previous.pdfPaper, .pdfpaper),
-            (pdfPreserveColors != previous.pdfPreserveColors, .pdfpreservecolors),
-            (pdfRotation != previous.pdfRotation, .pdfrotation),
-            (pdfCropMargins != previous.pdfCropMargins || pdfCropLeft != previous.pdfCropLeft ||
-             pdfCropTop != previous.pdfCropTop || pdfCropRight != previous.pdfCropRight ||
-             pdfCropBottom != previous.pdfCropBottom, .pdfcrop),
-            (letterSpacing != previous.letterSpacing, letterSpacing < 0 ? .negativeletterspacing : .letterspacing),
-        ]
-        return Set(changes.filter { $0.0 }.map { $0.1 })
     }
 }
 
@@ -502,6 +434,7 @@ extension IosReaderPreferences {
             if let value { flat[field] = value }
         }
         self = try JSONDecoder().decode(Self.self, from: JSONSerialization.data(withJSONObject: flat))
+        if comfort.profiles == nil { comfort.profiles = [:] }
     }
 
     private static func setWireValue(_ value: Any?, parts: [String], in root: inout [String: Any]) {
@@ -510,6 +443,19 @@ extension IosReaderPreferences {
         var nested = root[first] as? [String: Any] ?? [:]
         setWireValue(value, parts: Array(parts.dropFirst()), in: &nested)
         root[first] = nested
+    }
+
+    func automaticTiming(_ format: ErmaoShared.ReaderMorphology, seconds: Double, speed: Double) -> Self? {
+        guard let sharedPreferences else { return nil }
+        let updated = ReaderAutoRead.shared.timing(preferences: sharedPreferences, format: format,
+                                                  seconds: Int32(seconds), speed: Int32(speed))
+        return try? Self(canonicalJSON: ReaderPreferencesJson.shared.encode(preferences: updated))
+    }
+
+    func renderedForAutoRead(_ format: ErmaoShared.ReaderMorphology, scrolling: Bool?) -> Self {
+        guard let scrolling, let sharedPreferences else { return self }
+        let rendered = ReaderAutoRead.shared.render(preferences: sharedPreferences, format: format, scrolling: scrolling)
+        return (try? Self(canonicalJSON: ReaderPreferencesJson.shared.encode(preferences: rendered))) ?? self
     }
 
     func resettingReadingSettings(_ format: ErmaoShared.ReaderMorphology) -> Self {
@@ -527,7 +473,6 @@ extension IosReaderPreferences {
             result = try Self(canonicalJSON: ReaderPreferencesJson.shared.encode(preferences: selected))
         }
         if setting.id == "fontFamily" { result.personal.chineseFont = "" }
-        if setting.id == "pageMargin" { result.customMargins = false }
         return result
     }
 }

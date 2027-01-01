@@ -203,6 +203,8 @@ final class IosReaderComfort: NSObject, ObservableObject {
         switch action {
         case "next": await host.goNext()
         case "previous": await host.goPrevious()
+        case "first": _ = await host.seekControlProgress(0)
+        case "last": _ = await host.seekControlProgress(1)
         case "menu": host.controlsVisible.toggle()
         case "bookmark": await host.toggleCurrentBookmark()
         case "search":
@@ -226,7 +228,7 @@ final class IosReaderComfort: NSObject, ObservableObject {
     func commands(_ defaults: [UIKeyCommand], selector: Selector) -> [UIKeyCommand] {
         guard let host, host.activeControlPanel == nil else { return defaults }
         var commands = defaults
-        for key in host.preferences.comfort.keys.keys {
+        for key in host.inputBindings.shortcuts(enabled: host.preferences.keyboardPageTurn).keys {
             var input = key
             var flags = UIKeyModifierFlags()
             for (prefix, modifier): (String, UIKeyModifierFlags) in [
@@ -236,7 +238,7 @@ final class IosReaderComfort: NSObject, ObservableObject {
                 flags.insert(modifier)
             }
             input = Self.keyNames[input] ?? input
-            guard input.count == 1 else { continue }
+            guard input.count == 1 || Self.keyNames.values.contains(input) else { continue }
             commands.removeAll { $0.input == input && $0.modifierFlags == flags }
             commands.append(UIKeyCommand(input: input, modifierFlags: flags, action: selector))
         }
@@ -251,29 +253,14 @@ final class IosReaderComfort: NSObject, ObservableObject {
             ctrl: flags.contains(.control), alt: flags.contains(.alternate),
             shift: flags.contains(.shift), meta: flags.contains(.command)
         )
-        guard let action = host?.preferences.comfort.keys[key] else { return false }
-        Task { await perform(action) }
-        return true
-    }
-
-    func zoneAction(x: CGFloat, y: CGFloat) -> String? {
-        let index = Int(ReaderComfortPolicy.shared.zone(x: Double(x), y: Double(y)))
-        guard let zones = host?.preferences.comfort.zones, zones.indices.contains(index) else { return nil }
-        return zones[index]
-    }
-
-    func handleZone(x: CGFloat, y: CGFloat) -> Bool {
-        guard let action = zoneAction(x: x, y: y) else { return false }
+        guard let host, let action = host.inputBindings.shortcuts(enabled: host.preferences.keyboardPageTurn)[key] else { return false }
         Task { await perform(action) }
         return true
     }
 
     func configureAuto(scroll: Bool, interval: Double, rate: Double) async -> Bool {
         guard let reader, reader.controlReady, !speaking else { return false }
-        var next = reader.preferences
-        next.comfort.turnSeconds = Int(interval)
-        next.comfort.scrollSpeed = Int(rate)
-        next.readingMode = scroll ? .continuousScroll : .paged
+        guard let next = reader.preferences.automaticTiming(.reflowable, seconds: interval, speed: rate) else { return false }
         if next != reader.preferences {
             guard await reader.applyControlPreferences(next) else { return false }
         }
@@ -287,14 +274,16 @@ final class IosReaderComfort: NSObject, ObservableObject {
 
     func start() { begin(scrolling: scrolling) }
 
-    private func begin(scrolling: Bool) {
+    func begin(scrolling: Bool) {
         guard let reader, reader.controlReady, !speaking, auto != .running else { return }
         reader.activeControlPanel = nil
         reader.controlsVisible = false
         autoPanel = false
         if auto == .off { elapsed = 0 }
+        let changed = auto == .off || activeScroll != scrolling
         activeScroll = scrolling
         auto = .running
+        if changed { reader.showAutomaticLayout(scrolling) }
         let previous = motion
         motion = Task { [weak self, weak reader] in
             await previous?.value
@@ -351,8 +340,10 @@ final class IosReaderComfort: NSObject, ObservableObject {
     }
 
     func stop() {
+        guard auto != .off else { return }
         pause()
         auto = .off
+        reader?.showAutomaticLayout(nil)
     }
 
     func showImage(_ data: String) -> Bool {
@@ -434,7 +425,7 @@ extension IosReaderComfort: UIGestureRecognizerDelegate {
     }
 
     @objc private func sideButton(_ click: UITapGestureRecognizer) {
-        guard let action = host?.preferences.comfort.keys[mouseKey(click)] else { return }
+        guard let action = host?.inputBindings.keys(common: false)[mouseKey(click)] else { return }
         Task { await perform(action) }
     }
 
@@ -443,7 +434,7 @@ extension IosReaderComfort: UIGestureRecognizerDelegate {
         let buttons: [(MouseButtons, String)] = [(.fourth, "mouseBack"), (.fifth, "mouseForward")]
         for (button, key) in buttons {
             mouse.append(navigator.addObserver(.click(buttons: button) { [weak self] _ in
-                guard let self, let action = self.reader?.preferences.comfort.keys[key] else { return false }
+                guard let self, let action = self.reader?.inputBindings.keys(common: false)[key] else { return false }
                 await self.perform(action)
                 return true
             }))
@@ -453,14 +444,14 @@ extension IosReaderComfort: UIGestureRecognizerDelegate {
     func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         guard let host, host.activeControlPanel == nil, reader?.navigator?.currentSelection == nil else { return false }
         if let click = recognizer as? UITapGestureRecognizer {
-            return host.preferences.comfort.keys[mouseKey(click)] != nil
+            return host.inputBindings.keys(common: false)[mouseKey(click)] != nil
         }
         guard let pan = recognizer as? UIPanGestureRecognizer, let view = pan.view else { return false }
         let delta = pan.translation(in: view)
         let movement = delta == .zero ? pan.velocity(in: view) : delta
         guard abs(movement.y) > abs(movement.x) else { return false }
         if !pan.allowedScrollTypesMask.isEmpty {
-            let action = host.preferences.comfort.keys[movement.y > 0 ? "wheelUp" : "wheelDown"]
+            let action = host.inputBindings.keys(common: false)[movement.y > 0 ? "wheelUp" : "wheelDown"]
             if action != "auto" { automatic.pause() }
             return action != nil
         }
@@ -488,7 +479,7 @@ extension IosReaderComfort: UIGestureRecognizerDelegate {
         guard pan.state == .began else { return }
         let delta = pan.translation(in: pan.view).y
         let key = (delta == 0 ? pan.velocity(in: pan.view).y : delta) > 0 ? "wheelUp" : "wheelDown"
-        guard let action = host?.preferences.comfort.keys[key] else { return }
+        guard let action = host?.inputBindings.keys(common: false)[key] else { return }
         wheelAction?.cancel()
         wheelAction = Task { [weak self] in await self?.perform(action) }
     }

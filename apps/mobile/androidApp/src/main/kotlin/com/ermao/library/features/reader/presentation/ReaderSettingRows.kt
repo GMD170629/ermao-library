@@ -123,7 +123,6 @@ internal fun settingIcon(id: String): ImageVector = when (id) {
     "comicCopy" -> Icons.Outlined.FileCopy
     "comicShare" -> Icons.Outlined.Share
     "comicDownload" -> Icons.Outlined.Download
-    "comicTapLayout" -> Icons.Outlined.TouchApp
     "comicTurnSeconds" -> Icons.Outlined.MoreTime
     "comicScrollSpeed" -> Icons.Outlined.Speed
     "comicFlashOnTurn" -> Icons.Outlined.Contrast
@@ -138,18 +137,18 @@ internal fun settingIcon(id: String): ImageVector = when (id) {
     "Video" -> Icons.Outlined.SlowMotionVideo
     "Audio" -> Icons.Outlined.Headphones
     "Volumes" -> Icons.Outlined.Layers
-    "fonts", "fontSize", "quickFontSize", "headingScale" -> Icons.Outlined.TextFields
+    "fonts", "fontSize", "headingScale" -> Icons.Outlined.TextFields
     "textAppearance" -> Icons.Outlined.TextFields
     "theme", "themeDetails" -> Icons.Outlined.Palette
     "themeMode", "imageFilter" -> Icons.Outlined.DarkMode
     "eInk" -> Icons.Outlined.Contrast
     "paper", "customThemes" -> Icons.Outlined.Layers
     "importFont" -> Icons.Outlined.Add
-    "fontFamily", "localFonts" -> Icons.Outlined.TextFormat
-    "lineHeight", "fineLineHeight", "paragraphSpacing", "fineSpacing" -> Icons.Outlined.FormatLineSpacing
+    "fontFamily" -> Icons.Outlined.TextFormat
+    "lineHeight", "paragraphSpacing" -> Icons.Outlined.FormatLineSpacing
     "fontWeight" -> Icons.Outlined.FormatBold
     "letterSpacing", "wordSpacing" -> Icons.Outlined.SpaceBar
-    "pageMargin", "customMargins", "marginTop", "marginRight", "marginBottom", "marginLeft" -> Icons.Outlined.Padding
+    "pageMargin", "marginTop", "marginRight", "marginBottom", "marginLeft" -> Icons.Outlined.Padding
     "measure", "textPageWidth", "comicPageWidth", "pdfPageWidth", "columnGap", "optimalLineLength" -> Icons.Outlined.WidthNormal
     "epubAnimation", "comicAnimation" -> Icons.Outlined.ViewCarousel
     "pdfLockHorizontal" -> Icons.Outlined.Lock
@@ -164,7 +163,7 @@ internal fun settingIcon(id: String): ImageVector = when (id) {
     "keepScreenAwake" -> Icons.Outlined.SettingsBrightness
     "autoRead" -> Icons.Outlined.Timer
     "swipePageTurn", "turning" -> Icons.Outlined.Swipe
-    "controls", "tapZones", "inputBindings", "comicDoubleTap" -> Icons.Outlined.TouchApp
+    "controls", "inputBindings", "comicDoubleTap" -> Icons.Outlined.TouchApp
     "layout" -> Icons.Outlined.Dashboard
     "advanced" -> Icons.Outlined.Tune
     "speech" -> Icons.Outlined.Headphones
@@ -175,16 +174,16 @@ internal fun settingIcon(id: String): ImageVector = when (id) {
     "desktop" -> Icons.Outlined.Computer
     "source" -> Icons.Outlined.Devices
     "reset" -> Icons.Outlined.RestartAlt
-    "status", "statusItems" -> Icons.Outlined.ViewAgenda
+    "status", "interface" -> Icons.Outlined.ViewAgenda
     "showChapter" -> Icons.AutoMirrored.Outlined.Article
     "showTitle" -> Icons.Outlined.Book
     "ruby" -> Icons.Outlined.Title
     "western" -> Icons.Outlined.Translate
     "mouse" -> Icons.Outlined.Mouse
-    "keyboard", "keyboardPageTurn" -> Icons.Outlined.Keyboard
+    "keyboard" -> Icons.Outlined.Keyboard
     "volumeKeyPageTurn" -> Icons.AutoMirrored.Outlined.VolumeUp
     "mode", "textSpread", "comicSpread", "comicCoverSingle" -> Icons.AutoMirrored.Outlined.MenuBook
-    "paragraphIndent", "fineIndent", "deduplicateIndent", "indentUnindented" -> Icons.AutoMirrored.Outlined.FormatIndentIncrease
+    "paragraphIndent", "deduplicateIndent", "indentUnindented" -> Icons.AutoMirrored.Outlined.FormatIndentIncrease
     "textReadingProgression", "comicDirection" -> Icons.Outlined.SwapHoriz
     "edgeLight" -> Icons.Outlined.Height
     "comicZoom", "pdfZoom" -> Icons.Outlined.ZoomIn

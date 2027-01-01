@@ -147,22 +147,23 @@ class ReaderCbzInstrumentedTest {
                     it.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ESCAPE))
                 }
                 compose.onNodeWithTag("reader-settings").performClick()
+                compose.onNodeWithTag("reader-setting-sheet-interface").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithTag("reader-comfort-auto").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithTag("reader-setting-sheet-turning").performScrollTo().performClick()
                 compose.onNodeWithTag("reader-comic-double-tap-off").performScrollTo().assertIsSelected()
                 for (action in listOf(ComicDoubleTapAction.Zoom, ComicDoubleTapAction.Guide, ComicDoubleTapAction.Off)) {
                     compose.onNodeWithTag("reader-comic-double-tap-${action.wireValue}")
                         .performScrollTo().performClick().assertIsSelected()
                     assertEquals(action, store.doubleTapAction)
                 }
-                for (tag in listOf("statusItems", "auto", "inputBindings")) {
-                    compose.onNodeWithTag("reader-comfort-$tag").performScrollTo().assertIsDisplayed()
-                }
-                compose.onNodeWithTag("reader-comfort-inputBindings").performClick()
+                compose.onNodeWithTag("reader-comfort-inputBindings").performScrollTo().performClick()
                 compose.onNodeWithTag("reader-zone-1").performScrollTo().performClick()
                 compose.onNodeWithTag("reader-action-appearance").performScrollTo().performClick()
                 waitUntil(scenario, "custom zone saved") {
-                    it.controllerForTesting?.preferences?.value?.epub?.comfort?.zones?.getOrNull(1) == "appearance"
+                    it.controllerForTesting?.preferences?.value?.epub?.comfort?.profiles?.get("comic")?.zones?.getOrNull(1) == "appearance"
                 }
                 compose.onNodeWithTag("reader-bindings-close").performClick()
+                compose.onNodeWithTag("reader-action-close").performClick()
                 compose.onNodeWithTag("reader-appearance").performClick()
                 compose.onNodeWithTag("reader-comfort-brightness").performScrollTo().assertIsDisplayed()
             }

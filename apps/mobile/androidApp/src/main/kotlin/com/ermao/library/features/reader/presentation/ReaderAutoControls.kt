@@ -48,9 +48,10 @@ import androidx.compose.ui.unit.sp
 import com.ermao.library.R
 import com.ermao.library.design.GeneratedDesignTokens.ReaderControls as Metrics
 import com.ermao.library.features.reader.application.AutoReading
-import com.ermao.library.shared.modules.reader.ReaderPdfFlow
+import com.ermao.library.shared.modules.reader.ReaderAutoRead
+import com.ermao.library.shared.modules.reader.ReaderMorphology
 import com.ermao.library.shared.modules.reader.ReaderPreferences
-import com.ermao.library.shared.modules.reader.ReaderReadingMode
+import com.ermao.library.shared.modules.reader.ReaderWritingMode
 import com.ermao.library.shared.modules.reader.ReaderSettingsCatalog
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import kotlin.math.roundToInt
@@ -58,15 +59,17 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun ReaderAutoSheet(
-    preferences: ReaderPreferences, comic: Boolean, pdf: Boolean, active: Boolean, speaking: Boolean,
+    preferences: ReaderPreferences, morphology: ReaderMorphology, active: Boolean, speaking: Boolean, pausedPdf: Boolean,
     initialScrolling: Boolean, initialSeconds: Int, initialSpeed: Int,
     apply: suspend (ReaderPreferences) -> Boolean, start: (Boolean, Int, Int) -> Unit, dismiss: () -> Unit,
 ) {
     var scrolling by remember { mutableStateOf(initialScrolling) }
     var seconds by remember { mutableStateOf(initialSeconds) }
     var speed by remember { mutableStateOf(initialSpeed) }
-    val speedRange = remember(comic, pdf) {
-        if (comic || pdf) ReaderSettingsCatalog.androidSettings.first {
+    val vertical = morphology == ReaderMorphology.Reflowable && preferences.epub.writingMode == ReaderWritingMode.Vertical
+    val pdf = morphology == ReaderMorphology.Pdf
+    val speedRange = remember(morphology) {
+        if (morphology != ReaderMorphology.Reflowable) ReaderSettingsCatalog.androidSettings.first {
             it.id == if (pdf) "pdfScrollSpeed" else "comicScrollSpeed"
         }.let {
             it.minimum.toInt()..it.maximum.toInt()
@@ -81,15 +84,7 @@ internal fun ReaderAutoSheet(
     LaunchedEffect(applying, speaking) {
         if (!applying) return@LaunchedEffect
         if (speaking) { applying = false; return@LaunchedEffect }
-        val flow = if (scrolling) ReaderReadingMode.ContinuousScroll else ReaderReadingMode.Paged
-        val next = if (pdf) preferences.copy(pdf = preferences.pdf.copy(
-            flow = if (scrolling) ReaderPdfFlow.Continuous else ReaderPdfFlow.Paged,
-            turnSeconds = seconds, scrollSpeed = speed,
-        )) else if (comic) preferences.copy(comic = preferences.comic.copy(
-            flow = flow, turnSeconds = seconds, scrollSpeed = speed,
-        )) else preferences.copy(epub = preferences.epub.copy(
-            flow = flow, comfort = preferences.epub.comfort.copy(turnSeconds = seconds, scrollSpeed = speed),
-        ))
+        val next = ReaderAutoRead.timing(preferences, morphology, seconds, speed)
         if (next != preferences && !apply(next)) {
             failed = true
             applying = false
@@ -103,7 +98,7 @@ internal fun ReaderAutoSheet(
             .testTag("reader-detail-Auto"), horizontalAlignment = Alignment.CenterHorizontally) {
             ReaderChoiceRow(
                 options = listOf(
-                    ReaderCompactOption("page", stringResource(R.string.reader_auto_page),
+                    ReaderCompactOption("page", stringResource(if (vertical) R.string.reader_auto_screen else R.string.reader_auto_page),
                         icon = Icons.AutoMirrored.Filled.MenuBook, tag = "reader-auto-page"),
                     ReaderCompactOption("scroll", stringResource(R.string.reader_auto_scroll),
                         icon = Icons.Default.VerticalAlignBottom, tag = "reader-auto-scroll"),
@@ -119,7 +114,7 @@ internal fun ReaderAutoSheet(
                             if (scrolling) speed-- else seconds--
                         }
                         val value = java.text.NumberFormat.getIntegerInstance().format(amount)
-                        val unit = stringResource(if (scrolling) R.string.reader_auto_pixels else R.string.reader_auto_unit)
+                        val unit = stringResource(if (scrolling) R.string.reader_auto_pixels else if (vertical) R.string.reader_auto_per_screen else R.string.reader_auto_unit)
                         Text("$value $unit", Modifier.weight(1f, fill = false),
                             style = WarmPageThemeValues.typography.label, fontSize = Metrics.SettingValueSize.sp,
                             color = colors.textPrimary, textAlign = TextAlign.Center)
@@ -148,6 +143,8 @@ internal fun ReaderAutoSheet(
                 }
             }
             Spacer(Modifier.height(8.dp))
+            Text(stringResource(R.string.reader_auto_layout), style = WarmPageThemeValues.typography.caption, color = colors.textSecondary)
+            if (pausedPdf) Text(stringResource(R.string.reader_auto_paused_pdf), style = WarmPageThemeValues.typography.caption, color = colors.textSecondary)
             Button({ applying = true }, Modifier.fillMaxWidth().heightIn(min = READER_ANDROID_TOUCH_TARGET).testTag("reader-comfort-start"),
                 enabled = !speaking && !applying, shape = shape) {
                 Icon(Icons.Default.PlayArrow, null, Modifier.size(Metrics.SettingIconSize.dp))

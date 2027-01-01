@@ -1,7 +1,6 @@
 package com.ermao.library.shared.modules.reader
 
 import com.ermao.library.shared.modules.reader.domain.ComicImageTreatment
-import com.ermao.library.shared.modules.reader.domain.ComicTapZones
 import com.ermao.library.shared.modules.reader.domain.ComicPresentationInput
 import com.ermao.library.shared.modules.reader.domain.ComicViewport
 import com.ermao.library.shared.modules.reader.domain.comicPresentationPlan
@@ -128,7 +127,10 @@ class ComicEnhancementFixtureTest {
             .resolveSibling("comic-enhancements-v1.json")
         val cases = Json.decodeFromString<Samples>(Files.readString(path))
         cases.taps.forEach {
-            assertEquals(it.action, ComicTapZones.action(it.x, it.y, it.layout, it.zones, it.rtl, it.vertical), it.toString())
+            val bindings = ReaderBindings(ReaderMorphology.Comic, ReaderBindingProfile(preset = it.zones),
+                ReaderBindingProfile(), it.layout, it.vertical, it.rtl)
+            val expected = if (it.action == "controls") "menu" else it.action
+            assertEquals(expected, bindings.tap(it.x, it.y), it.toString())
         }
         cases.areas.forEach { sample ->
             val region = ComicPageRegion.fromFragments(listOf("other", sample.fragment))

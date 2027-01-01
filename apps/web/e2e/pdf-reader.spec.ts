@@ -130,7 +130,7 @@ test('PDF edition change isolates the viewport and offline deletion without bloc
   await expectPage(page, 2);
   await reveal(page);
   await button(page, '阅读设置').click();
-  await button(page, '排版').click();
+  await button(page, '阅读方式与页面').click();
   await button(page, '90°').click();
   const layer = paper(page).locator('.textLayer');
   await expect(layer).toHaveAttribute('data-main-rotation', '90');
@@ -222,7 +222,7 @@ test('PDF fits cropped content to width and reopens with the same manual margin 
   const layout = async () => {
     await reveal(page);
     await button(page, '阅读设置').click();
-    await button(page, '排版').click();
+    await button(page, '阅读方式与页面').click();
   };
   await layout();
   await button(page, '宽度').click();
@@ -377,7 +377,7 @@ async function continuous(page: Page) {
   const state = await openMixed(page);
   await reveal(page);
   await button(page, '阅读设置').click();
-  await button(page, '排版').click();
+  await button(page, '阅读方式与页面').click();
   await button(page, '连续纵向').click();
   await expect(page.locator('[data-pdf-continuous-slot="2"] canvas')).toHaveCount(1);
   await button(page, '关闭').click();
@@ -636,7 +636,7 @@ test('PDF horizontal lock keeps a zoomed column through scrolling, a detour and 
   const panned = await metrics();
   await reveal(page);
   await button(page, '阅读设置').click();
-  await button(page, '排版').click();
+  await button(page, '阅读方式与页面').click();
   await page.getByText('锁定横向滚动', { exact: true }).click();
   await expect(engine).toHaveCSS('overflow-x', 'hidden');
   await button(page, '关闭').click();
@@ -724,7 +724,7 @@ test('PDF text selection keeps multiline notes aligned, editable and exportable 
     expect(body).toContain('书摘正文的批注');
     await button(reader, '关闭面板').click();
     await button(reader, '阅读设置').click();
-    await button(reader, '排版').click();
+    await button(reader, '阅读方式与页面').click();
     await button(reader, '90°').click();
     await expect(paper(reader).locator('.textLayer')).toHaveAttribute('data-main-rotation', '90');
     await expect(marks).toHaveCount(3);
@@ -834,8 +834,11 @@ test('PDF automatic reading times page turns, pauses, and starts scrolling from 
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   await expect(bar).toHaveAttribute('data-reader-auto', 'paused');
   await button(page, '结束自动阅读').click();
+  await expect(page.locator('[data-pdf-continuous-slot]')).toHaveCount(0);
+  await expectPage(page, 2);
   await page.reload();
-  await expect(page.locator('[data-pdf-continuous-slot="2"] canvas')).toHaveCount(1);
+  await expectPage(page, 2);
+  await expect(page.locator('[data-pdf-continuous-slot]')).toHaveCount(0);
   await expect(bar).toHaveCount(0);
 });
 
@@ -853,6 +856,31 @@ async function startPdfSpeech(page: Page) {
   await button(page, '听书').click();
   await button(page, '开始朗读').click();
 }
+
+test('PDF auto-read follows the page while paused speech keeps its sentence', async ({ page }) => {
+  await installSpeechEngine(page, true);
+  const book = mixedPdfSample();
+  await installPdfReader(page, book.bytes, 1, 'zh-CN', true, book.count);
+  await page.goto('/reader/pdf-resource');
+  await expectPage(page, 1);
+  await reveal(page);
+  await startPdfSpeech(page);
+  const body = page.locator('body');
+  await expect(body).toHaveAttribute('data-spoken', 'Chapter 1');
+  await button(page, '暂停朗读').click();
+  await reveal(page);
+  await button(page, '自动阅读').click();
+  for (let i = 0; i < 7; ++i) await button(page, '减少').click();
+  await button(page, '开始翻页').click();
+  await expectPage(page, 2);
+  await button(page, '结束自动阅读').click();
+  await expect(body).toHaveAttribute('data-spoken', 'cancelled');
+  await expectPage(page, 2);
+  await button(page, '继续朗读').click();
+  await expectPage(page, 1);
+  await expect(body).toHaveAttribute('data-spoken', 'Chapter 1');
+  await expect(page.locator('[data-pdf-mark="speech"]')).toHaveCount(1);
+});
 
 test('PDF local speech resumes the same sentence and stops on a scan without invoking OCR', async ({ page }) => {
   const book = mixedPdfSample(2);

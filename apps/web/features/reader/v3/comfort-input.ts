@@ -1,39 +1,24 @@
 import { readerIllustration, type ReaderComfort, type ReaderInputAction } from '@shuku/reader-core';
-import { hasActiveTextSelection, isReaderControlTarget, isReaderKeyboardControlTarget, readerPointerIntent } from './input-router';
-
-export function readerKeyName(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>) {
-  if (['Control', 'Shift', 'Alt', 'Meta', 'Dead', 'Unidentified', 'Process'].includes(event.key)) return '';
-  const key = event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toLowerCase() : event.key;
-  return [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Meta', key].filter(Boolean).join('+');
-}
-
-export function readerZoneIndex(x: number, y: number) {
-  return Math.min(2, Math.max(0, Math.floor(y * 3))) * 3 + Math.min(2, Math.max(0, Math.floor(x * 3)));
-}
-
-export function readerZonePreset(direction: 'ltr' | 'rtl', zones: 'standard' | 'reversed' | 'disabled') {
-  return Array.from({ length: 9 }, (_, index): ReaderInputAction => {
-    const action = readerPointerIntent(index % 3 + 0.5, 0.5, 3, 1, direction, zones);
-    return action === 'next' || action === 'previous' ? action : 'menu';
-  });
-}
+import { hasActiveTextSelection, isReaderControlTarget, isReaderKeyboardControlTarget, readerKeyName } from './input-router';
+import { tapAction } from './reader-bindings';
 
 export type ComfortInput = {
-  settings: ReaderComfort;
+  settings: Pick<ReaderComfort, 'edgeLight' | 'keys'> & { zones: ReaderInputAction[] };
   blocked: boolean;
   brightness: number;
   light: (fraction: number) => void;
   pause: () => void;
   press: () => void;
   pausedOnPress?: () => boolean;
-  action: (action: ReaderInputAction, fromTap?: boolean) => void;
+  action: (action: ReaderInputAction) => void;
   illustration: (url: string) => void;
 };
 
-export function contentTap(input: ComfortInput | undefined, doc: Document | null, x: number, y: number) {
-  if (!input || input.blocked) return false;
+export function contentTap(input: ComfortInput | undefined, doc: Document | null, x: number, y: number, imageX = x, imageY = y) {
+  if (!input) return false;
+  if (input.blocked || x < 0 || x > 1 || y < 0 || y > 1) return true;
   if (doc) {
-    const image = readerIllustration(doc, x, y);
+    const image = readerIllustration(doc, imageX, imageY);
     if (image) {
       input.illustration(image);
       return true;
@@ -41,9 +26,7 @@ export function contentTap(input: ComfortInput | undefined, doc: Document | null
   }
   // Consume the completed tap after the same pointerdown paused the reader.
   if (input.pausedOnPress?.()) return true;
-  const action = input.settings.zones[readerZoneIndex(x, y)];
-  if (!action) return false;
-  input.action(action, true);
+  input.action(tapAction(input.settings.zones, x, y));
   return true;
 }
 

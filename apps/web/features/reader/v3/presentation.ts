@@ -1,5 +1,14 @@
-import { READER_PREFERENCES_VERSION, type ReaderLocation, type ReaderPreferences } from '@shuku/reader-core';
+import { READER_PREFERENCES_VERSION, type ReaderKind, type ReaderLocation, type ReaderPreferences } from '@shuku/reader-core';
 import type { ReaderProgress, ReaderSettings } from '../reader-shell';
+
+// Project only the current publication. A timed step in vertical text uses its native scrolling viewport.
+export function automaticLayout(preferences: ReaderPreferences, kind: ReaderKind, scrolling?: boolean): ReaderPreferences {
+  if (scrolling === undefined) return preferences;
+  if (kind === 'pdf') return { ...preferences, pdf: { ...preferences.pdf, flow: scrolling ? 'continuous' : 'paged' } };
+  const flow = scrolling ? 'scrolled' : 'paginated';
+  if (kind === 'comic') return { ...preferences, comic: { ...preferences.comic, flow } };
+  return { ...preferences, epub: { ...preferences.epub, flow: preferences.epub.writingMode === 'vertical' ? 'scrolled' : flow } };
+}
 
 export function preferencesToReaderSettings(preferences: ReaderPreferences): ReaderSettings {
   return {
@@ -77,6 +86,18 @@ export function preferencesToReaderSettings(preferences: ReaderPreferences): Rea
     pdfCropBottom: preferences.pdf.cropBottom,
     pdfCropMargins: preferences.pdf.cropMargins
   };
+}
+
+/** Keep engine-only values (e.g. forced swipe and temporary flow) out of edits. */
+export function applyReaderSettingsEdit(saved: ReaderPreferences, displayed: ReaderSettings, edited: ReaderSettings): ReaderPreferences {
+  const next = preferencesToReaderSettings(saved);
+  function merge<Key extends keyof ReaderSettings>(key: Key) {
+    if (edited[key] !== displayed[key]) next[key] = edited[key];
+  }
+  for (const key of Object.keys(edited) as (keyof ReaderSettings)[]) merge(key);
+  // Choosing the currently displayed system color explicitly switches to manual mode.
+  if (edited.themeMode === 'manual' && displayed.themeMode === 'system') next.theme = edited.theme;
+  return readerSettingsToPreferences(next);
 }
 
 export function readerSettingsToPreferences(settings: ReaderSettings): ReaderPreferences {

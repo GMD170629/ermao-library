@@ -133,3 +133,32 @@ test('device sync transfers selected styles and keeps the receiving library', ()
   assert.equal(theme.preferences.epub.personal.paperImage, 'sheet');
   assert.deepEqual(theme.preferences.epub.personal.fonts, tablet.epub.personal.fonts);
 });
+
+test('copying controls keeps the screen setting and the local comic layout separate', () => {
+  const phone = normalizeReaderPreferences({
+    interaction: { keepScreenAwake: true, tapZones: 'reversed' },
+    epub: { comfort: { profiles: { pdf: { preset: 'vertical', keys: { k: 'contents' }, zones: [] } } } }
+  });
+  const local = normalizeReaderPreferences({ comic: { tapLayout: 'right' } });
+  const controls = copyCategories(local, deviceFields(phone), ['controls'], true).preferences;
+  assert.equal(controls.interaction.keepScreenAwake, false);
+  assert.equal(controls.interaction.tapZones, 'reversed');
+  assert.equal(controls.epub.comfort.profiles.pdf.keys.k, 'contents');
+  assert.equal(controls.comic.tapLayout, 'right');
+  const screen = copyCategories(local, deviceFields(phone), ['screen'], true).preferences;
+  assert.equal(screen.interaction.keepScreenAwake, true);
+  assert.equal(screen.interaction.tapZones, local.interaction.tapZones);
+  assert.deepEqual(screen.epub.comfort.profiles, {});
+});
+
+test('a legacy controls override retains the independent screen setting when the groups split', () => {
+  const archive = emptyArchive();
+  archive.screens.phone = { values: { 'interaction.keepScreenAwake': true }, independent: ['controls'] };
+  const saved = normalizeReaderPreferences({ interaction: { keepScreenAwake: false } });
+  const layers = new PreferenceLayers(saved, archive, 'book', 'phone');
+  layers.independentGroup('controls', false);
+  assert.deepEqual(layers.independent, ['screen']);
+  assert.equal(layers.effective.interaction.keepScreenAwake, true);
+  layers.independentGroup('screen', false);
+  assert.equal(layers.effective.interaction.keepScreenAwake, false);
+});

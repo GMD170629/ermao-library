@@ -21,6 +21,9 @@ class ReaderJourney {
     private var firstPosition: String? = null
     private var holding = false
     private var pending: Move? = null
+    private var movementOrigin: ReflowReaderLocation? = null
+    var trackingMovement = false
+        private set
 
     private data class Move(val kind: ReaderJump, val from: String, val prior: String?)
 
@@ -34,14 +37,36 @@ class ReaderJourney {
         firstPosition = null
     }
 
-    fun userMoved() {
-        if (pending == null) {
-            holding = false
-            endSequence()
+    // Compare positions from the same live viewport. A restored locator can be
+    // from another engine and may differ even before the reader moves.
+    fun trackMovement(from: ReflowReaderLocation?) {
+        if (pending == null) endSequence()
+        movementOrigin = from
+        trackingMovement = true
+    }
+
+    fun stopTrackingMovement() {
+        movementOrigin = null
+        trackingMovement = false
+    }
+
+    fun movedTo(location: ReflowReaderLocation): Boolean {
+        if (!trackingMovement || pending != null) return false
+        val previous = movementOrigin
+        movementOrigin = location
+        // Only an explicit launch target starts without a previous viewport.
+        val moved = when {
+            previous == null || previous.resourceKey != location.resourceKey -> true
+            previous.progression != null && location.progression != null -> previous.progression != location.progression
+            previous.position != null && location.position != null -> previous.position != location.position
+            else -> false
         }
+        if (moved) holding = false
+        return moved
     }
 
     fun restoreFailed(locator: String, label: String?) {
+        stopTrackingMovement()
         endSequence()
         origin = locator
         context = label
@@ -54,6 +79,7 @@ class ReaderJourney {
         if (pending != null || from.isBlank()) return false
         if (origin != null && kind == ReaderJump.Remote) return false
         if (kind == ReaderJump.Restore && origin == null) return false
+        stopTrackingMovement()
         pending = Move(kind, from, origin)
         if (kind == ReaderJump.Consult && origin == null) origin = from
         return true
@@ -63,6 +89,7 @@ class ReaderJourney {
     fun finish(accepted: Boolean): String? {
         val move = pending ?: return null
         pending = null
+        if (!accepted || move.kind == ReaderJump.Restore || move.kind == ReaderJump.Remote) stopTrackingMovement()
         if (!accepted) {
             origin = move.prior
             holding = true

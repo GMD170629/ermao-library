@@ -36,19 +36,10 @@ import androidx.compose.ui.unit.dp
 import com.ermao.library.R
 import com.ermao.library.design.GeneratedDesignTokens.ReaderControls as Metrics
 import com.ermao.library.shared.modules.reader.ReaderSourceDevice
+import com.ermao.library.shared.modules.reader.ReaderPreferenceFields
 import com.ermao.library.ui.theme.WarmPageThemeValues
 import java.text.DateFormat
 import java.util.Date
-
-private val categoryLabels = linkedMapOf(
-    "theme" to R.string.reader_device_theme,
-    "fonts" to R.string.reader_device_fonts,
-    "text" to R.string.reader_device_text,
-    "layout" to R.string.reader_device_layout,
-    "mode" to R.string.reader_device_mode,
-    "controls" to R.string.reader_device_controls,
-    "status" to R.string.reader_device_status,
-)
 
 @Composable
 internal fun ReaderDeviceSheet(
@@ -56,9 +47,10 @@ internal fun ReaderDeviceSheet(
     apply: suspend (String, List<String>) -> Boolean,
     waiting: Boolean, saveFailed: Boolean, dismiss: () -> Unit, commonOnly: Boolean = false,
 ) {
-    val deviceCategories = if (commonOnly) categoryLabels.filterKeys {
-        it in com.ermao.library.shared.modules.reader.ReaderPreferenceFields.commonDeviceCategories
-    } else categoryLabels
+    val chinese = LocalResources.current.configuration.locales[0].language == "zh"
+    val fields = if (commonOnly) ReaderPreferenceFields.commonDeviceCategories else ReaderPreferenceFields.deviceCategories
+    val deviceCategories = ReaderPreferenceFields.deviceCategoryOptions.filter { it.value in fields }
+        .associate { it.value to (if (chinese) it.chinese else it.english) }
     val colors = WarmPageThemeValues.colors
     var devices by remember { mutableStateOf<List<ReaderSourceDevice>?>(null) }
     var source by remember { mutableStateOf<ReaderSourceDevice?>(null) }
@@ -135,14 +127,18 @@ internal fun ReaderDeviceSheet(
                         ReaderSettingGroup {
                             deviceCategories.entries.forEachIndexed { index, (id, label) ->
                                 if (index > 0) ReaderSettingDivider()
-                                ReaderSettingCheckbox(id, stringResource(label), id in selected, !applying) {
+                                ReaderSettingCheckbox(id, label, id in selected, !applying) {
                                     failed = false
                                     selected = if (it) selected + id else selected - id
                                 }
                             }
                         }
                     }
-                    Text(stringResource(if (failed) R.string.reader_device_failed else R.string.reader_device_scope),
+                    Text(stringResource(when {
+                        failed -> R.string.reader_device_failed
+                        "controls" in selected -> R.string.reader_device_controls_scope
+                        else -> R.string.reader_device_scope
+                    }),
                         Modifier.fillMaxWidth().padding(vertical = 8.dp), textAlign = TextAlign.Center,
                         style = WarmPageThemeValues.typography.caption, color = if (failed) MaterialTheme.colorScheme.error else colors.textSecondary)
                     Button(onClick = { failed = false; applying = true }, enabled = selected.isNotEmpty() && !applying,

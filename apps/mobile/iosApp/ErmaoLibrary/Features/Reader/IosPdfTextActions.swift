@@ -25,7 +25,7 @@ struct IosPdfTextActions: View {
                     }
                     .background(palette.surface, in: RoundedRectangle(cornerRadius: .space1Half))
                 }
-                if let speech = session.speech { PdfSpeechActions(speech: speech, palette: palette) }
+                if session.auto == .off, let speech = session.speech { PdfSpeechActions(speech: speech, palette: palette) }
             }
         }
         .padding(.horizontal, .space1)

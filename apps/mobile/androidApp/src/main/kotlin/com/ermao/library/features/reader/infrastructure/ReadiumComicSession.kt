@@ -5,6 +5,7 @@ import com.ermao.library.features.reader.application.ReaderBookmarkChange
 import com.ermao.library.features.reader.application.ReaderResumeNotice
 import com.ermao.library.features.reader.application.ReaderStartupPositionSource
 import com.ermao.library.shared.modules.reader.ReaderMorphology
+import com.ermao.library.shared.modules.reader.ReaderAutoRead
 import com.ermao.library.shared.modules.reader.ComicReaderLocation
 import com.ermao.library.shared.modules.reader.ComicPageIndex
 import com.ermao.library.shared.modules.reader.ComicPageReference
@@ -43,7 +44,6 @@ import com.ermao.library.shared.modules.reader.ReaderPositionSyncingStore
 import com.ermao.library.shared.modules.reader.ReaderTocEntry
 import com.ermao.library.shared.modules.reader.ReaderComicCapabilities
 import com.ermao.library.shared.modules.reader.ReaderControl
-import com.ermao.library.shared.modules.reader.changedReaderControls
 import com.ermao.library.shared.modules.reader.createReaderProgressPresentationUpdate
 import com.ermao.library.shared.modules.reader.readerErrorCodeForFailure
 import java.io.FileNotFoundException
@@ -95,7 +95,15 @@ internal class ReadiumComicSession(
 ) : AndroidReaderNavigatorSession, ComicPageActions {
     private val delivery = comicPageServer?.let(::ComicPageDelivery)
     private val target = MutableStateFlow<ComicPageTarget?>(null)
-    override val automatic = ReaderPageAutoPlayback()
+    override val automatic = ReaderPageAutoPlayback(::showAutomaticLayout)
+
+    private fun forDisplay(preferences: ReaderPreferences, scroll: Boolean? = automatic.scrolling) =
+        scroll?.let { ReaderAutoRead.render(preferences, morphology, it) } ?: preferences
+
+    private fun showAutomaticLayout(scroll: Boolean?) {
+        navigator?.updatePreferences(forDisplay(_preferences.value, scroll))
+    }
+
     private val guideState = MutableStateFlow<ComicGuidedPage?>(null)
     override val guide = guideState.asStateFlow()
     private val doubleTap = MutableStateFlow(bookPreferences?.doubleTapAction ?: ComicDoubleTapAction.Off)
@@ -116,7 +124,7 @@ internal class ReadiumComicSession(
         if (!store.followsDeviceDirection) return false
         return try {
             val updated = store.saveDefaultComicDirection(direction)
-            navigator?.updatePreferences(updated)
+            navigator?.updatePreferences(forDisplay(updated))
             _preferences.value = updated
             true
         } catch (error: RuntimeException) {
@@ -215,11 +223,9 @@ internal class ReadiumComicSession(
         supportsProgressStyles = true,
         supportsClock = true,
         supportsKeepAwake = true,
-        supportsTapZones = true,
         supportsSwipeToggle = true,
         supportsPageTurnAnimation = true,
         supportsSmartOptimization = false,
-        supportsKeyboardPageTurn = true,
         supportsVolumeKeyPageTurn = true,
         comic = ReaderComicCapabilities(
             supportsFlow = true,
@@ -572,23 +578,10 @@ internal class ReadiumComicSession(
     override fun unavailableControls(preferences: ReaderPreferences): Set<ReaderControl> =
         if (source is RemoteComicReaderSource) emptySet() else setOf(ReaderControl.ComicQuality)
 
-    override fun canApplyPreferences(updated: ReaderPreferences): Boolean {
-        if (updated == com.ermao.library.shared.modules.reader.ReaderStyleLibrary.reset(preferences.value)) return true
-        val unavailable = unavailableControls(_preferences.value)
-        return changedReaderControls(_preferences.value, updated).all { control ->
-            com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.resolveReaderControl(
-                control,
-                morphology,
-                capabilities,
-                updated,
-                true,
-                unavailable,
-            ) == com.ermao.library.shared.modules.reader.ReaderControlAvailability.Available
-        }
-    }
-
     override suspend fun resetPreferences() = applyReaderPreferenceChange {
-        changePreferences(bookPreferences?.defaultPreferences() ?: ReaderPreferences(), reset = true)
+        val defaults = bookPreferences?.defaultPreferences()
+            ?: com.ermao.library.shared.modules.reader.ReaderStyleLibrary.resetForReader(preferences.value, morphology)
+        changePreferences(defaults, reset = true)
     }
 
     override fun updatePreferences(updated: ReaderPreferences) = changePreferences(updated, reset = false)
@@ -596,6 +589,7 @@ internal class ReadiumComicSession(
     private fun changePreferences(updated: ReaderPreferences, reset: Boolean) {
         val previous = _preferences.value
         if (!reset && previous == updated) return
+        if (reset || previous.comic.flow != updated.comic.flow) automatic.stop()
         val currentNavigator = navigator
         val currentPublication = publication
         val replacementPublication = if (
@@ -608,10 +602,10 @@ internal class ReadiumComicSession(
             null
         }
         if (replacementPublication != null) {
-            currentNavigator?.replacePublication(replacementPublication, updated)
+            currentNavigator?.replacePublication(replacementPublication, forDisplay(updated))
             publication = replacementPublication
         } else {
-            currentNavigator?.updatePreferences(updated)
+            currentNavigator?.updatePreferences(forDisplay(updated))
         }
         try {
             persistPreferences(updated, reset)
@@ -625,11 +619,11 @@ internal class ReadiumComicSession(
             if (replacementPublication != null) currentPublication?.close()
         } catch (error: RuntimeException) {
             if (replacementPublication != null && currentPublication != null) {
-                currentNavigator?.replacePublication(currentPublication, previous)
+                currentNavigator?.replacePublication(currentPublication, forDisplay(previous))
                 publication = currentPublication
                 replacementPublication.close()
             } else {
-                currentNavigator?.updatePreferences(previous)
+                currentNavigator?.updatePreferences(forDisplay(previous))
             }
             throw error
         }
@@ -722,7 +716,7 @@ internal class ReadiumComicSession(
     private fun readingOffset(offset: Double, opening: Boolean): Double {
         if (!offset.isFinite() || offset <= 0.0 || offset > 1.0) return 0.0
         if (opening && bookPreferences != null) _preferences.value = bookPreferences.startAtLine(offset)
-        return if (_preferences.value.comic.flow == com.ermao.library.shared.modules.reader.ReaderReadingMode.ContinuousScroll) offset else 0.0
+        return if (forDisplay(_preferences.value).comic.flow == com.ermao.library.shared.modules.reader.ReaderReadingMode.ContinuousScroll) offset else 0.0
     }
 
     private fun resolvePage(position: ReaderPositionReport): ComicPageReference? {
@@ -770,7 +764,7 @@ internal class ReadiumComicSession(
         } else {
             location.pageIndex.toDouble() / canonicalPages.lastIndex
         }).coerceIn(0.0, 1.0)
-        val exact = if (_preferences.value.comic.flow == com.ermao.library.shared.modules.reader.ReaderReadingMode.ContinuousScroll) {
+        val exact = if (forDisplay(_preferences.value).comic.flow == com.ermao.library.shared.modules.reader.ReaderReadingMode.ContinuousScroll) {
             locator.copy(locations = locator.locations.copy(
                 position = location.pageIndex + 1,
                 progression = location.progression,

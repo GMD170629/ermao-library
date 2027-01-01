@@ -5,6 +5,8 @@ import com.ermao.library.shared.modules.reader.ReaderPreferenceFields
 import com.ermao.library.shared.modules.reader.ReaderPreferenceLayers
 import com.ermao.library.shared.modules.reader.ReaderPreferenceSync
 import com.ermao.library.shared.modules.reader.ReaderPreferences
+import com.ermao.library.shared.modules.reader.ReaderAutoRead
+import com.ermao.library.shared.modules.reader.ReaderMorphology
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -33,12 +35,21 @@ internal class ReaderInputSession(val devices: com.ermao.library.shared.modules.
     }
 }
 
-internal class ReaderPageAutoPlayback {
+internal class ReaderPageAutoPlayback(private val layout: (Boolean?) -> Unit) {
+    var scrolling: Boolean? = null
+        private set
     private val playback = MutableStateFlow(AutoReading.Off)
     val state = playback.asStateFlow()
     val clock = ComicTurnClock()
 
-    fun start() { playback.value = AutoReading.Running }
+    fun start(scroll: Boolean? = scrolling) {
+        if (scroll != scrolling) {
+            clock.reset()
+            scrolling = scroll
+            layout(scroll)
+        }
+        playback.value = AutoReading.Running
+    }
     fun pause() {
         if (playback.value != AutoReading.Running) return
         clock.pause()
@@ -47,6 +58,10 @@ internal class ReaderPageAutoPlayback {
     fun stop() {
         clock.reset()
         playback.value = AutoReading.Off
+        if (scrolling != null) {
+            scrolling = null
+            layout(null)
+        }
     }
 }
 
@@ -73,6 +88,7 @@ internal class ReaderReadingComfort(
     val devices: com.ermao.library.shared.modules.reader.ReaderDeviceSync? = null,
     private val persist: (ReaderPreferences, String) -> Unit,
     private val present: (ReaderPreferences, Boolean) -> Unit,
+    private val layout: (Boolean?) -> Unit,
     private val scroll: suspend (String, Double) -> String,
     private val move: suspend (Boolean) -> Boolean,
 ) {
@@ -86,9 +102,7 @@ internal class ReaderReadingComfort(
     private var scope: CoroutineScope? = null
     private var job: Job? = null
     private var motion: Job? = null
-    private val continuous get() = layers.effective.epub.let {
-        it.flow.wireValue == "scrolled" || it.writingMode.wireValue == "vertical"
-    }
+    private val continuous get() = ReaderAutoRead.scrolls(layers.effective, ReaderMorphology.Reflowable)
 
     fun bind(owner: CoroutineScope) {
         scope = owner
@@ -205,13 +219,15 @@ internal class ReaderReadingComfort(
         (turnStarted?.elapsedNow()?.inWholeMilliseconds ?: 0L)).coerceAtLeast(0L)
 
     fun start(scrolling: Boolean = if (state.value.auto == AutoReading.Paused) state.value.scrolling else continuous,
-              interval: Int = state.value.seconds, rate: Float = state.value.speed) {
+              interval: Int = if (state.value.auto == AutoReading.Paused) state.value.seconds else layers.effective.epub.comfort.turnSeconds,
+              rate: Float = if (state.value.auto == AutoReading.Paused) state.value.speed else layers.effective.epub.comfort.scrollSpeed.toFloat()) {
         val owner = scope ?: return
         if (state.value.auto == AutoReading.Running) return
         val previous = motion
         if (state.value.auto == AutoReading.Off || interval != state.value.seconds || scrolling != state.value.scrolling) {
             elapsedMs = 0L
         }
+        layout(scrolling)
         mutable.value = state.value.copy(auto = AutoReading.Running, scrolling = scrolling, seconds = interval, speed = rate)
         motion = owner.launch {
             previous?.join()
@@ -239,7 +255,7 @@ internal class ReaderReadingComfort(
                     }
                     delay(180)
                 }
-                if (isActive) mutable.value = state.value.copy(auto = AutoReading.Off)
+                if (isActive) finish()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -273,8 +289,14 @@ internal class ReaderReadingComfort(
     }
 
     fun stop() {
+        if (state.value.auto == AutoReading.Off) return
         pause()
+        finish()
+    }
+
+    private fun finish() {
         mutable.value = state.value.copy(auto = AutoReading.Off)
+        layout(null)
     }
 
     fun close() {

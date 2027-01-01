@@ -773,13 +773,13 @@ class ReaderControlsVisualInstrumentedTest {
                     ReaderPanelCapture.Notes -> openPanel("reader-notes")
                     ReaderPanelCapture.AppearancePageWidth -> {
                         openPanel("reader-appearance")
-                        composeRule.onNodeWithTag("reader-setting-sheet-textAppearance").performScrollTo().performClick()
+                        composeRule.onNodeWithTag("reader-setting-sheet-measure").performScrollTo().performClick()
                         composeRule.onNodeWithTag("reader-setting-textPageWidth").performScrollTo().assertIsDisplayed()
                         composeRule.waitForIdle()
                     }
                     ReaderPanelCapture.Settings -> openPanel(READER_SETTINGS_TEST_TAG)
                     ReaderPanelCapture.AdvancedSettings -> {
-                        openPanel(READER_SETTINGS_TEST_TAG)
+                        openPanel("reader-appearance")
                         composeRule.onNodeWithTag("reader-advanced-settings").performScrollTo().performClick()
                         composeRule.onNodeWithTag("reader-preference-detail-advanced").assertIsDisplayed()
                         composeRule.waitForIdle()

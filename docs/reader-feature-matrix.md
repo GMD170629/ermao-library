@@ -61,13 +61,18 @@
 
 | 用户任务 | 统一后的行为 | 复查方法 |
 | --- | --- | --- |
-| 自定义操作 | 三类都可编辑点击区域、键盘和鼠标。自定义九宫格生效时保留绑定，恢复预设后再使用翻页布局 | 在文本中绑定左上角打开外观，切到漫画、PDF 后点按。检查修改操作时能否保留其他绑定 |
+| 自定义操作 | 从「设置 → 操作设置 → 自定义操作」编辑点击区域、键盘和鼠标。默认只修改当前格式，未改的格子和按键继承通用选择 | 左手 L 形只改一格，验证其余八格与预览一致。交换翻页后复查菜单、搜索和无操作，再分别恢复单格和预设 |
+| 通用与专属操作 | 「所有阅读器」修改通用操作。漫画中通用搜索显示并执行菜单。逐格阅读沿用通用预设和本书基础分区 | 老版本反向预设叠加完整九格，确认无二次反转。漫画单独修改一格后重开文本和 PDF |
+| 默认翻页键 | 键盘页列出当前生效的按键，包括 Home、End 和翻页键。关闭默认键仍保留自定义快捷键 | 依次绑定通用键和漫画专属键，删除专属键后恢复通用操作，再删除通用键后检查默认值 |
 | 恢复默认 | 重置通用设置和当前阅读器设置。保留其他格式的专用布局、已导入字体和自定义主题。文本与 PDF 共用朗读设置 | 改漫画页距、PDF 旋转和文本字号，分别从其中一种格式重置，再重开另两种 |
 | 阅读亮度与状态栏 | 三类共用阅读亮度、边缘调光及状态栏信息入口。漫画画面增强和 PDF 纸色单独设置 | 沿左边缘调整亮度，检查正文翻页和图片拖动，再切换书名、章节等显示项 |
-| 同步阅读设置 | 三类都能同步主题、操作和状态。文本提供排版等专用分组 | 切换设备并选择分组，检查未选分组和各书布局是否保留。设备间实际同步需用登录账号另行验证 |
-| 自动阅读 | 顶栏与翻页设置打开同一面板。三种格式分别保存定时翻页间隔和滚屏速度 | 在设置里调速，从顶栏重开，再关闭书籍并重新打开。检查手动翻页和切到后台时是否暂停 |
+| 同步阅读设置 | 保持屏幕唤醒单独同步。手势与快捷键包含通用及各格式绑定、滑动和默认翻页键，保留本书漫画分区、双击和硬件按键 | 切换设备并选择分组，检查未选分组和各书布局是否保留。设备间实际同步需用登录账号另行验证 |
+| 自动阅读 | 顶栏和设置打开同一面板。按格式保存间隔和速度，临时模式在结束后恢复，竖排定时前进一屏 | 从分页开始滚屏，结束后核对位置和分页。反向操作再复查，期间手动换模式应保留新选择 |
+| PDF 语音交接 | 暂停朗读后可启动自动阅读，保存浏览进度。继续朗读先回到暂停处 | 暂停后跨页滚动，结束自动阅读，核对浏览位置和继续朗读时的页码、语句 |
+| 文字与页边距 | 字号、行距、段首缩进、段间距分别共用预设与精调。统一边距与自定义四边在同一面板 | 微调到两档之间，检查数值和选中状态。统一后切回自定义，核对上次的四边数值 |
+| 生效条件 | 分页时收起条漫留白和页距，单双页、出版方样式和竖排的依赖给出说明 | 切换阅读方式和样式，再切回，核对自定义值是否保留 |
 | PDF 笔记 | 底栏用「笔记」，书签和标注在面板内区分。听书保留在设置中 | 检查有文字层和扫描页的书签，核对顶栏无听书按钮 |
-| PDF 缩放 | 外观面板内调整缩放或一键还原整页，进度条上方不再单列缩放按钮 | 放大并平移后还原整页，反复展开、收起面板，检查进度条位置 |
+| PDF 缩放 | 「外观 → 页面外观」同时提供适合宽度、适合整页和缩放。重新选适配方式时将相对倍率重置为 100% | 放大并平移后分别选择两种适配方式，重新打开并核对倍率和位置 |
 | 无目录的文本 | Web 宽屏保留目录入口，与窄屏和原生端一致 | 打开没有章节与资源导航的文本，在两种宽度下查看空状态 |
 | Web 高清 PDF | 整页高清画布就绪后替换底图，局部放大仍保留细节层 | 高像素密度下连续滚动、关闭再重开，核对整页仅保留一个画布 |
 
@@ -75,31 +80,31 @@
 
 ## 5. 设置契约核对清单
 
-[阅读设置契约](../packages/reader-contracts/reader-settings.json)共 96 项。按现有适用范围，三类共用 15 项，文本与 PDF 共用 2 项，仅标记文本 38 项、漫画 26 项、PDF 15 项。这个计数包含操作入口和细分参数。页宽有三个字段，裁边四个方向各占一项，顶栏、目录、书签等功能另有实现。
+[阅读设置契约](../packages/reader-contracts/reader-settings.json)共 89 项，其中三类共用 14 项，文本与 PDF 共用 2 项，仅文本 32 项、仅漫画 26 项、仅 PDF 15 项。这个计数包含操作入口和细分参数。页宽有三个字段，裁边四个方向各占一项，顶栏、目录、书签等功能另有实现。
 
 下表按用户任务组合这些字段。通用操作也可能按格式分别保存数值。每个字段仅列一次，便于查证同一个操作在不同格式下的实现。
 
 | 操作归属 | 功能组 | 现有设置 ID |
 | --- | --- | --- |
 | 通用 | 主题与明暗 | `theme`、`themeMode` |
-| 通用 | 阅读亮度与状态栏信息 | `brightness`、`statusItems`、`progressStyle`、`showClock`、`keepScreenAwake` |
+| 通用 | 阅读亮度与状态栏信息 | `brightness`、`showTitle`、`showChapter`、`progressStyle`、`showClock`、`keepScreenAwake` |
 | 通用 | 阅读方式与内容宽度 | `textFlow`、`comicFlow`、`pdfFlow`、`textPageWidth`、`comicPageWidth`、`pdfPageWidth` |
 | 通用 | 自动阅读入口与调速 | `autoRead`、`comicTurnSeconds`、`comicScrollSpeed`、`pdfTurnSeconds`、`pdfScrollSpeed` |
-| 通用 | 点击、滑动及按键绑定 | `tapZones`、`inputBindings`、`swipePageTurn`、`keyboardPageTurn` |
+| 通用 | 点击、滑动及按键绑定 | `inputBindings`、`swipePageTurn` |
 | 通用 | 恢复默认 | `reset` |
 | 依设备能力 | 硬件按键与墨水屏 | `volumeKeyPageTurn`、`eInk`、`comicFlashOnTurn` |
 | 文本、PDF | 朗读 | `speechSpeed`、`speechVoice` |
 | 文本、漫画 | 翻页动画和阅读方向 | `epubAnimation`、`comicAnimation`、`textReadingProgression`、`comicDirection` |
 | 文本、漫画 | 双页，分别实现分栏和配对 | `textSpread`、`comicSpread` |
 | 漫画、PDF | 放大、适配与裁边 | `comicZoom`、`pdfZoom`、`comicFit`、`pdfFit`、`comicTrimMargins`、`pdfCrop` |
-| 文本 | 字体和字号 | `fontSize`、`quickFontSize`、`fontFamily`、`localFonts`、`fontWeight` |
+| 文本 | 字体和字号 | `fontSize`、`fontFamily`、`fontWeight` |
 | 文本 | 自定义纸张主题、夜间插图 | `customThemes`、`imageFilter` |
 | 文本 | 排版方向、出版方样式、标题与注音 | `textWritingMode`、`preservePublisherStyles`、`headingScale`、`ruby` |
-| 文本 | 正文优化与缩进 | `optimization`、`deduplicateIndent`、`indentUnindented`、`paragraphIndent`、`fineIndent` |
-| 文本 | 行距、字距、段距和对齐 | `lineHeight`、`fineLineHeight`、`letterSpacing`、`paragraphSpacing`、`fineSpacing`、`textAlign` |
+| 文本 | 正文优化与缩进 | `optimization`、`deduplicateIndent`、`indentUnindented`、`paragraphIndent` |
+| 文本 | 行距、字距、段距和对齐 | `lineHeight`、`letterSpacing`、`paragraphSpacing`、`textAlign` |
 | 文本 | 西文排版 | `wordSpacing`、`hyphens`、`ligatures` |
-| 文本 | 页边距与行宽 | `pageMargin`、`customMargins`、`marginTop`、`marginBottom`、`marginLeft`、`marginRight`、`columnGap`、`optimalLineLength` |
-| 漫画 | 纵向翻页、条漫与点击预设 | `comicVerticalPaging`、`comicStripInset`、`comicStripGap`、`comicTapLayout` |
+| 文本 | 页边距与行宽 | `pageMargin`、`marginTop`、`marginBottom`、`marginLeft`、`marginRight`、`columnGap`、`optimalLineLength` |
+| 漫画 | 纵向翻页、条漫与双击 | `comicDoubleTap`、`comicVerticalPaging`、`comicStripInset`、`comicStripGap` |
 | 漫画 | 宽图、封面和双页间距 | `comicWidePage`、`comicCoverSingle`、`comicPageGap` |
 | 漫画 | 画质与扫描图像增强 | `comicQuality`、`comicBrightness`、`comicContrast`、`comicWhiteBalance`、`comicSharpen`、`comicDescreen` |
 | 漫画 | 换卷规则 | `comicSkipRead`、`comicSkipDuplicates` |

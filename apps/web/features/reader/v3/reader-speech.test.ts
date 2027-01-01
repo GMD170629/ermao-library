@@ -90,11 +90,13 @@ test('a PDF waits for cold local voices, rejects network voices and ignores canc
     speak(utterance: Utterance) { spoken.push(utterance.voice!.voiceURI); utterance.onstart?.(); },
     cancel() {}
   });
+  const restored: string[] = [];
   const start = (resourceId: string) => {
     const controller = new AbortController();
     return engine.start({
       resourceId, title: resourceId, userId: 'user', namespace: 'user-1', localOnly: true,
       signal: controller.signal, save() {}, release() { controller.abort(); },
+      restore: async (position) => { restored.push(String(position.locator.href)); return true; },
       passages: (async function* (): AsyncGenerator<SpeechPassage> {
         yield { text: 'The first page.', position: {
           locator: { href: 'publication.pdf', type: 'application/pdf' },
@@ -129,6 +131,25 @@ test('a PDF waits for cold local voices, rejects network voices and ignores canc
     assert.deepEqual(spoken, ['local']);
     cancel();
     assert.equal(engine.current()?.resourceId, 'second');
+    engine.pause();
+    engine.yieldToReading('other', 'user');
+    assert.ok(!engine.current()?.reading);
+    engine.yieldToReading('second', 'user');
+    assert.equal(engine.current()?.status, 'paused');
+    assert.equal(engine.current()?.reading, true);
+    engine.resume();
+    assert.equal(engine.current()?.status, 'starting');
+    assert.deepEqual(spoken, ['local']);
+    await tick();
+    assert.deepEqual(restored, ['publication.pdf']);
+    assert.deepEqual(spoken, ['local', 'local']);
+    assert.equal(engine.current()?.reading, false);
+    assert.equal(engine.current()?.status, 'playing');
+    engine.pause();
+    engine.resume();
+    engine.stop();
+    await tick();
+    assert.deepEqual(spoken, ['local', 'local']);
   } finally {
     engine.stop();
     for (const key of Object.keys(globals)) {

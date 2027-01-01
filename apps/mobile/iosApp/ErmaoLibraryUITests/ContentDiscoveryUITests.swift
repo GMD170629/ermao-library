@@ -855,20 +855,22 @@ final class ContentDiscoveryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["reader.settings"].exists, "\(format) shared settings entry")
         app.buttons["reader.settings"].tap()
         XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let status = app.buttons["reader.group.interface"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        status.tap()
         let progressStyle = app.buttons["reader.setting.progressStyle"]
         XCTAssertTrue(progressStyle.waitForExistence(timeout: 5))
         progressStyle.tap()
         let back = app.buttons["reader.action.back"]
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         back.tap()
-        XCTAssertTrue(back.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(progressStyle.waitForExistence(timeout: 5), "Back returns to reader settings")
+        XCTAssertTrue(progressStyle.waitForExistence(timeout: 5), "Back returns to the status bar settings")
         progressStyle.tap()
-        XCTAssertTrue(back.waitForExistence(timeout: 5))
         let selected = try XCTUnwrap(app.buttons.allElementsBoundByIndex.first { $0.isSelected && $0.isHittable })
         selected.tap()
-        XCTAssertTrue(back.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(progressStyle.isHittable)
+        XCTAssertTrue(progressStyle.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(status.waitForExistence(timeout: 5), "Back returns to reader settings")
         attachScreenshot(named: "live-reader-\(format.lowercased())-settings", app: app)
         if format == "EPUB" { checkReaderSettingDetails(app) }
         dismissReaderNotificationBanner()
@@ -979,8 +981,10 @@ final class ContentDiscoveryUITests: XCTestCase {
 
     private func checkReaderSettingDetails(_ app: XCUIApplication) {
         let back = app.buttons["reader.action.back"]
+        let controls = app.buttons["reader.group.turning"]
+        XCTAssertTrue(controls.waitForExistence(timeout: 5))
+        controls.tap()
         let bindings = app.buttons["reader.setting.inputBindings"]
-        if !bindings.exists || !bindings.isHittable { app.buttons["reader.setting.progressStyle"].swipeUp() }
         XCTAssertTrue(bindings.waitForExistence(timeout: 5))
         bindings.tap()
         let zone = app.buttons["reader.bindings.zone.0"]
@@ -989,6 +993,8 @@ final class ContentDiscoveryUITests: XCTestCase {
         XCTAssertTrue(zone.isSelected)
         back.tap()
         XCTAssertTrue(bindings.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(controls.waitForExistence(timeout: 5))
 
         let sync = app.buttons["reader.setting.sync"]
         if sync.exists {

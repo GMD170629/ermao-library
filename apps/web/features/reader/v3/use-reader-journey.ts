@@ -66,7 +66,7 @@ export function useReaderJourney(
   const capture = useCallback((position: ReaderPositionReport) => {
     if (!journey.writable) return;
     const playing = readerSpeech.current();
-    if (playing && playing.status !== 'failed' && playing.userId === bootstrap.userId && playing.resourceId === bootstrap.resource.id) return;
+    if (playing && !playing.reading && playing.status !== 'failed' && playing.userId === bootstrap.userId && playing.resourceId === bootstrap.resource.id) return;
     remember(position);
     save(position);
   }, [bootstrap, journey, remember, save]);

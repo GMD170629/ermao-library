@@ -77,10 +77,9 @@ struct IosPdfPageLayout {
     }
 }
 
-enum IosPdfiumKeyCommand: Equatable {
+enum IosPdfSwipeDirection: Equatable {
     case previous
     case next
-    case escape
 }
 
 @MainActor
@@ -90,8 +89,8 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
     var onFocus: ((Int, CGPoint) -> Void)?
     var onFailure: ((IosReaderFailure) -> Void)?
     var onTapFraction: ((CGFloat, CGFloat) -> Void)?
-    var onSwipe: ((IosPdfiumKeyCommand) -> Void)?
-    var onKeyCommand: ((IosPdfiumKeyCommand) -> Void)?
+    var onSwipe: ((IosPdfSwipeDirection) -> Void)?
+    var onEscape: (() -> Void)?
 
     private(set) var pageIndex: Int
     private let document: IosPdfiumDocument
@@ -174,14 +173,7 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
     }
 
     private var defaultCommands: [UIKeyCommand] {
-        [
-            UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [], action: #selector(didPressKeyCommand(_:))),
-            UIKeyCommand(input: UIKeyCommand.inputPageUp, modifierFlags: [], action: #selector(didPressKeyCommand(_:))),
-            UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(didPressKeyCommand(_:))),
-            UIKeyCommand(input: UIKeyCommand.inputPageDown, modifierFlags: [], action: #selector(didPressKeyCommand(_:))),
-            UIKeyCommand(input: " ", modifierFlags: [], action: #selector(didPressKeyCommand(_:))),
-            UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(didPressKeyCommand(_:))),
-        ]
+        [UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(didPressKeyCommand(_:)))]
     }
 
     override func viewDidLoad() {
@@ -676,10 +668,8 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
                   noteID(at: tap) == nil else { return nil }
             let point = tap.location(in: view)
             let x = point.x / max(1, view.bounds.width)
-            if let binding = inputOwner?.zoneAction(x: x, y: point.y / max(1, view.bounds.height)) {
-                return binding == "menu" ? session : nil
-            }
-            return session.isControlTap(fraction: x) ? session : nil
+            let y = point.y / max(1, view.bounds.height)
+            return session.inputBindings.tap(x: Double(x), y: Double(y)) == "menu" ? session : nil
         }
     }
 
@@ -749,15 +739,6 @@ final class IosPdfiumNavigatorViewController: UIViewController, UIScrollViewDele
 
     @objc private func didPressKeyCommand(_ command: UIKeyCommand) {
         if inputOwner?.handleKey(command) == true { return }
-        switch command.input {
-        case UIKeyCommand.inputLeftArrow, UIKeyCommand.inputPageUp:
-            onKeyCommand?(.previous)
-        case UIKeyCommand.inputRightArrow, UIKeyCommand.inputPageDown, " ":
-            onKeyCommand?(.next)
-        case UIKeyCommand.inputEscape:
-            onKeyCommand?(.escape)
-        default:
-            break
-        }
+        if command.input == UIKeyCommand.inputEscape { onEscape?() }
     }
 }

@@ -10,6 +10,7 @@ export type SpeechSource = {
   passages: AsyncGenerator<SpeechPassage>;
   localOnly?: boolean;
   signal?: AbortSignal;
+  restore?: (position: ReaderPositionReport) => Promise<boolean>;
   release: () => void;
   save: (position: ReaderPositionReport) => void;
 };
@@ -18,6 +19,8 @@ export type SpeechProblem = 'unsupported' | 'voice' | 'content' | 'engine';
 type Snapshot = Pick<SpeechSource, 'resourceId' | 'userId' | 'namespace' | 'title'> & {
   status: SpeechStatus;
   problem?: SpeechProblem;
+  /** A paused utterance remains resumable while auto-read owns visual progress. */
+  reading?: boolean;
   position?: ReaderPositionReport;
 };
 
@@ -202,10 +205,34 @@ export class ReaderSpeech {
     this.cancel();
     this.publish({ ...this.snapshot, status: 'paused' });
   };
+  yieldToReading(resourceId: string, userId: string) {
+    const current = this.snapshot;
+    if (current?.status === 'paused' && !current.reading && current.userId === userId && current.resourceId === resourceId) {
+      this.publish({ ...current, reading: true });
+    }
+  }
+
+  yieldPausedSource(signal?: AbortSignal) {
+    const current = this.snapshot;
+    if (!signal || this.source?.signal !== signal || current?.status !== 'paused') return false;
+    this.yieldToReading(current.resourceId, current.userId);
+    return true;
+  }
+
   resume = () => {
-    if (this.snapshot?.status !== 'paused') return;
-    this.publish({ ...this.snapshot, status: 'starting' });
-    this.speak();
+    const current = this.snapshot;
+    const source = this.source;
+    if (current?.status !== 'paused' || !source) return;
+    const starting: Snapshot = { ...current, status: 'starting', reading: false, problem: undefined };
+    this.publish(starting);
+    if (!source.restore || !this.passage) { this.speak(); return; }
+    void source.restore(this.passage.position).then((restored) => {
+      if (this.snapshot !== starting || this.source !== source) return;
+      if (restored) this.speak();
+      else this.publish({ ...current, problem: 'content' });
+    }, () => {
+      if (this.snapshot === starting && this.source === source) this.publish({ ...current, problem: 'content' });
+    });
   };
   private fail(problem: SpeechProblem) {
     const snapshot = this.snapshot;

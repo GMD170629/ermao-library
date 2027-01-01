@@ -36,6 +36,7 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
     @Published var selectedText: IosPdfSelection?
     @Published var textSheet: IosPdfTextSheet?
     @Published var auto: IosReaderComfort.Auto = .off
+    private var automaticScroll: Bool?
     @Published var autoPanel = false
     let turnClock = ErmaoShared.ComicTurnClock()
     let textEdition: String?
@@ -198,13 +199,13 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
 
     func goPrevious() async {
         interruptReading()
-        if preferences.pdfFlow == .continuous { navigator?.turnScreen(forward: false) }
+        if scrolling { navigator?.turnScreen(forward: false) }
         else { _ = await goToPage(pageIndex - 1) }
     }
 
     func goNext() async {
         interruptReading()
-        if preferences.pdfFlow == .continuous { navigator?.turnScreen(forward: true) }
+        if scrolling { navigator?.turnScreen(forward: true) }
         else { _ = await goToPage(pageIndex + 1) }
     }
 
@@ -326,7 +327,7 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         guard dark != systemDark else { return }
         systemDark = dark
         guard preferences.themeMode == .system, preferences.pdfPaper == .auto,
-              let layout = preferences.renderingPdf(systemDark: dark) else { return }
+              let layout = preferences.renderedForAutoRead(.pdf, scrolling: automaticScroll).renderingPdf(systemDark: dark) else { return }
         navigator?.apply(layout)
     }
 
@@ -337,8 +338,10 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
             guard await navigator.prepareAutoCrop(), self.navigator === navigator,
                   preferences == previous else { return false }
         }
-        guard let layout = updated.renderingPdf(systemDark: systemDark),
+        let manualChange = previous.pdfFlow != updated.pdfFlow
+        guard let layout = updated.renderedForAutoRead(.pdf, scrolling: manualChange ? nil : automaticScroll).renderingPdf(systemDark: systemDark),
               preferencesStore.save(updated) else { return false }
+        if manualChange { stop() }
         preferences = updated
         comfort?.publishDevice()
         navigator?.apply(layout)
@@ -365,6 +368,7 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         comfort?.suspend()
         guard phase == .reading else { return }
         interruptReading()
+        speech?.stop()
         textTools?.cancelSearch()
         navigator?.saveViewport()
         phase = .background
@@ -520,6 +524,7 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         defer { rangeCache?.clear() }
         stop()
         interruptReading()
+        speech?.stop()
         textSheet = nil
         noteLaunch?.cancel()
         textTools?.close()
@@ -577,11 +582,15 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         navigator.onTextPress = { [weak self] state, page, point in self?.textPress(state, page: page, point: point) }
         navigator.onNote = { [weak self] id in self?.textTools?.edit(id) }
         navigator.onTapFraction = { [weak self] x, y in
-            guard let self, self.comfort?.handleZone(x: x, y: y) != true else { return }
-            self.routeControlTap(fraction: x)
+            guard let self else { return }
+            let action = self.inputBindings.tap(x: Double(x), y: Double(y))
+            Task { await self.performTap(action) }
         }
         navigator.onSwipe = { [weak self] command in self?.handleSwipe(command) }
-        navigator.onKeyCommand = { [weak self] command in self?.handleKeyCommand(command) }
+        navigator.onEscape = { [weak self] in
+            self?.activeControlPanel = nil
+            self?.controlsVisible = true
+        }
         self.navigator = navigator
         navigatorOwnsDocument = true
         progressCoordination?.noticeHandler = { [weak self] snapshot in
@@ -694,32 +703,13 @@ final class IosPdfReaderSession: NSObject, ObservableObject {
         remoteProgressActionFailed = false
     }
 
-    private func handleKeyCommand(_ command: IosPdfiumKeyCommand) {
-        if command == .escape {
-            activeControlPanel = nil
-            controlsVisible = true
-            return
-        }
-        guard activeControlPanel == nil, preferences.keyboardPageTurn else { return }
-        switch command {
-        case .previous:
-            Task { await goPrevious() }
-        case .next:
-            Task { await goNext() }
-        case .escape:
-            break
-        }
-    }
-
-    private func handleSwipe(_ command: IosPdfiumKeyCommand) {
+    private func handleSwipe(_ command: IosPdfSwipeDirection) {
         guard activeControlPanel == nil, preferences.swipePageTurn else { return }
         switch command {
         case .previous:
             Task { await goPrevious() }
         case .next:
             Task { await goNext() }
-        case .escape:
-            break
         }
     }
 }
@@ -731,8 +721,8 @@ enum IosPdfPositionPolicy {
 }
 
 extension IosPdfReaderSession: ReaderAutoOwner {
-    var scrolling: Bool { preferences.pdfFlow == .continuous }
-    var speaking: Bool { speech?.active == true }
+    var scrolling: Bool { automaticScroll ?? (preferences.pdfFlow == .continuous) }
+    var speaking: Bool { speech?.starting == true || speech?.state == .playing }
     var speed: Double { Double(preferences.pdfScrollSpeed) }
     var speedRange: ClosedRange<Double> {
         let setting = ReaderSettingsCatalog.shared.settings.first { $0.id == "pdfScrollSpeed" }!
@@ -743,20 +733,27 @@ extension IosPdfReaderSession: ReaderAutoOwner {
 
     func configureAuto(scroll: Bool, interval: Double, rate: Double) async -> Bool {
         guard phase == .reading, !speaking else { return false }
-        var updated = preferences
-        updated.pdfFlow = scroll ? .continuous : .paged
-        updated.pdfTurnSeconds = Int(interval)
-        updated.pdfScrollSpeed = Int(rate)
+        guard let updated = preferences.automaticTiming(.pdf, seconds: interval, speed: rate) else { return false }
         let reset = scrolling != scroll || seconds != interval
         if updated != preferences, !(await applyControlPreferences(updated)) { return false }
-        guard !Task.isCancelled, phase == .reading else { return false }
+        guard !Task.isCancelled, phase == .reading, !speaking else { return false }
         if reset { turnClock.reset() }
+        showAutomaticLayout(scroll)
         start()
         return true
     }
 
+    private func showAutomaticLayout(_ scroll: Bool?) {
+        let previous = scrolling
+        automaticScroll = scroll
+        guard previous != scrolling, let layout = preferences.renderedForAutoRead(.pdf, scrolling: scroll)
+            .renderingPdf(systemDark: systemDark) else { return }
+        navigator?.apply(layout)
+    }
+
     func start() {
         guard phase == .reading, !speaking else { return }
+        if speech?.state == .paused { focusNote([], page: pageIndex) }
         activeControlPanel = nil
         controlsVisible = false
         autoPanel = false
@@ -775,6 +772,7 @@ extension IosPdfReaderSession: ReaderAutoOwner {
         if auto == .running { cancelAutomaticTurn(); navigator?.saveViewport(userMoved: true) }
         turnClock.reset()
         auto = .off
+        showAutomaticLayout(nil)
     }
 
     func runAutomatic() async {

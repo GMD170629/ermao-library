@@ -549,11 +549,12 @@ class SqlAlchemyReaderV5Repository:
         book: str | None,
         updated_at: datetime,
     ) -> None:
-        # Merge only edited paths, atomically. The shortcut map is a single field,
-        # so a removed key must not survive SQLite's recursive JSON merge.
+        # Each binding map is an atomic field. Recursive merge would resurrect removed bindings.
         def merged(previous: ColumnElement[str], patch: str) -> ColumnElement[str]:
-            if "epub.comfort.keys" in json.loads(patch):
-                previous = func.json_remove(previous, '$."epub.comfort.keys"')
+            fields = json.loads(patch)
+            for name in ("epub.comfort.keys", "epub.comfort.profiles"):
+                if name in fields:
+                    previous = func.json_remove(previous, f'$."{name}"')
             return func.json_patch(previous, patch)
 
         if defaults is not None:

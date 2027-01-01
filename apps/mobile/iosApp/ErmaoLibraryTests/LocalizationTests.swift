@@ -245,27 +245,27 @@ final class LocalizationTests: XCTestCase {
             "reader.theme.green",
             "reader.theme.night",
             "reader.theme.black",
-            "reader.font.pingfang",
-            "reader.font.songti",
-            "reader.font.kaiti",
-            "reader.margin.narrow",
-            "reader.margin.standard",
-            "reader.margin.wide",
-            "reader.progressStyle.auto",
-            "reader.progressStyle.percent",
-            "reader.progressStyle.position",
-            "reader.progressStyle.remaining",
-            "reader.progressStyle.hidden",
-            "reader.tapZones.standard",
-            "reader.tapZones.reversed",
-            "reader.tapZones.disabled",
-            "reader.spread.auto",
-            "reader.spread.single",
-            "reader.spread.double",
-            "reader.alignment.publisher",
-            "reader.alignment.left",
-            "reader.alignment.justify",
-            "reader.settings.reset",
+            "reader.catalog.option.READER_FONT_FAMILY_OPTIONS.pingfang",
+            "reader.catalog.option.READER_FONT_FAMILY_OPTIONS.songti",
+            "reader.catalog.option.READER_FONT_FAMILY_OPTIONS.kaiti",
+            "reader.catalog.option.READER_PAGE_MARGIN_OPTIONS.narrow",
+            "reader.catalog.option.READER_PAGE_MARGIN_OPTIONS.standard",
+            "reader.catalog.option.READER_PAGE_MARGIN_OPTIONS.wide",
+            "reader.catalog.option.READER_PROGRESS_STYLE_OPTIONS.auto",
+            "reader.catalog.option.READER_PROGRESS_STYLE_OPTIONS.percent",
+            "reader.catalog.option.READER_PROGRESS_STYLE_OPTIONS.position",
+            "reader.catalog.option.READER_PROGRESS_STYLE_OPTIONS.remaining",
+            "reader.catalog.option.READER_PROGRESS_STYLE_OPTIONS.hidden",
+            "reader.catalog.inputBindings",
+            "reader.input.swap",
+            "reader.input.restore_cell",
+            "reader.catalog.option.READER_TEXT_SPREAD_MODE_OPTIONS.auto",
+            "reader.catalog.option.READER_TEXT_SPREAD_MODE_OPTIONS.single",
+            "reader.catalog.option.READER_TEXT_SPREAD_MODE_OPTIONS.double",
+            "reader.catalog.option.READER_TEXT_ALIGN_OPTIONS.publisher",
+            "reader.catalog.option.READER_TEXT_ALIGN_OPTIONS.left",
+            "reader.catalog.option.READER_TEXT_ALIGN_OPTIONS.justify",
+            "reader.catalog.reset",
             "reader.restore.warning.message",
             "reader.resume.prompt.format",
             "reader.resume.return",
@@ -365,11 +365,11 @@ final class LocalizationTests: XCTestCase {
     func testDynamicReaderOptionLabelsUseLocalizedRuntimeKeys() throws {
         let expectations = [
             (locale: "en", key: "reader.theme.warm", value: "Warm"),
-            (locale: "en", key: "reader.font.pingfang", value: "PingFang"),
-            (locale: "en", key: "reader.margin.standard", value: "Standard"),
+            (locale: "en", key: "reader.catalog.option.READER_FONT_FAMILY_OPTIONS.pingfang", value: "PingFang"),
+            (locale: "en", key: "reader.catalog.option.READER_PAGE_MARGIN_OPTIONS.standard", value: "Standard"),
             (locale: "zh-Hans", key: "reader.theme.warm", value: "暖色"),
-            (locale: "zh-Hans", key: "reader.font.pingfang", value: "苹方"),
-            (locale: "zh-Hans", key: "reader.margin.standard", value: "标准"),
+            (locale: "zh-Hans", key: "reader.catalog.option.READER_FONT_FAMILY_OPTIONS.pingfang", value: "苹方"),
+            (locale: "zh-Hans", key: "reader.catalog.option.READER_PAGE_MARGIN_OPTIONS.standard", value: "标准"),
         ]
 
         for expectation in expectations {
@@ -394,6 +394,11 @@ final class LocalizationTests: XCTestCase {
             setting.options.map { ($0.key, $0.chinese, $0.english) }
         }
 
+        labels += ReaderPreferenceFields.shared.presets.map { ($0.key, $0.chinese, $0.english) }
+        labels += ReaderSettingsCatalog.shared.availabilityReasons.values
+            .filter { ReaderPreferenceFields.shared.explainUnavailable.contains($0.id) }
+            .map { ($0.key, $0.chinese, $0.english) }
+
         for label in labels {
             let chinese = localizedAppString(
                 label.key,
@@ -411,7 +416,9 @@ final class LocalizationTests: XCTestCase {
         }
     }
     func testAppDoesNotShipUnavailableSettingOrPlaceholderCopy() {
-        let removed = ReaderSettingsCatalog.shared.availabilityReasons.values.map(\.key) + [
+        let removed = ReaderSettingsCatalog.shared.availabilityReasons.values
+            .filter { !ReaderPreferenceFields.shared.explainUnavailable.contains($0.id) }.map(\.key) + [
+            "reader.tapZones.reversed", "reader.pdf.zoom.fit", "reader.catalog.quickFontSize",
             "reader.catalog.unavailable", "reader.settings.swipeFixed", "reader.settings.negativeSpacingRetained",
             "reader.settings.contextUnavailable", "reader.pdf.fit.unavailable", "reader.handoff.unavailable.title",
             "reader.handoff.localUnavailable.message", "reader.handoff.streamUnavailable.message",

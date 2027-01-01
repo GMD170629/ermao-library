@@ -12,6 +12,7 @@ import com.ermao.library.features.reader.application.ReaderBookmarkChange
 import com.ermao.library.features.reader.application.ReaderStartupPositionSource
 import com.ermao.library.shared.modules.reader.ImageBookChapter
 import com.ermao.library.shared.modules.reader.ReaderMorphology
+import com.ermao.library.shared.modules.reader.ReaderAutoRead
 import com.ermao.library.shared.modules.reader.LocalReaderSource
 import com.ermao.library.shared.modules.reader.ReaderError
 import com.ermao.library.shared.modules.reader.ReaderCapabilities
@@ -83,6 +84,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.navigator.input.DragEvent
 import org.readium.r2.navigator.extensions.normalizeLocator
 import org.readium.r2.shared.DelicateReadiumApi
 import org.readium.r2.shared.ExperimentalReadiumApi
@@ -143,7 +145,7 @@ internal class ReadiumEpubSession(
     private val bookmarkSyncPort: ReaderBookmarkSyncPort? = null,
     private val bookmarkSyncTarget: ReaderBookmarkSyncTarget? = null,
     private val externalLinkHandler: (String) -> Unit = {},
-    private val onUnhandledTap: (Float) -> Unit = {},
+    private val onUnhandledTap: (Float, Float) -> Unit = { _, _ -> },
     private val nowEpochMillis: () -> Long = System::currentTimeMillis,
     private val presentationNamespaceKey: String? = null,
     private val publishProgressUpdate: (ReaderProgressPresentationUpdate) -> Unit = {},
@@ -170,6 +172,10 @@ internal class ReadiumEpubSession(
         private set
     private var layers: ReaderPreferenceLayers? = null
     private val _preferences = MutableStateFlow(initialPreferences)
+    private var automaticScroll: Boolean? = null
+    private val displayedPreferences: ReaderPreferences
+        get() = automaticScroll?.let { ReaderAutoRead.render(_preferences.value, morphology, it) } ?: _preferences.value
+    private var readingWhilePaused = false
     override val preferences: StateFlow<ReaderPreferences> = _preferences.asStateFlow()
 
 
@@ -194,6 +200,7 @@ internal class ReadiumEpubSession(
             markRead(report.presentation.chapter?.navigationKey)
         }
     }
+    private val locationMutex = Mutex()
     private val viewportNavigationMutex = Mutex()
     private val contentsMutex = Mutex()
     private var publication: Publication? = null
@@ -210,28 +217,34 @@ internal class ReadiumEpubSession(
 
     override fun stopTts() {
         val owner = speech ?: return
+        val browsedPage = (heldLocator ?: lastObservedLocator)?.takeIf { browsing.value && journey.writable }
         speechJob?.cancel()
         owner.stop()
-        // Explicit toolbar stop gives the viewport ownership immediately, even without another turn.
-        manualOrigin = null
+        journey.stopTrackingMovement()
         browsing.value = false
         if (writer.speechLocator != null) clearRestoreWarning()
         writer.returnToPage()
-        bookmarkScope?.launch(Dispatchers.Main.immediate) { flush() }
+        // Only a page the reader browsed independently can replace the spoken sentence.
+        bookmarkScope?.launch(Dispatchers.Main.immediate) {
+            if (browsedPage != null && !isUnreadablePage(locatorMapper.toDomain(browsedPage))) persist(browsedPage)
+            else writer.flush()
+        }
     }
 
     override fun playTts() {
         if (journey.state.consulting || journey.state.pending) return
         val owner = speech ?: return
         val active = navigator ?: return
+        comfort?.stop()
         if (owner.display.value.state.playbackState == TtsPlaybackState.Paused) {
+            if (readingWhilePaused) browsing.value = false
             owner.resume()
             return
         }
         if (speechJob?.isActive == true || owner.display.value.state.playbackState in
             setOf(TtsPlaybackState.Playing, TtsPlaybackState.Starting)) return
         browsing.value = false
-        manualOrigin = null
+        journey.stopTrackingMovement()
         owner.prepare(active.currentLocator.value)
         speechJob = bookmarkScope?.launch {
             firstPageReady.await()
@@ -260,19 +273,16 @@ internal class ReadiumEpubSession(
 
     private val browsing = MutableStateFlow(false)
     override val browsingWhileListening = browsing.asStateFlow()
-    private var manualOrigin: Locator? = null
     // An ebook screen can contain several illustrations. Its settled locator
     // cannot replace an exact image until the user actually moves in the text.
     private var restoredImage: Locator? = null
 
     // A gesture is only intent. Readium can consume it without turning a page.
     private fun manualNavigation() {
+        val current = navigator?.currentLocator?.value ?: return
         lookupDispatched?.cancel()
-        journey.userMoved()
+        journey.trackMovement(locatorMapper.toDomain(current))
         writer.chapters?.selectedAnchor = null
-        heldLocator = null
-        if (speech == null && _contentError.value == null && restoredImage == null) return
-        if (manualOrigin == null) manualOrigin = navigator?.currentLocator?.value
     }
 
     private fun clearRestoreWarning() {
@@ -280,11 +290,9 @@ internal class ReadiumEpubSession(
         if (_contentError.value?.code == ReaderErrorCode.LocationRestoreFailed) _contentError.value = null
     }
 
-    private fun confirmManualMovement(locator: Locator) {
-        val origin = manualOrigin ?: return
-        if (origin.href == locator.href && origin.locations.progression == locator.locations.progression &&
-            origin.locations.position == locator.locations.position) return
-        manualOrigin = null
+    private fun confirmManualMovement(location: ReflowReaderLocation): Boolean {
+        if (!journey.movedTo(location)) return false
+        heldLocator = null
         restoredImage = null
         clearRestoreWarning()
         if (speech?.display?.value?.active == true) {
@@ -292,25 +300,33 @@ internal class ReadiumEpubSession(
         } else {
             writer.returnToPage()
         }
+        return true
     }
 
     private fun followSpeech(scope: CoroutineScope, active: EpubNavigatorFragment, book: ReadiumSpeechBook) {
         followJob = scope.launch {
             combine(book.display, preferences, browsing) { display, prefs, detached ->
                 Triple(if (display.hasSpokenPosition) display.state.locator?.canonicalJson else null,
-                    preferencesMapper.speechHighlight(prefs), display.active to detached)
+                    preferencesMapper.speechHighlight(prefs), Triple(display.active, detached, display.state.playbackState))
             }.flowWithLifecycle(active.lifecycle, Lifecycle.State.STARTED).distinctUntilChanged()
                 .collectLatest { (json, color, mode) ->
                 if (navigator !== active) return@collectLatest
                 val (listening, detached) = mode
+                if (readingWhilePaused && book.display.value.state.playbackState != TtsPlaybackState.Paused) {
+                    readingWhilePaused = false
+                    if (listening) {
+                        comfort?.stop()
+                        browsing.value = false
+                    }
+                }
                 val locator = json?.let { Locator.fromJSON(org.json.JSONObject(it)) }
                 if (locator != null && listening && !detached && !isLocatorVisible(active, locator)) {
                     if (!book.display.value.active || browsing.value) return@collectLatest
-                    manualOrigin = null
+                    journey.stopTrackingMovement()
                     val different = active.currentLocator.value.href != locator.href
                     if (active.go(locator, animated = false) && different) {
                         active.currentLocator.first { it.href == locator.href }
-                        if (manualOrigin == null && book.display.value.active && !browsing.value) active.go(locator, animated = false)
+                        if (!journey.trackingMovement && book.display.value.active && !browsing.value) active.go(locator, animated = false)
                     }
                 }
                 val mark = locator?.takeIf { listening && !detached && it.locations["cssSelector"] is String }
@@ -361,7 +377,7 @@ internal class ReadiumEpubSession(
         if (!capabilities.supportsWritingMode) return
         val scope = bookmarkScope ?: return
         val active = navigator ?: return
-        val current = _preferences.value
+        val current = displayedPreferences
         styleJob?.cancel()
         styleJob = scope.launch {
             try {
@@ -681,8 +697,9 @@ internal class ReadiumEpubSession(
             val restoredLocalLocator = initialLocator
             _currentLocation.value = locatorMapper.toDomain(restoredLocalLocator)
             _presentationProgress.value = localPosition.position.presentation.totalProgression
-            writer.lastPersistedReport = localPosition.position
+            writer.restored(localPosition.position)
         }
+        if (explicitLocator != null) journey.trackMovement(from = null)
 
         val localFonts = if (supportsTextLayout) documentStyle.declarations(_preferences.value) else emptyMap()
         if (supportsTextLayout) styleScript = documentStyle.script(_preferences.value, preferencesMapper.systemDark)
@@ -726,7 +743,10 @@ internal class ReadiumEpubSession(
                 }
 
                 override fun shouldFollowInternalLink(link: Link, context: HyperlinkNavigator.LinkContext?): Boolean {
-                    if (!supportsTextLayout) return true
+                    if (!supportsTextLayout) {
+                        manualNavigation()
+                        return true
+                    }
                     comfort?.pause()
                     if (context is HyperlinkNavigator.FootnoteContext) {
                         closeFootnote()
@@ -744,7 +764,7 @@ internal class ReadiumEpubSession(
                     }
                     val from = navigator?.currentLocator?.value ?: return true
                     if (journey.begin(ReaderJump.Direct, from.toJSON().toString())) {
-                        heldLocator = null
+                        manualNavigation()
                         journey.finish(true)
                         _visit.value = journey.state
                     }
@@ -767,7 +787,7 @@ internal class ReadiumEpubSession(
                 val controls = comfort
                 if (controls?.consumePauseTap() == true) return true
                 val scope = bookmarkScope
-                if (controls == null || scope == null) onUnhandledTap(x)
+                if (controls == null || scope == null) onUnhandledTap(x, y)
                 else scope.launch(Dispatchers.Main.immediate) {
                     val script = ReaderDocumentPresentation.illustration(x.toDouble(), y.toDouble())
                     val image = try {
@@ -776,18 +796,16 @@ internal class ReadiumEpubSession(
                         throw cancelled
                     } catch (_: Exception) { null }
                     if (created !== navigator) return@launch
-                    val zone = ReaderComfortPolicy.zone(x.toDouble(), y.toDouble())
-                    val action = _preferences.value.epub.comfort.zones.getOrNull(zone)
-                    if (action != "auto") controls.pause()
-                    when {
-                        image?.startsWith("data:image/png;base64,") == true -> controls.image(image.substringAfter(','))
-                        action != null -> controls.inputs.action(action)
-                        else -> onUnhandledTap(x)
-                    }
+                    if (image?.startsWith("data:image/png;base64,") == true) {
+                        controls.pause()
+                        controls.image(image.substringAfter(','))
+                    } else onUnhandledTap(x, y)
                 }
                 return true
             }
-            override fun onDrag(event: org.readium.r2.navigator.input.DragEvent): Boolean {
+            override fun onDrag(event: DragEvent): Boolean {
+                // Readium can emit End for a plain tap, without a preceding Start.
+                if (event.type != DragEvent.Type.Start) return false
                 comfort?.pause()
                 manualNavigation()
                 return false
@@ -815,6 +833,7 @@ internal class ReadiumEpubSession(
             },
             persist = { defaults, _ -> persistPreferences(defaults, null) },
             present = ::presentPreferences,
+            layout = ::showAutomaticLayout,
             scroll = { command, speed ->
                 val epub = _preferences.value.epub
                 if (command == "start") manualNavigation()
@@ -876,47 +895,44 @@ internal class ReadiumEpubSession(
                 }
                 initialAnchor = null
             }
-            active.currentLocator.collect { locator ->
-                updateChapterAnchor(locator)
-                lastObservedLocator = locator
-                val mapped = locatorMapper.toDomain(locator)
-                val eventReport = positionReport(locator)
-                _currentNavigationEntryId.value = eventReport.presentation.chapter?.navigationKey
-                _currentLocation.value = mapped
-                if (heldLocator == null || _presentationProgress.value == null) {
-                    _presentationProgress.value = eventReport.presentation.totalProgression
-                }
-                // A reflow may emit several locators. Only actual navigation releases the hold.
-                if (heldLocator != null) return@collect
-                if (_resumeNotice.value != null) {
-                    hideResumeNotice()
-                }
-                confirmManualMovement(locator)
-                if (writer.speechLocator != null || speech?.display?.value?.active == true) return@collect
-                currentPageUnreadable = isUnreadablePage(mapped)
-                if (!currentPageUnreadable) persist(locator, eventReport)
-            }
+            active.currentLocator.collect { locator -> observeLocation(locator) }
         }
     }
 
-    override fun goPrevious(): Boolean {
-        manualNavigation()
-        dismissResumeNotice()
-        if (isContinuousScroll(_preferences.value)) {
-            return advanceContinuousScroll(direction = ReaderPageTurnDirection.Previous)
+    private suspend fun observeLocation(locator: Locator) = locationMutex.withLock {
+        updateChapterAnchor(locator)
+        if (navigator?.currentLocator?.value != locator) return@withLock
+        lastObservedLocator = locator
+        val mapped = locatorMapper.toDomain(locator)
+        val moved = confirmManualMovement(mapped)
+        val eventReport = positionReport(locator)
+        _currentNavigationEntryId.value = eventReport.presentation.chapter?.navigationKey
+        _currentLocation.value = mapped
+        if (heldLocator == null || _presentationProgress.value == null) {
+            _presentationProgress.value = eventReport.presentation.totalProgression
         }
-        if (firstInVolume && !journey.state.consulting) return onBoundary(false)
-        return navigator?.goBackward(animated = navigationAnimationsEnabled()) ?: false
+        if (moved && _resumeNotice.value != null) hideResumeNotice()
+        if (heldLocator != null || writer.speechLocator != null || (!readingWhilePaused && speech?.display?.value?.active == true)) return@withLock
+        currentPageUnreadable = isUnreadablePage(mapped)
+        if (!moved || currentPageUnreadable) return@withLock
+        persist(locator, eventReport)
     }
 
-    override fun goNext(): Boolean {
-        manualNavigation()
+    override fun goPrevious(): Boolean = turnPage(ReaderPageTurnDirection.Previous)
+
+    override fun goNext(): Boolean = turnPage(ReaderPageTurnDirection.Next)
+
+    private fun turnPage(direction: ReaderPageTurnDirection): Boolean {
+        val active = navigator ?: return false
         dismissResumeNotice()
-        if (isContinuousScroll(_preferences.value)) {
-            return advanceContinuousScroll(direction = ReaderPageTurnDirection.Next)
-        }
-        if (lastInVolume && !journey.state.consulting) return onBoundary(true)
-        return navigator?.goForward(animated = navigationAnimationsEnabled()) ?: false
+        if (isContinuousScroll(displayedPreferences)) return advanceContinuousScroll(direction)
+        val forward = direction == ReaderPageTurnDirection.Next
+        if (!journey.state.consulting && (if (forward) lastInVolume else firstInVolume)) return onBoundary(forward)
+        manualNavigation()
+        val accepted = if (forward) active.goForward(animated = navigationAnimationsEnabled())
+            else active.goBackward(animated = navigationAnimationsEnabled())
+        if (!accepted) journey.stopTrackingMovement()
+        return accepted
     }
 
     private fun isContinuousScroll(preferences: ReaderPreferences): Boolean =
@@ -936,6 +952,7 @@ internal class ReadiumEpubSession(
         }
         activeScope.launch(Dispatchers.Main.immediate) {
             viewportNavigationMutex.withLock {
+                manualNavigation()
                 val result = runCatching {
                     activeNavigator.evaluateJavascript(
                         continuousScrollViewportScript(
@@ -953,9 +970,12 @@ internal class ReadiumEpubSession(
                         readingProgression,
                     )
                 }
-                if (result == "boundary") {
-                    goToAdjacentScrollResource(activeNavigator, direction, writingMode, readingProgression)
+                val accepted = when (result) {
+                    "moved" -> true
+                    "boundary" -> goToAdjacentScrollResource(activeNavigator, direction, writingMode, readingProgression)
+                    else -> false
                 }
+                if (!accepted) journey.stopTrackingMovement()
             }
         }
         return true
@@ -1041,7 +1061,7 @@ internal class ReadiumEpubSession(
 
     fun atVolumeEdge(forward: Boolean): Boolean {
         if (journey.state.consulting || !capabilities.supportsReadingProgression || !firstPageReady.isCompleted) return false
-        if (!isContinuousScroll(_preferences.value)) return if (forward) lastInVolume else firstInVolume
+        if (!isContinuousScroll(displayedPreferences)) return if (forward) lastInVolume else firstInVolume
         val active = navigator ?: return false
         val opened = publication ?: return false
         val index = epubReadingOrderIndex(opened, active.currentLocator.value.href.toString()) ?: return false
@@ -1068,7 +1088,7 @@ internal class ReadiumEpubSession(
                 val drag = volumeDrag ?: return
                 volumeDrag = null
                 val epub = _preferences.value.epub
-                val vertical = isContinuousScroll(_preferences.value) && epub.writingMode != ReaderWritingMode.Vertical
+                val vertical = isContinuousScroll(displayedPreferences) && epub.writingMode != ReaderWritingMode.Vertical
                 val dx = ((event.x - drag.x) / density).toDouble()
                 val dy = ((event.y - drag.y) / density).toDouble()
                 val direction = ReaderVolumeSwipe.direction(
@@ -1107,25 +1127,19 @@ internal class ReadiumEpubSession(
         val active = navigator ?: return false
         if (!journey.begin(kind, (heldLocator ?: active.currentLocator.value).toJSON().toString())) return false
         _visit.value = journey.state
-        if (speech?.display?.value?.active == true) stopTts()
+        if (kind != ReaderJump.Direct && speech?.display?.value?.active == true) stopTts()
         if (kind != ReaderJump.Remote) dismissResumeNotice()
-        heldLocator = null
         return true
     }
 
-    private fun finishJump(moved: Boolean) {
+    private fun completeJump(moved: Boolean): Locator? {
         val origin = journey.finish(moved)
         _visit.value = journey.state
         if (origin != null) quickReturns.tryEmit {
             !journey.state.consulting && returnToLocator(origin, ReaderJump.Direct)
         }
-    }
-
-    private fun completeJump(moved: Boolean) {
-        finishJump(moved)
-        if (moved && journey.writable && heldLocator == null) {
-            bookmarkScope?.launch(Dispatchers.Main.immediate) { flush() }
-        }
+        // A verified jump may have delivered its only locator while the jump was pending.
+        return if (moved && journey.trackingMovement) navigator?.currentLocator?.value else null
     }
 
     private suspend fun jumpToEntry(entry: ReaderTocEntry, kind: ReaderJump): ReaderNavigationResult {
@@ -1143,7 +1157,7 @@ internal class ReadiumEpubSession(
             }
             return result
         } finally {
-            completeJump(moved)
+            completeJump(moved)?.let { observeLocation(it) }
         }
     }
 
@@ -1193,7 +1207,9 @@ internal class ReadiumEpubSession(
             }
             return moved
         } finally {
-            finishJump(moved)
+            completeJump(moved)?.let { current ->
+                bookmarkScope?.launch(Dispatchers.Main.immediate) { observeLocation(current) }
+            }
         }
     }
 
@@ -1211,6 +1227,9 @@ internal class ReadiumEpubSession(
         val locator = Locator.fromJSON(org.json.JSONObject(raw)) ?: return false
         val active = navigator ?: return false
         val book = publication ?: return false
+        // Rapid jumps can end on their own origin. Replaying a rounded
+        // progression in that case can push the viewport onto the next page.
+        if (kind == ReaderJump.Direct && isLocatorVisible(active, locator)) return true
         if (!beginJump(kind)) return false
         var moved = false
         try {
@@ -1280,7 +1299,6 @@ internal class ReadiumEpubSession(
     }
 
     private suspend fun navigateToEntry(entry: ReaderTocEntry): ReaderNavigationResult {
-        manualNavigation()
         val navigationTarget = entry.target
         val target = navigationTarget as? ReaderNavigationTargetReflowable
             ?: return if (navigationTarget is ReaderNavigationTargetInvalid) {
@@ -1297,10 +1315,11 @@ internal class ReadiumEpubSession(
         if (isLocatorVisible(activeNavigator, targetLocator)) {
             return ReaderNavigationCompleted(moved = false)
         }
-        heldLocator = null
+        manualNavigation()
         dismissResumeNotice()
         requestedNavigationTarget = ReaderNavigationTargetReflowable(targetHref)
-        val changesResource = activeNavigator.currentLocator.value.href != targetLocator.href
+        val before = activeNavigator.currentLocator.value
+        val changesResource = before.href != targetLocator.href
         if (!activeNavigator.go(targetLocator, animated = navigationAnimationsEnabled())) {
             return ReaderNavigationRejected("READER_NAVIGATION_REJECTED")
         }
@@ -1308,8 +1327,14 @@ internal class ReadiumEpubSession(
             if (changesResource && !activeNavigator.reapplyAfterResourceChange(targetLocator)) {
                 return@withTimeoutOrNull false
             }
-            // The progression stream need not echo the requested HTML anchor.
             while (!isLocatorVisible(activeNavigator, targetLocator)) delay(50)
+            // The DOM can show the anchor before Readium publishes the new page.
+            // Wait for the page change, without requiring an echoed HTML fragment.
+            if (!changesResource && targetLocator.locations.fragments.isNotEmpty() && !isContinuousScroll(displayedPreferences)) {
+                activeNavigator.currentLocator.first {
+                    it.locations.progression != before.locations.progression || it.locations.position != before.locations.position
+                }
+            }
             true
         } == true
         return if (verified) ReaderNavigationCompleted(moved = true)
@@ -1397,7 +1422,7 @@ internal class ReadiumEpubSession(
             }
         }
         rememberImage(original)
-        writer.lastPersistedReport = snapshot.position
+        writer.restored(snapshot.position)
         hideResumeNotice()
         return true
     }
@@ -1442,7 +1467,7 @@ internal class ReadiumEpubSession(
                 if (locator.locations.fragments.isNotEmpty()) return false
                 val target = locator.locations.progression ?: 0.0
                 val current = active.currentLocator.value.locations.progression ?: 0.0
-                if (isContinuousScroll(_preferences.value)) {
+                if (isContinuousScroll(displayedPreferences)) {
                     if (abs(target - current) < 0.000001) return true
                     val vertical = _preferences.value.epub.writingMode != ReaderWritingMode.Horizontal
                     val axis = if (vertical) "Width" else "Height"
@@ -1476,16 +1501,35 @@ internal class ReadiumEpubSession(
         presentPreferences(updated, false)
     }
 
+    private fun showAutomaticLayout(scroll: Boolean?) {
+        if (scroll != null && speech?.display?.value?.state?.playbackState == TtsPlaybackState.Paused) {
+            readingWhilePaused = true
+            browsing.value = true
+            writer.returnToPage()
+        }
+        if (automaticScroll == scroll) return
+        val previous = displayedPreferences
+        automaticScroll = scroll
+        renderPreferences(previous, displayedPreferences, refreshFiles = false, automatic = true)
+    }
+
     private fun presentPreferences(supported: ReaderPreferences, refreshFiles: Boolean) {
-        val active = navigator ?: return
-        val previous = _preferences.value
-        if (previous == supported && !refreshFiles) return
+        if (_preferences.value == supported && !refreshFiles) return
+        if (_preferences.value.epub.flow != supported.epub.flow) comfort?.stop()
+        val previous = displayedPreferences
         _preferences.value = supported
+        renderPreferences(previous, displayedPreferences, refreshFiles, automatic = false)
+    }
+
+    private fun renderPreferences(
+        previous: ReaderPreferences, supported: ReaderPreferences, refreshFiles: Boolean, automatic: Boolean,
+    ) {
+        val active = navigator ?: return
         val target = preferencesMapper.toReadium(supported, capabilities.supportsWritingMode)
         val changed = target != preferencesMapper.toReadium(previous, capabilities.supportsWritingMode)
         if (changed || refreshFiles || previous.epub.copy(comfort = supported.epub.comfort) != supported.epub) {
-            comfort?.pause()
-            manualOrigin = null
+            if (!automatic) comfort?.pause()
+            journey.stopTrackingMovement()
             heldLocator = heldLocator ?: active.currentLocator.value
             if (changed) active.submitPreferences(target)
             refreshDocumentStyle()
@@ -1546,13 +1590,11 @@ internal class ReadiumEpubSession(
         }.takeIf { it >= 0 }
     }
 
-    override suspend fun flush() {
-        if (!journey.writable || _footnote.value != null || heldLocator != null || writer.speechLocator != null || speech?.display?.value?.active == true) return
-        val locator = lastObservedLocator ?: return
-        val location = locatorMapper.toDomain(locator)
-        _currentLocation.value = location
-        if (isUnreadablePage(location)) return
-        persist(locator)
+    // Let an already observed turn finish validation before closing the book.
+    // The current SDK viewport alone is never a new reading position.
+    override suspend fun flush() = locationMutex.withLock {
+        journey.stopTrackingMovement()
+        writer.flush()
     }
 
     override suspend fun close() {
@@ -1689,7 +1731,7 @@ internal class ReadiumEpubSession(
 
     private fun rememberImage(original: Locator?) {
         restoredImage = original?.takeIf { ImageBookChapter.isImage(it.mediaType.toString()) }
-        if (restoredImage != null) manualOrigin = null
+        if (restoredImage != null) journey.stopTrackingMovement()
     }
 
     private fun Locator.ebookLocator(): Locator? {

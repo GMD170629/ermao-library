@@ -33,7 +33,6 @@ import com.ermao.library.features.reader.presentation.ReaderLaunchMode
 import com.ermao.library.shared.modules.reader.LocalReaderSource
 import com.ermao.library.shared.modules.reader.ReaderSourceFormat
 import com.ermao.library.shared.modules.reader.ReflowReaderLocation
-import com.ermao.library.shared.modules.reader.ReaderPositionLocalState
 import com.ermao.library.shared.modules.reader.ReaderErrorCode
 import com.ermao.library.shared.modules.reader.ReaderOpaqueLocator
 import com.ermao.library.shared.modules.reader.ReaderPositionPresentation
@@ -645,8 +644,7 @@ class ReaderTtsInstrumentedTest {
         assertEquals("Chapter presentation settles before speech", TtsPlaybackState.Idle,
             checkNotNull(reader.speech?.display).value.state.playbackState)
         val visual = reader.currentLocation.value
-        val saved = runBlocking { loadLocalReaderV5Position(context, source) }
-        assertNotNull(checkNotNull(saved).position.presentation.chapter)
+        assertNull(runBlocking { loadLocalReaderV5Position(context, source) })
         val state = checkNotNull(reader.speech?.display)
         scenario.onActivity { it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE)) }
         composeRule.onNodeWithTag("reader-tts-open").performClick()
@@ -674,9 +672,12 @@ class ReaderTtsInstrumentedTest {
         }
         assertEquals(TtsPlaybackState.Stopped, state.value.state.playbackState)
         assertEquals(visual, reader.currentLocation.value)
-        await("durable visible position") {
-            runBlocking { loadLocalReaderV5Position(context, source) }?.position?.locator == saved.position.locator
-        }
+        val lastSpoken = checkNotNull(state.value.state.locator)
+        val saved = checkNotNull(runBlocking { loadLocalReaderV5Position(context, source) })
+        assertEquals(lastSpoken, saved.position.locator)
+        assertNotNull(saved.position.presentation.chapter)
+        runBlocking { reader.flush() }
+        assertEquals(saved, runBlocking { loadLocalReaderV5Position(context, source) })
     }
 
     @OptIn(ExperimentalReadiumApi::class)
@@ -770,24 +771,20 @@ class ReaderTtsInstrumentedTest {
                     controller?.currentLocation?.value != null && controller?.speech != null
                 }
                 val readyReader = checkNotNull(controller)
-                var candidate: Pair<ReflowReaderLocation?, ReaderPositionLocalState?>? = null
+                var candidate: ReflowReaderLocation? = null
                 var stableSince = SystemClock.elapsedRealtime()
-                await("native Locator and durable Reader report settle before speech") {
+                await("native Locator settles without creating progress before speech") {
                     assertEquals("Readiness must settle without starting TTS", TtsPlaybackState.Idle,
                         checkNotNull(readyReader.speech?.display).value.state.playbackState)
                     val native = readyReader.currentLocation.value as? ReflowReaderLocation
-                    val saved = runBlocking { loadLocalReaderV5Position(context, source) }
-                    val current = native to saved
-                    if (candidate != current) {
-                        candidate = current
+                    if (candidate != native) {
+                        candidate = native
                         stableSince = SystemClock.elapsedRealtime()
                     }
-                    val savedLocations = saved?.position?.locator?.canonicalJson?.let(::JSONObject)?.optJSONObject("locations")
                     native?.position != null && native.totalProgression != null &&
-                        saved?.position?.presentation?.currentHref == native.resourceKey &&
-                        savedLocations?.optInt("position", -1) == native.position &&
                         SystemClock.elapsedRealtime() - stableSince >= 300
                 }
+                assertNull(loadLocalReaderV5Position(context, source))
                 block(scenario, readyReader, source)
             }
         } finally {

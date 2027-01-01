@@ -29,6 +29,7 @@ import com.ermao.library.R
 import com.ermao.library.features.reader.application.ReaderResumeNotice
 import com.ermao.library.features.reader.application.ReaderStartupPositionSource
 import com.ermao.library.shared.modules.reader.ReaderMorphology
+import com.ermao.library.shared.modules.reader.ReaderAutoRead
 import com.ermao.library.shared.modules.reader.LocalReaderSource
 import com.ermao.library.shared.modules.reader.PdfRangeServerPort
 import com.ermao.library.shared.modules.reader.PdfReaderLocation
@@ -138,9 +139,9 @@ internal class ReadiumPdfSession(
         supportsPositiveLetterSpacing = false, supportsNegativeLetterSpacing = false,
         supportsPageMargins = false, supportsPageWidth = true, supportsReadingMode = false,
         supportsSpreadMode = false, supportsParagraphLayout = false,
-        supportsProgressStyles = true, supportsClock = true, supportsKeepAwake = true, supportsTapZones = true,
+        supportsProgressStyles = true, supportsClock = true, supportsKeepAwake = true,
         supportsSwipeToggle = false, supportsPageTurnAnimation = false,
-        supportsSmartOptimization = false, supportsKeyboardPageTurn = true,
+        supportsSmartOptimization = false,
         supportsVolumeKeyPageTurn = true,
         supportsPdfFit = true, supportsPdfZoomPreference = true,
         supportsPdfRotation = true, supportsPdfCropMargins = true,
@@ -165,7 +166,7 @@ internal class ReadiumPdfSession(
     private var nativeDocument: ShukuPdfiumDocument? = null
     override var textTools: ReaderPdfTextTools? = null
         private set
-    override val pdfAutomatic = ReaderPageAutoPlayback()
+    override val pdfAutomatic = ReaderPageAutoPlayback(::showAutomaticLayout)
     override var speech: PdfReadAloud? = null
         private set
     private var pdfView: ShukuPdfiumDocumentFragment? = null
@@ -449,7 +450,7 @@ internal class ReadiumPdfSession(
             launch {
                 pdfAutomatic.state.collectLatest { state ->
                     if (state == AutoReading.Running) {
-                        stopTts()
+                        speech?.yieldToReading()
                         pdfView?.runAutomatic(pdfAutomatic) ?: pdfAutomatic.pause()
                     }
                 }
@@ -497,7 +498,7 @@ internal class ReadiumPdfSession(
 
     private fun interruptReading() {
         pdfAutomatic.pause()
-        stopTts()
+        speech?.yieldToReading()
     }
 
     private fun visitPassage(index: Int, focus: ReaderPdfPoint): Boolean {
@@ -515,14 +516,14 @@ internal class ReadiumPdfSession(
     override fun goPrevious(): Boolean {
         interruptReading()
         dismissResumeNotice()
-        if (_preferences.value.pdf.flow == ReaderPdfFlow.Continuous) return pdfView?.turnStrip(false) == true
+        if (displaySettings.flow == ReaderPdfFlow.Continuous) return pdfView?.turnStrip(false) == true
         return navigator?.goBackward(animated = navigationAnimationsEnabled()) ?: false
     }
 
     override fun goNext(): Boolean {
         interruptReading()
         dismissResumeNotice()
-        if (_preferences.value.pdf.flow == ReaderPdfFlow.Continuous) return pdfView?.turnStrip(true) == true
+        if (displaySettings.flow == ReaderPdfFlow.Continuous) return pdfView?.turnStrip(true) == true
         return navigator?.goForward(animated = navigationAnimationsEnabled()) ?: false
     }
 
@@ -653,7 +654,15 @@ internal class ReadiumPdfSession(
         _resumeNotice.value = null
         return true
     }
-    private val displaySettings get() = _preferences.value.pdfForDisplay(systemDark)
+    private val displaySettings get() = displaySettings(pdfAutomatic.scrolling)
+
+    private fun displaySettings(scroll: Boolean?) = (scroll?.let {
+        ReaderAutoRead.render(_preferences.value, morphology, it)
+    } ?: _preferences.value).pdfForDisplay(systemDark)
+
+    private fun showAutomaticLayout(scroll: Boolean?) {
+        navigator?.submitPreferences(ShukuPdfiumPreferences(displaySettings(scroll)))
+    }
 
     override fun updatePdfSystemTheme(systemDark: Boolean) {
         if (this.systemDark == systemDark) return
@@ -663,6 +672,7 @@ internal class ReadiumPdfSession(
     override fun updatePreferences(updated: ReaderPreferences) {
         if (_preferences.value == updated) return
         persistPreferences(updated)
+        if (updated.pdf.flow != _preferences.value.pdf.flow) pdfAutomatic.stop()
         updateDisplay { _preferences.value = updated }
     }
 

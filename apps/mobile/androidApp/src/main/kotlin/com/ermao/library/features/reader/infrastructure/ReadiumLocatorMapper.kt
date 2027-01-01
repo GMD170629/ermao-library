@@ -24,7 +24,7 @@ internal class ReadiumLocatorMapper {
     fun toDomain(locator: Locator): ReflowReaderLocation =
         ReflowReaderLocation(
             resourceKey = locator.href.toString(),
-            progression = locator.locations.progression ?: 0.0,
+            progression = locator.locations.progression,
             totalProgression = locator.locations.totalProgression,
             position = locator.locations.position,
             // Text/highlight and SDK-specific payloads remain owned by the

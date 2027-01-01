@@ -5,52 +5,24 @@ import UIKit
 @MainActor private let comfortOptions = ReaderPreferenceFields.shared
 
 struct IosReaderComfortRow: View {
-    static let settings = ["brightness", "inputBindings", "statusItems", "autoRead"]
+    static let settings = ["brightness", "inputBindings", "autoRead"]
     @ObservedObject var owner: IosReaderComfort
     @ObservedObject var editor: IosReaderPreferenceEditor
     let id: String
     let title: Text
     let palette: ReaderPalette
     @State private var showingBindings = false
-    @State private var showingStatus = false
-
-    private var status: Text {
-        switch (editor.draft.comfort.showTitle, editor.draft.comfort.showChapter) {
-        case (true, true): Text("reader.comfort.status.title") + Text(verbatim: " · ") + Text("reader.comfort.status.chapter")
-        case (true, false): Text("reader.comfort.status.title")
-        case (false, true): Text("reader.comfort.status.chapter")
-        case (false, false): Text("reader.progressStyle.hidden")
-        }
-    }
 
     var body: some View {
         switch id {
-        case "inputBindings", "tapZones":
-            ReaderSettingLink(title: title, symbol: "hand.tap", palette: palette,
-                              value: id == "tapZones" ? Text("reader.comfort.custom") : nil) {
+        case "inputBindings":
+            ReaderSettingLink(title: title, symbol: "hand.tap", palette: palette) {
                 showingBindings = true
             }
-            .sheet(isPresented: $showingBindings) { ReaderInputForm(editor: editor, palette: palette, format: owner.host?.controlMorphology ?? .reflowable) }
-        case "statusItems":
-            ReaderSettingLink(title: title, symbol: "rectangle.topthird.inset.filled",
-                              palette: palette, value: status) { showingStatus = true }
-                .sheet(isPresented: $showingStatus) {
-                    ReaderSettingList(palette: palette) {
-                        Toggle(isOn: editor.binding(\.comfort.showTitle)) {
-                            ReaderSettingLabel(title: Text("reader.comfort.title"), symbol: "book", palette: palette)
-                        }
-                        .modifier(ReaderOptionFocus(palette: palette))
-                        .accessibilityIdentifier("reader.setting.showTitle")
-                        Toggle(isOn: editor.binding(\.comfort.showChapter)) {
-                            ReaderSettingLabel(title: Text("reader.comfort.chapter"), symbol: "list.bullet", palette: palette)
-                        }
-                        .modifier(ReaderOptionFocus(palette: palette))
-                        .accessibilityIdentifier("reader.setting.showChapter")
-                    }
-                    .toggleStyle(PanelToggleStyle(palette: palette))
-                    .readerActionSheet("reader.catalog.statusItems", parent: "reader.settings", palette: palette)
-                    .presentationDetents([.height(232), .large])
-                }
+            .sheet(isPresented: $showingBindings) {
+                ReaderInputForm(editor: editor, palette: palette, format: owner.host?.controlMorphology ?? .reflowable,
+                                scrolling: (owner.host as? IosComicReaderSession)?.scrolling)
+            }
         case "brightness":
             ReaderSettingLine(title: title, symbol: "sun.max", palette: palette, stacksControls: true) {
                 Slider(value: Binding(get: { owner.currentBrightness }, set: { owner.light($0) }), in: 0.01 ... 1) {
@@ -94,9 +66,16 @@ private struct ReaderInputForm: View {
     @ObservedObject var editor: IosReaderPreferenceEditor
     let palette: ReaderPalette
     let format: ErmaoShared.ReaderMorphology
-    private var rightToLeft: Bool {
-        format == .comic ? editor.draft.comicDirection == .rtl : format == .reflowable && editor.draft.readingProgression == .rtl
-    }
+    let scrolling: Bool?
+    private enum Scope { case book, local, common }
+    @State private var area = Scope.local
+    private var common: Bool { area == .common }
+    private var book: Bool { area == .book && tab == .zones }
+    private var bindings: ReaderBindings { editor.draft.bindings(for: format, scrolling: scrolling) }
+    private var profile: ReaderBindingProfile { bindings.profile(common: common) }
+    private var keys: [String: String] { bindings.keys(common: common) }
+    private var defaults: [String: String] { bindings.defaultKeys(enabled: editor.draft.keyboardPageTurn) }
+    private var rightToLeft: Bool { bindings.rtl }
     private enum Tab: CaseIterable { case zones, keyboard, mouse }
     @State private var tab = Tab.zones
     @State private var zone = 4
@@ -113,26 +92,84 @@ private struct ReaderInputForm: View {
     }
 
     private var selected: String? {
-        tab == .zones ? zones[zone] : editor.draft.comfort.keys[key]
+        tab == .zones ? zones[zone] : keys[key]
     }
 
     private var shortcuts: [String] {
         let mouse = Set(comfortOptions.mouse.map(\.value))
-        var keys = Set(editor.draft.comfort.keys.keys).subtracting(mouse)
+        var keys = Set(self.keys.keys).union(defaults.keys).subtracting(mouse)
         if !shortcut.isEmpty { keys.insert(shortcut) }
         return keys.sorted()
     }
 
-    private var zones: [String] {
-        let p = editor.draft
-        if p.comfort.zones.count == 9 { return p.comfort.zones }
-        return ReaderComfortPolicy.shared.preset(
-            reversed: p.tapZones == .reversed, disabled: p.tapZones == .disabled, rtl: rightToLeft
-        )
+    private var zones: [String] { book ? bindings.guidedGrid() : bindings.grid(common: common) }
+
+    private var localLabel: LocalizedStringKey {
+        switch format {
+        case .comic: "reader.input.comic"
+        case .pdf: "reader.input.pdf"
+        default: "reader.input.text"
+        }
+    }
+
+    private func chooseScope(_ next: Scope) {
+        recording = false
+        captureFocus = false
+        shortcut = ""
+        area = next
+    }
+
+    @ViewBuilder private var scope: some View {
+        if tab == .keyboard {
+            Toggle("reader.input.defaults", isOn: editor.binding(\.keyboardPageTurn))
+                .toggleStyle(PanelToggleStyle(palette: palette))
+            Text("reader.input.defaults_hint").font(.footnote).foregroundStyle(palette.secondary)
+        }
+        PanelSegments(palette: palette) {
+            if format == .comic, tab == .zones {
+                PanelSegment(selected: book, palette: palette, choose: { chooseScope(.book) }) { Text("reader.input.book") }
+            }
+            PanelSegment(selected: area == .local, palette: palette, choose: { chooseScope(.local) }) { Text(localLabel) }
+            PanelSegment(selected: common, palette: palette, choose: { chooseScope(.common) }) { Text("reader.input.all") }
+        }
+        if common { Text("reader.input.scope_hint").font(.footnote).foregroundStyle(palette.secondary) }
+    }
+
+    private var presetPicker: some View {
+        var options = comfortOptions.presets.map { ReaderSettingChoice(id: $0.value, title: Text(LocalizedStringKey($0.key))) }
+        let layout = editor.draft.comicTapLayout
+        let value = book ? (layout == "edges" ? "standard" : layout) : profile.preset
+        if book {
+            options = options.filter { ["standard", "left", "right", "grid"].contains($0.id) }
+        } else {
+            if !common { options.insert(ReaderSettingChoice(id: "", title: Text("reader.input.inherit")), at: 0) }
+            if value == "reversed" {
+                options.insert(ReaderSettingChoice(id: "reversed", title: Text("reader.input.reversed")), at: 0)
+            }
+        }
+        return ReaderSettingPicker(title: book ? "reader.input.book_layout" : "reader.input.preset",
+                                   symbol: "square.grid.3x3", palette: palette,
+                                   parent: "reader.comfort.bindings", selected: value, options: options,
+                                   compact: false) { choice in
+            if book { editor.change { $0.comicTapLayout = choice == "standard" ? "edges" : choice } }
+            else { apply(profile.withPreset(value: choice)) }
+        }
+    }
+
+    private var zoneTools: some View {
+        HStack {
+            Button { apply(bindings.swap(common: common)) } label: {
+                ReaderPanelToolLabel(title: "reader.input.swap", symbol: "arrow.left.arrow.right")
+            }
+            Spacer(minLength: .space1)
+            Button { apply(profile.restoreZones()) } label: {
+                ReaderPanelToolLabel(title: "reader.comfort.preset", symbol: "arrow.counterclockwise")
+            }.disabled(profile.zones.isEmpty).opacity(profile.zones.isEmpty ? 0.5 : 1)
+        }.foregroundStyle(palette.accent).frame(minHeight: .iosMinimumTouchTarget)
     }
 
     private func action(_ key: String) -> Text {
-        guard let item = comfortOptions.actions.first(where: { $0.value == key }) else { return Text("reader.comfort.default") }
+        guard let item = (comfortOptions.actions + comfortOptions.keyNavigation).first(where: { $0.value == key }) else { return Text("reader.comfort.default") }
         return Text(LocalizedStringKey(item.key))
     }
 
@@ -153,16 +190,15 @@ private struct ReaderInputForm: View {
         }
     }
 
+    private func apply(_ next: ReaderBindingProfile) {
+        editor.updateBindings(next, format: format, common: common)
+    }
+
     private func assign(_ action: String?) {
-        if tab == .zones, let action {
-            var updated = zones
-            updated[zone] = action
-            editor.change { $0.comfort.zones = updated }
+        if tab == .zones {
+            apply(profile.withZone(index: Int32(zone), action: action ?? ""))
         } else {
-            let input = key
-            if editor.draft.comfort.keys[input] != action {
-                editor.change { $0.comfort.keys[input] = action }
-            }
+            if profile.keys[key] != action { apply(profile.withKey(key: key, action: action ?? "")) }
             if tab == .keyboard && action == nil { shortcut = "" }
         }
     }
@@ -199,6 +235,7 @@ private struct ReaderInputForm: View {
         return PanelSegment(selected: item == tab, palette: palette, choose: {
             recording = false
             captureFocus = false
+            if book { area = .local }
             tab = item
         }) {
             layout {
@@ -213,7 +250,8 @@ private struct ReaderInputForm: View {
         return LazyVGrid(columns: columns, spacing: 6) {
             ForEach(0 ..< 9, id: \.self) { n in
                 let title = String(format: String(localized: "reader.comfort.row"), locale: locale, n / 3 + 1, n % 3 + 1)
-                choice(zone == n, symbol: icon(values[n]), title: action(values[n]), zone: true) { zone = n }
+                choice(!book && zone == n, symbol: icon(values[n]), title: action(values[n]), zone: true) { zone = n }
+                    .disabled(book)
                     .accessibilityLabel(Text(verbatim: title) + Text(" ") + action(values[n]))
                     .accessibilityIdentifier("reader.bindings.zone.\(n)")
             }
@@ -229,7 +267,10 @@ private struct ReaderInputForm: View {
                               palette: palette, stacksControls: true) {
                 HStack(spacing: .space1) {
                     Group {
-                        if let value = editor.draft.comfort.keys[input] { action(value) }
+                        if let value = keys[input] { action(value) }
+                        else if let value = defaults[input] {
+                            action(value) + Text(verbatim: " · ") + Text("reader.input.default")
+                        }
                         else { Text(tab == .keyboard ? "reader.comfort.assign" : "reader.comfort.default") }
                     }
                     .foregroundStyle(active ? palette.accent : palette.secondary)
@@ -300,26 +341,38 @@ private struct ReaderInputForm: View {
                 Text("reader.comfort.choose").font(.subheadline.weight(.medium))
                 Spacer(minLength: .space1)
                 if tab == .zones {
-                    Button { editor.change { $0.comfort.zones = [] } } label: {
-                        ReaderPanelToolLabel(title: "reader.comfort.preset", symbol: "arrow.counterclockwise")
+                    let canRestore = profile.zones.indices.contains(zone) && !profile.zones[zone].isEmpty
+                    Button { assign(nil) } label: {
+                        ReaderPanelToolLabel(title: "reader.input.restore_cell", symbol: "arrow.counterclockwise")
                             .foregroundStyle(palette.accent)
                     }
-                    .disabled(editor.draft.comfort.zones.isEmpty)
-                    .opacity(editor.draft.comfort.zones.isEmpty ? 0.5 : 1)
+                    .disabled(!canRestore)
+                    .opacity(canRestore ? 1 : 0.5)
                 }
             }.frame(minHeight: .iosMinimumTouchTarget)
+            if tab != .zones, profile.keys[key] != nil {
+                Group {
+                    if let fallback = bindings.fallbackKey(name: key, common: common, enabled: editor.draft.keyboardPageTurn),
+                       let item = (comfortOptions.actions + comfortOptions.keyNavigation).first(where: { $0.value == fallback }) {
+                        Text(verbatim: String(format: String(localized: "reader.input.key_restore"), locale: locale,
+                                              NSLocalizedString(item.key, comment: "")))
+                    } else {
+                        Text(tab == .keyboard ? "reader.input.key_clear" : "reader.input.mouse_clear")
+                    }
+                }.font(.footnote).foregroundStyle(palette.secondary)
+            }
             LazyVGrid(columns: columns, spacing: 6) {
-                ForEach(comfortOptions.actions.filter { format != .comic || $0.value != "search" }, id: \.value) { item in
+                ForEach(comfortOptions.actions.filter { common || format != .comic || $0.value != "search" }, id: \.value) { item in
                     choice(selected == item.value, symbol: icon(item.value), title: Text(LocalizedStringKey(item.key))) {
                         assign(item.value)
                     }
                     .accessibilityIdentifier("reader.bindings.action." + item.value)
                 }
                 if tab == .mouse {
-                    choice(selected == nil, symbol: "arrow.counterclockwise", title: Text("reader.comfort.default")) { assign(nil) }
+                    choice(profile.keys[key] == nil, symbol: "arrow.counterclockwise", title: Text(common ? "reader.comfort.default" : "reader.input.inherit")) { assign(nil) }
                 } else if tab == .keyboard {
-                    choice(false, symbol: selected == nil ? "xmark" : "trash",
-                           title: Text(selected == nil ? "reader.comfort.cancel" : "reader.comfort.remove")) { assign(nil) }
+                    choice(false, symbol: profile.keys[key] == nil ? "xmark" : "trash",
+                           title: Text(profile.keys[key] == nil ? "reader.comfort.cancel" : "reader.comfort.remove")) { assign(nil) }
                 }
             }
         }
@@ -334,12 +387,25 @@ private struct ReaderInputForm: View {
             ScrollView {
                 VStack(spacing: 6) {
                     if editor.applyFailed { Text("reader.preferences.apply.failed") }
+                    scope
                     switch tab {
-                    case .zones: zoneGrid
+                    case .zones:
+                        presetPicker
+                        if book {
+                            Text("reader.input.book_hint").font(.footnote).foregroundStyle(palette.secondary)
+                            Text("reader.input.guided_preview").font(.subheadline.weight(.medium))
+                            Text("reader.input.guided").font(.footnote).foregroundStyle(palette.secondary)
+                        } else {
+                            if !profile.zones.isEmpty {
+                                Text("reader.input.custom_hint").font(.footnote).foregroundStyle(palette.secondary)
+                            }
+                            zoneTools
+                        }
+                        zoneGrid
                     case .keyboard: keyboard
                     case .mouse: mouse
                     }
-                    if !recording && (tab == .zones || !key.isEmpty) { actions }
+                    if !book && !recording && (tab == .zones || !key.isEmpty) { actions }
                 }.padding(.bottom, 16)
             }
             .id(tab)
@@ -351,7 +417,7 @@ private struct ReaderInputForm: View {
         .padding(.top, .space1Half)
         .background(palette.background.ignoresSafeArea())
         .foregroundStyle(palette.foreground)
-        .readerActionSheet("reader.comfort.bindings", parent: "reader.settings", palette: palette, closeLabel: "reader.bindings.close")
+        .readerActionSheet("reader.comfort.bindings", parent: "reader.catalog.section.turning", palette: palette, closeLabel: "reader.bindings.close")
         .presentationDetents([.height(640), .large])
     }
 
@@ -391,6 +457,8 @@ protocol ReaderAutoOwner: ObservableObject {
 }
 
 extension ReaderAutoOwner {
+    var verticalText: Bool { (self as? IosReaderComfort)?.reader?.preferences.writingMode == .vertical }
+
     /// Timed and scrolling page readers share the clock. Wait for a rendered
     /// page before advancing and exclude time spent waiting from the interval.
     func runPageTimer(
@@ -431,7 +499,7 @@ struct ReaderAutoLink<Owner: ReaderAutoOwner>: View {
 
     var body: some View {
         ReaderSettingLink(title: title, symbol: "timer", palette: palette,
-                          value: Text(owner.scrolling ? "reader.comfort.continuous" : "reader.comfort.timed")) {
+                          value: Text(owner.scrolling ? "reader.comfort.continuous" : owner.verticalText ? "reader.auto.screen" : "reader.comfort.timed")) {
             showingAuto = true
         }
         .sheet(isPresented: $showingAuto) {
@@ -462,9 +530,10 @@ struct ReaderAutoForm<Owner: ReaderAutoOwner>: View {
         _rate = State(initialValue: owner.speed)
     }
 
+    private var vertical: Bool { owner.verticalText }
     private var amount: Double { scrolling ? rate : interval }
     private var amountLabel: String {
-        let unit = scrolling ? String(localized: "reader.auto.pixels") : String(localized: "reader.auto.unit")
+        let unit = scrolling ? String(localized: "reader.auto.pixels") : vertical ? String(localized: "reader.auto.per_screen") : String(localized: "reader.auto.unit")
         return Int(amount).formatted(.number.locale(locale)) + " " + unit
     }
 
@@ -472,7 +541,7 @@ struct ReaderAutoForm<Owner: ReaderAutoOwner>: View {
         ScrollView {
             VStack(spacing: .space1Half) {
                 PanelSegments(palette: palette) {
-                    PanelTab(title: "reader.auto.page", symbol: "book", selected: !scrolling,
+                    PanelTab(title: vertical ? "reader.auto.screen" : "reader.auto.page", symbol: "book", selected: !scrolling,
                                    palette: palette) { scrolling = false }
                         .accessibilityIdentifier("reader.auto.page")
                     PanelTab(title: "reader.auto.scroll", symbol: "arrow.down.to.line", selected: scrolling,
@@ -520,6 +589,10 @@ struct ReaderAutoForm<Owner: ReaderAutoOwner>: View {
                     }
                     .disabled(owner.speaking || applying)
                     .accessibilityIdentifier("reader.auto.start")
+                }
+                Text("reader.auto.layout").foregroundStyle(palette.secondary).font(.footnote)
+                if (owner as? IosPdfReaderSession)?.speech?.state == .paused {
+                    Text("reader.auto.paused_pdf").foregroundStyle(palette.secondary).font(.footnote)
                 }
                 Group {
                     if failed { Text("reader.preferences.apply.failed") }
@@ -600,11 +673,11 @@ struct IosReaderComfortOverlay: View {
     let palette: ReaderPalette
 
     var body: some View {
-        let zones = session.preferences.comfort.zones
+        let zones = session.inputBindings.grid(common: false)
         ZStack(alignment: .bottomTrailing) {
             Color.clear.frame(width: 0, height: 0).allowsHitTesting(false)
             if !session.controlsVisible && session.activeControlPanel == nil {
-                if !zones.isEmpty && !zones.contains("menu") {
+                if !zones.contains("menu") {
                     Button(action: session.showControls) {
                         Image(systemName: "ellipsis").frame(width: 44, height: 44).background(palette.surface, in: Circle())
                     }
@@ -769,9 +842,9 @@ struct ReaderDeviceForm: View {
     @State private var failed = false
     @State private var applying = false
     let palette: ReaderPalette
-    private var categories: [String] {
+    private var categories: [ReaderSettingOption] {
         let fields = owner.reader == nil ? comfortOptions.commonDeviceCategories : comfortOptions.deviceCategories
-        return ["theme", "fonts", "text", "layout", "mode", "controls", "status"].filter { fields[$0] != nil }
+        return comfortOptions.deviceCategoryOptions.filter { fields[$0.value] != nil }
     }
     private var all: Bool { selected.count == categories.count }
 
@@ -880,13 +953,14 @@ struct ReaderDeviceForm: View {
         ReaderSettingList(palette: palette) {
             Section { deviceRow(device, change: true) }
             Section {
-                ForEach(categories, id: \.self) { category in
+                ForEach(categories, id: \.value) { option in
+                    let category = option.value
                     let checked = selected.contains(category)
                     Button {
                         failed = false
                         if checked { selected.remove(category) } else { selected.insert(category) }
                     } label: {
-                        ReaderSettingLine(title: Text(LocalizedStringKey("reader.device." + category)),
+                        ReaderSettingLine(title: Text(LocalizedStringKey(option.key)),
                                           symbol: symbol(category), palette: palette) {
                             PanelSelectionMark(checked: checked, palette: palette)
                         }
@@ -902,7 +976,7 @@ struct ReaderDeviceForm: View {
                     Spacer(minLength: .space1)
                     Button {
                         failed = false
-                        selected = all ? [] : Set(categories)
+                        selected = all ? [] : Set(categories.map(\.value))
                     } label: {
                         ReaderPanelToolLabel(title: all ? "reader.device.none" : "reader.device.all",
                                              symbol: all ? "square" : "checkmark.square")
@@ -923,13 +997,14 @@ struct ReaderDeviceForm: View {
         case "layout": return "rectangle.split.3x1"
         case "mode": return "book"
         case "controls": return "keyboard"
+        case "screen": return "lightbulb"
         default: return "rectangle.bottomthird.inset.filled"
         }
     }
 
     private func footer(_ device: ReaderSourceDevice) -> some View {
         VStack(spacing: .space1) {
-            Text(failed ? "reader.device.failed" : "reader.device.scope")
+            Text(failed ? "reader.device.failed" : selected.contains("controls") ? "reader.device.controls_scope" : "reader.device.scope")
                 .font(.footnote).foregroundStyle(failed ? Color.red : palette.secondary).multilineTextAlignment(.center)
             ReaderActionRow(palette: palette, prominent: true) {
                 Button {

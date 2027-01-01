@@ -47,10 +47,11 @@ import {
   hasActiveTextSelection,
   isReaderControlTarget,
   isReaderKeyboardControlTarget,
-  readerFramePointerIntent,
+  projectReaderFramePointer,
   readerKeyIntent,
-  readerPointerIntent
+  readerViewportPoint
 } from '../input-router';
+import { tapAction, tapPreset } from '../reader-bindings';
 import {
   applyReadiumDocumentPresentation,
   createReadiumEpubPreferences,
@@ -100,7 +101,7 @@ const READIUM_SUPPORTED_CONTROLS = [
   'LetterSpacing', 'NegativeLetterSpacing', 'PageMargins', 'PageWidth', 'ReadingMode',
   'ReadingProgression', 'WritingMode', 'Spread', 'ParagraphIndent', 'ParagraphSpacing', 'TextAlignment', 'PublisherStyles', 'TextDesign',
   'SmartOptimization', 'DeduplicateIndent', 'IndentUnindented', 'ProgressStyle', 'Clock',
-  'KeepAwake', 'TapZones', 'Keyboard', 'CommandAnimation'
+  'KeepAwake', 'CommandAnimation'
 ] as const;
 
 export type ReadiumAdapterOptions = {
@@ -152,7 +153,7 @@ const DEFAULT_CAPABILITIES: ReaderCapabilities = {
   supportedControls: READIUM_SUPPORTED_CONTROLS
 };
 
-function commandForInput(intent: ReturnType<typeof readerKeyIntent> | ReturnType<typeof readerPointerIntent>) {
+function commandForInput(intent: ReturnType<typeof readerKeyIntent>) {
   if (intent === 'previous') return { type: 'command', command: { type: 'previous' } } as const;
   if (intent === 'next') return { type: 'command', command: { type: 'next' } } as const;
   if (intent === 'first') return { type: 'command', command: { type: 'first' } } as const;
@@ -798,18 +799,20 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     const frameWindow = document.defaultView;
     const frame = frameWindow?.frameElement;
     if (!(frame instanceof HTMLElement) || !frameWindow) return;
-    if (contentTap(this.comfortInput?.(), document, event.clientX / frameWindow.innerWidth, event.clientY / frameWindow.innerHeight)) return;
-    const intent = commandForInput(readerFramePointerIntent(
-      event.clientX,
-      event.clientY,
-      Math.max(1, frameWindow.innerWidth),
-      Math.max(1, frameWindow.innerHeight),
-      frame.getBoundingClientRect(),
-      this.options.container.getBoundingClientRect(),
-      this.navigator.readingProgression === 'rtl' ? 'rtl' : 'ltr',
-      this.preferences?.interaction.tapZones
-    ));
-    if (intent) void this.options.onInputIntent(intent);
+    const point = projectReaderFramePointer(event.clientX, event.clientY, frameWindow.innerWidth, frameWindow.innerHeight, frame.getBoundingClientRect());
+    if (!point) return;
+    const local = readerViewportPoint(point.clientX, point.clientY, this.options.container.getBoundingClientRect());
+    if (local) this.dispatchTap(document, local.x, local.y, event.clientX / frameWindow.innerWidth, event.clientY / frameWindow.innerHeight);
+  }
+
+  private dispatchTap(doc: Document | null, x: number, y: number, imageX = x, imageY = y) {
+    if (!this.navigator || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (contentTap(this.comfortInput?.(), doc, x, y, imageX, imageY)) return;
+    // Fixed-layout publications without a comfort controller still accept page turns.
+    const grid = tapPreset(this.preferences?.interaction.tapZones ?? 'standard', 'edges', false, this.navigator.readingProgression === 'rtl');
+    const action = tapAction(grid, x, y);
+    const intent = commandForInput(action === 'previous' || action === 'next' ? action : 'toggle-controls');
+    if (intent) void this.options.onInputIntent?.(intent);
   }
 
   private onPointer(event: Parameters<EpubNavigatorListeners['tap']>[0]) {
@@ -819,20 +822,9 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     if (!this.options.onInputIntent || !this.navigator) return false;
     const ownerWindow = this.options.container.ownerDocument.defaultView;
     const devicePixelRatio = ownerWindow?.devicePixelRatio ?? 1;
-    const intent = commandForInput(readerPointerIntent(
-      event.x,
-      event.y,
-      Math.max(1, this.options.container.clientWidth * devicePixelRatio),
-      Math.max(1, this.options.container.clientHeight * devicePixelRatio),
-      this.navigator.readingProgression === 'rtl' ? 'rtl' : 'ltr',
-      this.preferences?.interaction.tapZones
-    ));
-    if (!intent) return true;
-    this.marks.tap(() => {
-      const x = event.x / Math.max(1, this.options.container.clientWidth * devicePixelRatio);
-      const y = event.y / Math.max(1, this.options.container.clientHeight * devicePixelRatio);
-      if (!contentTap(this.comfortInput?.(), this.currentContentDocument(), x, y)) void this.options.onInputIntent?.(intent);
-    });
+    const x = event.x / Math.max(1, this.options.container.clientWidth * devicePixelRatio);
+    const y = event.y / Math.max(1, this.options.container.clientHeight * devicePixelRatio);
+    this.marks.tap(() => this.dispatchTap(this.currentContentDocument(), x, y));
     return true;
   }
 

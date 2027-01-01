@@ -58,7 +58,8 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
     @Published private(set) var auto: IosReaderComfort.Auto = .off
     @Published var autoPanel = false
     private let turnClock = ErmaoShared.ComicTurnClock()
-    var scrolling: Bool { preferences.comicFlow == .scrolled }
+    private var automaticScroll: Bool?
+    var scrolling: Bool { automaticScroll ?? (preferences.comicFlow == .scrolled) }
     var speaking: Bool { false }
     var speed: Double { Double(preferences.comicScrollSpeed) }
     let speedRange: ClosedRange<Double> = {
@@ -226,26 +227,28 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
 
     func configureAuto(scroll: Bool, interval: Double, rate: Double) async -> Bool {
         guard controlReady else { return false }
-        var next = preferences
-        next.comicFlow = scroll ? .scrolled : .paginated
-        next.comicTurnSeconds = Int(interval)
-        next.comicScrollSpeed = Int(rate)
+        guard let next = preferences.automaticTiming(.comic, seconds: interval, speed: rate) else { return false }
         let reset = scroll != scrolling || interval != seconds
         if next != preferences {
             guard await applyControlPreferences(next) else { return false }
         }
         guard !Task.isCancelled, controlReady else { return false }
         if reset { turnClock.reset() }
-        start()
+        begin(scrolling: scroll)
         return true
     }
 
-    func start() {
+    func start() { begin(scrolling: scrolling) }
+
+    func begin(scrolling scroll: Bool) {
         guard controlReady else { return }
         activeControlPanel = nil
         controlsVisible = false
         autoPanel = false
         if guide != nil { endGuide() }
+        let changed = scrolling != scroll
+        automaticScroll = scroll
+        if changed { navigator?.redisplay(preferences.renderedForAutoRead(.comic, scrolling: scroll)) }
         auto = .running
     }
 
@@ -257,7 +260,10 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
 
     func stop() {
         turnClock.reset()
+        let changed = scrolling != (preferences.comicFlow == .scrolled)
+        automaticScroll = nil
         auto = .off
+        if changed { navigator?.redisplay(preferences) }
     }
 
     func runAutomatic() async {
@@ -513,7 +519,8 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
             if let guide { self.guide = IosComicGuide(page: guide.page, index: guide.index, point: guide.focus) }
             return
         }
-        if let navigator, !(await navigator.applyPreferences(updated)) { return }
+        if updated.comicFlow != preferences.comicFlow { stop() }
+        if let navigator, !(await navigator.applyPreferences(updated.renderedForAutoRead(.comic, scrolling: automaticScroll))) { return }
         guard value == landscape else { return }
         await keepPreferences(updated)
     }
@@ -529,6 +536,7 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
 
     func applyPreferences(_ updated: IosReaderPreferences, restoringDefaults: Bool = false) async -> Bool {
         guard restoringDefaults || canApplyControlPreferences(updated) else { return false }
+        if restoringDefaults || updated.comicFlow != preferences.comicFlow { stop() }
         if supportsComicQuality && updated.comicImageVariant != preferences.comicImageVariant {
             return await replaceRemotePublication(for: updated, restoringDefaults: restoringDefaults)
         }
@@ -551,10 +559,10 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
 
     private func applyLayout(_ updated: IosReaderPreferences, save: () -> Bool) async -> Bool {
         if let navigator {
-            guard await navigator.applyPreferences(updated) else { return false }
+            guard await navigator.applyPreferences(updated.renderedForAutoRead(.comic, scrolling: automaticScroll)) else { return false }
         }
         guard save() else {
-            _ = await navigator?.applyPreferences(preferences)
+            _ = await navigator?.applyPreferences(preferences.renderedForAutoRead(.comic, scrolling: automaticScroll))
             return false
         }
         await keepPreferences(updated)
@@ -585,7 +593,7 @@ final class IosComicReaderSession: NSObject, ReaderAutoOwner {
                 publication: opened.publication,
                 pages: pages,
                 initialLocation: currentLocation,
-                preferences: updated, singlePages: restoringDefaults ? [] : preferencesStore.singlePages
+                preferences: updated.renderedForAutoRead(.comic, scrolling: automaticScroll), singlePages: restoringDefaults ? [] : preferencesStore.singlePages
             )
             replacementNavigator.delivery = delivery
             guard await replacementNavigator.prepareCurrentPresentation() else {
@@ -961,29 +969,23 @@ extension IosComicReaderSession: IosComicNavigatorDelegate {
     }
 
     func handleTap(_ point: CGPoint, in size: CGSize) {
-        if guide == nil, comfort?.handleZone(x: point.x / max(1, size.width), y: point.y / max(1, size.height)) == true { return }
-        let action = tapAction(x: point.x / max(1, size.width), y: point.y / max(1, size.height))
-        switch action {
-        case "next" where guide != nil: stepGuide(forward: true)
-        case "previous" where guide != nil: stepGuide(forward: false)
-        case "next": Task { await goNext() }
-        case "previous": Task { await goPrevious() }
+        let x = Double(point.x / max(1, size.width))
+        let y = Double(point.y / max(1, size.height))
+        if guide == nil {
+            let action = inputBindings.tap(x: x, y: y)
+            Task { await performTap(action) }
+            return
+        }
+        switch inputBindings.guidedTap(x: x, y: y) {
+        case "next": stepGuide(forward: true)
+        case "previous": stepGuide(forward: false)
         default: controlsVisible.toggle()
         }
     }
 
     func isMenuTap(x: CGFloat, y: CGFloat) -> Bool {
         guard controlReady, activeControlPanel == nil, pageTarget == nil, guide == nil, auto != .running else { return false }
-        if let binding = comfort?.zoneAction(x: x, y: y) { return binding == "menu" }
-        return tapAction(x: x, y: y) == "controls"
-    }
-
-    private func tapAction(x: CGFloat, y: CGFloat) -> String {
-        ErmaoShared.ComicTapZones.shared.action(
-            x: Double(x), y: Double(y),
-            layout: preferences.comicTapLayout, zones: preferences.tapZones.rawValue, rtl: preferences.comicDirection == .rtl,
-            vertical: preferences.comicFlow == .paginated && preferences.comicVerticalPaging
-        )
+        return inputBindings.tap(x: Double(x), y: Double(y)) == "menu"
     }
 
     func comicNavigator(_ navigator: IosComicNavigatorViewController, didRequest navigation: IosComicNavigationRequest) {
@@ -998,12 +1000,6 @@ extension IosComicReaderSession: IosComicNavigatorDelegate {
             if guide != nil, activeControlPanel == nil, pageTarget == nil { endGuide(); return }
             activeControlPanel = nil
             controlsVisible = true
-        case .previous:
-            guard activeControlPanel == nil, preferences.keyboardPageTurn else { return }
-            Task { await goPrevious() }
-        case .next:
-            guard activeControlPanel == nil, preferences.keyboardPageTurn else { return }
-            Task { await goNext() }
         }
     }
 }

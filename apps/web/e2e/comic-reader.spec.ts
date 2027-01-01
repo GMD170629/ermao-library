@@ -558,7 +558,7 @@ test('comic keeps the selected physical page through spread, direction, fit and 
   await expectComicPixel(page, 1, [240, 128, 32, 255]);
   await page.locator('[data-comic-view="true"]').click();
   await page.getByRole('button', { name: '阅读设置', exact: true }).click();
-  await page.getByRole('button', { name: '排版', exact: true }).click();
+  await page.getByRole('button', { name: '阅读方式与页面', exact: true }).click();
   const choose = async (group: string, option: string) => {
     const button = page.getByRole('group', { name: group, exact: true })
       .getByRole('button', { name: option, exact: true });
@@ -567,12 +567,12 @@ test('comic keeps the selected physical page through spread, direction, fit and 
     await expect(button).toHaveAttribute('aria-pressed', 'true');
     await expect(button).toHaveCSS('outline-style', 'none');
   };
-  await choose('模式', '双页');
-  await choose('方向', '右至左');
+  await choose('页面', '双页');
+  await choose('阅读方向', '右至左');
   const current = page.locator('[data-comic-view="true"]');
   await expect(current.locator('img')).toHaveCount(2);
   await expectComicPixel(page, 1, [240, 128, 32, 255]);
-  await choose('模式', '单页');
+  await choose('页面', '单页');
   await expect(current.locator('[data-comic-page-index="1"]')).toBeVisible();
   const image = await current.locator('img').elementHandle();
   for (const fit of ['高度', '完整', '原始', '宽度']) {
@@ -611,7 +611,7 @@ test('comic fills the mobile reading area and keeps status and controls above th
   const consoleSurface = page.locator('[data-reader-console-surface]');
   await expect.poll(() => consoleSurface.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(844 - 34);
   await page.getByRole('button', { name: '阅读设置', exact: true }).click();
-  await page.getByRole('button', { name: '排版', exact: true }).click();
+  await page.getByRole('button', { name: '阅读方式与页面', exact: true }).click();
   await page.getByRole('group', { name: '阅读方式' }).getByRole('button', { name: '竖向连续' }).click();
   await page.getByRole('button', { name: '返回阅读设置' }).click();
   await page.getByRole('button', { name: '关闭面板', exact: true }).click();
@@ -820,10 +820,10 @@ test('comic RTL metadata, wide halves, trimming, manual pairing and portrait lay
   await expect(pageSlot(page, 0)).toBeVisible();
   await showComicControls(page);
   await comicButton(page, '阅读设置').click();
-  await comicButton(page, '排版').click();
-  const rtl = page.getByRole('group', { name: '方向' }).getByRole('button', { name: '右至左' });
+  await comicButton(page, '阅读方式与页面').click();
+  const rtl = page.getByRole('group', { name: '阅读方向' }).getByRole('button', { name: '右至左' });
   await expect(rtl).toHaveAttribute('aria-pressed', 'true');
-  await selectComicSetting(page, '模式', '双页');
+  await selectComicSetting(page, '页面', '双页');
   await selectComicSetting(page, '宽图阅读', '先右后左');
   await page.getByText('自动裁去黑白边', { exact: true }).click();
   await comicButton(page, '返回阅读设置').click();
@@ -1185,7 +1185,7 @@ test('comic scrolling after a mode change saves the line in a long image and res
   await expect(pageSlot(page, 0).locator('img')).toHaveJSProperty('naturalHeight', 4200);
   await showComicControls(page);
   await comicButton(page, '阅读设置').click();
-  await comicButton(page, '排版').click();
+  await comicButton(page, '阅读方式与页面').click();
   await selectComicSetting(page, '阅读方式', '竖向连续');
   await comicButton(page, '返回阅读设置').click();
   await comicButton(page, '关闭面板').click();
@@ -1324,9 +1324,11 @@ test('guided comic double tap selects the second page of a spread and restores t
   await page.setViewportSize({ width: 914, height: 411 });
   await showComicControls(page);
   await comicButton(page, '阅读设置').click();
+  await comicButton(page, '操作设置').click();
   await selectComicSetting(page, '双击操作', '逐格阅读');
-  await comicButton(page, '排版').click();
-  await selectComicSetting(page, '模式', '双页');
+  await comicButton(page, '返回阅读设置').click();
+  await comicButton(page, '阅读方式与页面').click();
+  await selectComicSetting(page, '页面', '双页');
   await comicButton(page, '返回阅读设置').click();
   await comicButton(page, '关闭面板').click();
   await expect(pageSlot(page, 1).locator('img')).toHaveJSProperty('naturalWidth', 320);
@@ -1347,7 +1349,7 @@ test('guided comic preserves the reading line in continuous mode when only the p
   await page.setViewportSize({ width: 450, height: 560 });
   await showComicControls(page);
   await comicButton(page, '阅读设置').click();
-  await comicButton(page, '排版').click();
+  await comicButton(page, '阅读方式与页面').click();
   await selectComicSetting(page, '阅读方式', '竖向连续');
   await comicButton(page, '返回阅读设置').click();
   await comicButton(page, '关闭面板').click();
@@ -1393,6 +1395,7 @@ test('guided comic supports opt-in double tap, two-finger overview, swipe and pi
   await installGuidedComic(page);
   await showComicControls(page);
   await comicButton(page, '阅读设置').click();
+  await comicButton(page, '操作设置').click();
   const choices = page.getByRole('group', { name: '双击操作' });
   await expect(choices.getByRole('button', { name: '关闭' })).toHaveAttribute('aria-pressed', 'true');
   await selectComicSetting(page, '双击操作', '逐格阅读');
@@ -1427,7 +1430,9 @@ test('comic double tap zoom anchors the touched detail and hands off only a new 
   await expectComicPixel(page, 0, [48, 96, 224, 255]);
   await showComicControls(page);
   await comicButton(page, '阅读设置').click();
+  await comicButton(page, '操作设置').click();
   await selectComicSetting(page, '双击操作', '放大');
+  await comicButton(page, '返回阅读设置').click();
   await comicButton(page, '关闭面板').click();
   await activeComic(page).click();
   const engine = page.locator('[data-reader-engine="comic-v3"]');
@@ -1891,7 +1896,9 @@ test('comic page actions keep zoom on a one-page original and use the actual del
   await expectComicPixel(page, 0, [240, 128, 32, 255]);
   await showComicControls(page);
   await comicButton(page, '阅读设置').click();
+  await comicButton(page, '操作设置').click();
   await selectComicSetting(page, '双击操作', '放大');
+  await comicButton(page, '返回阅读设置').click();
   await comicButton(page, '关闭面板').click();
   await activeComic(page).click();
   const slot = page.locator('[data-comic-spread-slot="current"]');
@@ -1999,7 +2006,7 @@ test('comic vertical pager, nine-zone taps, image filters and pause-on-touch aut
   await page.locator('[data-comic-continuous="true"]').click();
   await comicButton(page, '阅读设置').click();
   await comicButton(page, '自动阅读').click();
-  await expect(comicButton(page, '开始滚屏')).toBeVisible();
+  await expect(comicButton(page, '开始翻页')).toBeVisible();
 });
 
 test('comic strip keeps the visible pixels when a delayed image replaces a taller placeholder', async ({ page }) => {

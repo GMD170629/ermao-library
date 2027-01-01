@@ -60,6 +60,7 @@ struct IosPdfReaderView: View {
         }
         .onDisappear {
             session.interruptReading()
+            session.speech?.stop()
             UIApplication.shared.isIdleTimerDisabled = false
         }
         .onChange(of: scenePhase) { _, phase in

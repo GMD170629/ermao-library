@@ -5,6 +5,10 @@ export const READER_SETTINGS_CATALOG = {
       "zh-CN": "阅读引擎尚未就绪",
       "en-US": "The reader engine is not ready yet"
     },
+    "fixedTextSwipe": {
+      "zh-CN": "文本阅读始终支持滑动翻页。漫画和 PDF 的滑动设置会保留。",
+      "en-US": "Swipe is always on for text. Your swipe setting for comics and PDFs is preserved."
+    },
     "notImplemented": {
       "zh-CN": "当前平台尚未实现",
       "en-US": "Not implemented on this platform"
@@ -30,8 +34,8 @@ export const READER_SETTINGS_CATALOG = {
       "en-US": "Turn on Smart Optimization first"
     },
     "publisherStylesActive": {
-      "zh-CN": "出版方样式开启时由出版物控制",
-      "en-US": "Controlled by the publication while Publisher Styles is on"
+      "zh-CN": "关闭“出版方样式”后可调整",
+      "en-US": "Turn off Publisher Styles to adjust this setting."
     },
     "wakeLockUnavailable": {
       "zh-CN": "当前环境不支持保持屏幕唤醒",
@@ -54,20 +58,44 @@ export const READER_SETTINGS_CATALOG = {
       "en-US": "Vertical text uses scrolling mode"
     }
   },
+  "explainUnavailable": [
+    "fixedTextSwipe",
+    "scrollingMode",
+    "requiresDoubleSpread",
+    "optimizationDisabled",
+    "publisherStylesActive",
+    "verticalWritingMode"
+  ],
+  "panelVisibility": {
+    "autoPanelOnly": [
+      "comicTurnSeconds",
+      "comicScrollSpeed",
+      "pdfTurnSeconds",
+      "pdfScrollSpeed"
+    ],
+    "individualMargins": [
+      "marginTop",
+      "marginRight",
+      "marginBottom",
+      "marginLeft"
+    ],
+    "multipleColumns": [
+      "columnGap"
+    ],
+    "continuousComic": [
+      "comicStripInset",
+      "comicStripGap"
+    ]
+  },
   "availabilityRules": {
     "textLayout": [
       "customThemes",
       "imageFilter",
-      "localFonts",
-      "fineLineHeight",
-      "fineIndent",
-      "fineSpacing",
       "wordSpacing",
       "hyphens",
       "ligatures",
       "headingScale",
       "ruby",
-      "customMargins",
       "marginTop",
       "marginBottom",
       "marginLeft",
@@ -112,9 +140,6 @@ export const READER_SETTINGS_CATALOG = {
       "paragraphIndent",
       "paragraphSpacing",
       "textAlign",
-      "fineLineHeight",
-      "fineIndent",
-      "fineSpacing",
       "hyphens",
       "ligatures",
       "wordSpacing",
@@ -169,6 +194,33 @@ export const READER_SETTINGS_CATALOG = {
       "advanced": false
     },
     {
+      "id": "paragraph",
+      "panel": "appearance",
+      "label": {
+        "zh-CN": "段落与内容样式",
+        "en-US": "Paragraph and Content Styles"
+      },
+      "advanced": true
+    },
+    {
+      "id": "western",
+      "panel": "appearance",
+      "label": {
+        "zh-CN": "英文排版",
+        "en-US": "Latin text"
+      },
+      "advanced": true
+    },
+    {
+      "id": "measure",
+      "panel": "appearance",
+      "label": {
+        "zh-CN": "页边距与行宽",
+        "en-US": "Margins and line length"
+      },
+      "advanced": false
+    },
+    {
       "id": "comicAppearance",
       "panel": "appearance",
       "label": {
@@ -176,6 +228,15 @@ export const READER_SETTINGS_CATALOG = {
         "en-US": "Image Appearance"
       },
       "advanced": false
+    },
+    {
+      "id": "comicImage",
+      "panel": "appearance",
+      "label": {
+        "zh-CN": "漫画画面",
+        "en-US": "Comic Images"
+      },
+      "advanced": true
     },
     {
       "id": "pdfAppearance",
@@ -187,11 +248,11 @@ export const READER_SETTINGS_CATALOG = {
       "advanced": false
     },
     {
-      "id": "interface",
+      "id": "layout",
       "panel": "settings",
       "label": {
-        "zh-CN": "阅读界面",
-        "en-US": "Reader Interface"
+        "zh-CN": "阅读方式与页面",
+        "en-US": "Reading mode and pages"
       },
       "advanced": false
     },
@@ -199,17 +260,35 @@ export const READER_SETTINGS_CATALOG = {
       "id": "turning",
       "panel": "settings",
       "label": {
-        "zh-CN": "翻页设置",
-        "en-US": "Page Turning"
+        "zh-CN": "操作设置",
+        "en-US": "Controls"
       },
       "advanced": false
     },
     {
-      "id": "layout",
+      "id": "interface",
       "panel": "settings",
       "label": {
-        "zh-CN": "排版",
-        "en-US": "Layout"
+        "zh-CN": "状态栏信息",
+        "en-US": "Status bar"
+      },
+      "advanced": false
+    },
+    {
+      "id": "screen",
+      "panel": "settings",
+      "label": {
+        "zh-CN": "屏幕",
+        "en-US": "Screen"
+      },
+      "advanced": false
+    },
+    {
+      "id": "automatic",
+      "panel": "settings",
+      "label": {
+        "zh-CN": "自动阅读",
+        "en-US": "Auto-read"
       },
       "advanced": false
     },
@@ -232,58 +311,13 @@ export const READER_SETTINGS_CATALOG = {
       "advanced": false
     },
     {
-      "id": "textLayoutAdvanced",
-      "panel": "settings",
-      "label": {
-        "zh-CN": "文字排版",
-        "en-US": "Text Layout"
-      },
-      "advanced": true
-    },
-    {
-      "id": "paragraph",
-      "panel": "settings",
-      "label": {
-        "zh-CN": "段落与内容样式",
-        "en-US": "Paragraph and Content Styles"
-      },
-      "advanced": true
-    },
-    {
-      "id": "western",
-      "panel": "settings",
-      "label": {
-        "zh-CN": "英文排版",
-        "en-US": "Latin text"
-      },
-      "advanced": true
-    },
-    {
-      "id": "measure",
-      "panel": "settings",
-      "label": {
-        "zh-CN": "页边距与行宽",
-        "en-US": "Margins and line length"
-      },
-      "advanced": true
-    },
-    {
-      "id": "comicImage",
-      "panel": "settings",
-      "label": {
-        "zh-CN": "漫画画面",
-        "en-US": "Comic Images"
-      },
-      "advanced": true
-    },
-    {
       "id": "operations",
       "panel": "settings",
       "label": {
-        "zh-CN": "操作方式",
-        "en-US": "Controls"
+        "zh-CN": "换卷设置",
+        "en-US": "Volume navigation"
       },
-      "advanced": true
+      "advanced": false
     },
     {
       "id": "reset",
@@ -350,9 +384,9 @@ export const READER_SETTINGS_CATALOG = {
       "interaction.tapZones",
       "interaction.swipePageTurn",
       "interaction.keyboardPageTurn",
-      "interaction.keepScreenAwake",
       "epub.comfort.zones",
-      "epub.comfort.keys"
+      "epub.comfort.keys",
+      "epub.comfort.profiles"
     ],
     "status": [
       "display.progressStyle",
@@ -363,9 +397,116 @@ export const READER_SETTINGS_CATALOG = {
     "library": [
       "epub.personal.themes",
       "epub.personal.fonts"
+    ],
+    "screen": [
+      "interaction.keepScreenAwake"
     ]
   },
+  "tapLayouts": {
+    "horizontal": [
+      "back",
+      "menu",
+      "forward",
+      "back",
+      "menu",
+      "forward",
+      "back",
+      "menu",
+      "forward"
+    ],
+    "vertical": [
+      "previous",
+      "previous",
+      "previous",
+      "menu",
+      "menu",
+      "menu",
+      "next",
+      "next",
+      "next"
+    ],
+    "left": [
+      "next",
+      "previous",
+      "previous",
+      "next",
+      "menu",
+      "previous",
+      "next",
+      "next",
+      "next"
+    ],
+    "right": [
+      "previous",
+      "previous",
+      "next",
+      "previous",
+      "menu",
+      "next",
+      "next",
+      "next",
+      "next"
+    ],
+    "grid": [
+      "previous",
+      "previous",
+      "previous",
+      "back",
+      "menu",
+      "forward",
+      "next",
+      "next",
+      "next"
+    ],
+    "disabled": [
+      "menu",
+      "menu",
+      "menu",
+      "menu",
+      "menu",
+      "menu",
+      "menu",
+      "menu",
+      "menu"
+    ]
+  },
+  "pageTurnKeys": {
+    "ArrowLeft": "back",
+    "ArrowRight": "forward",
+    "PageUp": "previous",
+    "PageDown": "next",
+    "Space": "next",
+    "Shift+Space": "previous",
+    "Home": "first",
+    "End": "last"
+  },
+  "comicPageTurnKeys": {
+    "ArrowUp": "previous",
+    "ArrowDown": "next"
+  },
+  "bindingPaths": [
+    "interaction.tapZones",
+    "comic.tapLayout",
+    "interaction.keyboardPageTurn",
+    "epub.design.customMargins"
+  ],
   "optionGroups": {
+    "READER_KEY_NAVIGATION": [
+      {
+        "value": "first",
+        "label": {
+          "zh-CN": "返回第一页",
+          "en-US": "Go to first page"
+        }
+      },
+      {
+        "value": "last",
+        "label": {
+          "zh-CN": "转到最后一页",
+          "en-US": "Go to last page"
+        }
+      }
+    ],
     "READER_INPUT_ACTIONS": [
       {
         "value": "previous",
@@ -475,54 +616,61 @@ export const READER_SETTINGS_CATALOG = {
         }
       }
     ],
-    "READER_DEVICE_GROUPS": [
+    "READER_DEVICE_CATEGORIES": [
       {
-        "value": "text",
+        "value": "theme",
         "label": {
-          "zh-CN": "字体与段落",
-          "en-US": "Type and paragraphs"
+          "zh-CN": "主题与背景",
+          "en-US": "Theme and background"
         }
       },
       {
-        "value": "colors",
+        "value": "fonts",
         "label": {
-          "zh-CN": "主题与背景",
-          "en-US": "Theme and paper"
+          "zh-CN": "字体",
+          "en-US": "Fonts"
+        }
+      },
+      {
+        "value": "text",
+        "label": {
+          "zh-CN": "字号与排版",
+          "en-US": "Text size and typography"
+        }
+      },
+      {
+        "value": "layout",
+        "label": {
+          "zh-CN": "页边距与页面布局",
+          "en-US": "Margins and page layout"
         }
       },
       {
         "value": "mode",
         "label": {
-          "zh-CN": "阅读方式与方向",
-          "en-US": "Mode and direction"
-        }
-      },
-      {
-        "value": "width",
-        "label": {
-          "zh-CN": "页宽与分栏",
-          "en-US": "Width and columns"
-        }
-      },
-      {
-        "value": "margins",
-        "label": {
-          "zh-CN": "页边距",
-          "en-US": "Margins"
+          "zh-CN": "翻页方式",
+          "en-US": "Page turning"
         }
       },
       {
         "value": "controls",
         "label": {
-          "zh-CN": "点击与快捷键",
-          "en-US": "Taps and shortcuts"
+          "zh-CN": "手势与快捷键",
+          "en-US": "Gestures and shortcuts"
         }
       },
       {
         "value": "status",
         "label": {
-          "zh-CN": "状态栏",
-          "en-US": "Status bar"
+          "zh-CN": "阅读状态栏",
+          "en-US": "Reading status bar"
+        }
+      },
+      {
+        "value": "screen",
+        "label": {
+          "zh-CN": "保持屏幕唤醒",
+          "en-US": "Keep screen awake"
         }
       }
     ],
@@ -823,6 +971,13 @@ export const READER_SETTINGS_CATALOG = {
           "zh-CN": "宽",
           "en-US": "Wide"
         }
+      },
+      {
+        "value": "custom",
+        "label": {
+          "zh-CN": "自定义",
+          "en-US": "Custom"
+        }
       }
     ],
     "READER_PROGRESS_STYLE_OPTIONS": [
@@ -1016,36 +1171,6 @@ export const READER_SETTINGS_CATALOG = {
         }
       }
     ],
-    "READER_COMIC_TAP_LAYOUT_OPTIONS": [
-      {
-        "value": "edges",
-        "label": {
-          "zh-CN": "边缘",
-          "en-US": "Edges"
-        }
-      },
-      {
-        "value": "left",
-        "label": {
-          "zh-CN": "左手 L 形",
-          "en-US": "Left L"
-        }
-      },
-      {
-        "value": "right",
-        "label": {
-          "zh-CN": "右手 L 形",
-          "en-US": "Right L"
-        }
-      },
-      {
-        "value": "grid",
-        "label": {
-          "zh-CN": "九宫格",
-          "en-US": "Grid"
-        }
-      }
-    ],
     "READER_COMIC_DIRECTION_OPTIONS": [
       {
         "value": "ltr",
@@ -1112,38 +1237,15 @@ export const READER_SETTINGS_CATALOG = {
       {
         "value": "width",
         "label": {
-          "zh-CN": "宽度",
-          "en-US": "Width"
+          "zh-CN": "适合宽度",
+          "en-US": "Fit width"
         }
       },
       {
         "value": "page",
         "label": {
-          "zh-CN": "整页",
-          "en-US": "Full Page"
-        }
-      }
-    ],
-    "READER_TAP_ZONE_OPTIONS": [
-      {
-        "value": "standard",
-        "label": {
-          "zh-CN": "标准",
-          "en-US": "Standard"
-        }
-      },
-      {
-        "value": "reversed",
-        "label": {
-          "zh-CN": "反向",
-          "en-US": "Reversed"
-        }
-      },
-      {
-        "value": "disabled",
-        "label": {
-          "zh-CN": "关闭",
-          "en-US": "Off"
+          "zh-CN": "适合整页",
+          "en-US": "Fit page"
         }
       }
     ],
@@ -1319,6 +1421,57 @@ export const READER_SETTINGS_CATALOG = {
           "en-US": "Manual"
         }
       }
+    ],
+    "READER_TAP_PRESETS": [
+      {
+        "value": "standard",
+        "label": {
+          "zh-CN": "跟随阅读方式",
+          "en-US": "Follow reading mode"
+        }
+      },
+      {
+        "value": "horizontal",
+        "label": {
+          "zh-CN": "左右翻页",
+          "en-US": "Left and right"
+        }
+      },
+      {
+        "value": "vertical",
+        "label": {
+          "zh-CN": "上下翻页",
+          "en-US": "Top and bottom"
+        }
+      },
+      {
+        "value": "left",
+        "label": {
+          "zh-CN": "左手 L 形",
+          "en-US": "Left hand"
+        }
+      },
+      {
+        "value": "right",
+        "label": {
+          "zh-CN": "右手 L 形",
+          "en-US": "Right hand"
+        }
+      },
+      {
+        "value": "grid",
+        "label": {
+          "zh-CN": "九宫格",
+          "en-US": "Grid"
+        }
+      },
+      {
+        "value": "disabled",
+        "label": {
+          "zh-CN": "仅显示菜单",
+          "en-US": "Menu only"
+        }
+      }
     ]
   },
   "settings": [
@@ -1351,7 +1504,7 @@ export const READER_SETTINGS_CATALOG = {
       "path": "epub.fontSize",
       "control": "FontSize",
       "kind": "number",
-      "options": null,
+      "options": "READER_FONT_SIZE_OPTIONS",
       "formats": [
         "reflowable"
       ],
@@ -1360,6 +1513,7 @@ export const READER_SETTINGS_CATALOG = {
         30,
         1
       ],
+      "unit": "px",
       "sheet": ""
     },
     {
@@ -1392,23 +1546,6 @@ export const READER_SETTINGS_CATALOG = {
       "control": "FontFamily",
       "kind": "choice",
       "options": "READER_FONT_FAMILY_OPTIONS",
-      "formats": [
-        "reflowable"
-      ],
-      "limits": null,
-      "sheet": ""
-    },
-    {
-      "id": "localFonts",
-      "label": {
-        "zh-CN": "中英文字体",
-        "en-US": "Chinese and Latin fonts"
-      },
-      "section": "themeDetails",
-      "path": "epub.personal",
-      "control": "FontFamily",
-      "kind": "library",
-      "options": null,
       "formats": [
         "reflowable"
       ],
@@ -1469,59 +1606,6 @@ export const READER_SETTINGS_CATALOG = {
       "sheet": ""
     },
     {
-      "id": "speechSpeed",
-      "label": {
-        "zh-CN": "语速",
-        "en-US": "Speed"
-      },
-      "section": "speech",
-      "path": "speech.speed",
-      "control": null,
-      "kind": "stepper",
-      "options": null,
-      "formats": [
-        "reflowable",
-        "pdf"
-      ],
-      "limits": null,
-      "sheet": "speech"
-    },
-    {
-      "id": "speechVoice",
-      "label": {
-        "zh-CN": "音色",
-        "en-US": "Voice"
-      },
-      "section": "speech",
-      "path": "speech.voice",
-      "control": null,
-      "kind": "voice",
-      "options": null,
-      "formats": [
-        "reflowable",
-        "pdf"
-      ],
-      "limits": null,
-      "sheet": "speech"
-    },
-    {
-      "id": "quickFontSize",
-      "label": {
-        "zh-CN": "快捷字号",
-        "en-US": "Quick Font Size"
-      },
-      "section": "textAppearance",
-      "path": "epub.fontSize",
-      "control": "FontSize",
-      "kind": "choice",
-      "options": "READER_FONT_SIZE_OPTIONS",
-      "formats": [
-        "reflowable"
-      ],
-      "limits": null,
-      "sheet": "textAppearance"
-    },
-    {
       "id": "lineHeight",
       "label": {
         "zh-CN": "行距",
@@ -1530,7 +1614,7 @@ export const READER_SETTINGS_CATALOG = {
       "section": "textAppearance",
       "path": "epub.lineHeight",
       "control": "LineHeight",
-      "kind": "choice",
+      "kind": "number",
       "options": "READER_LINE_HEIGHT_OPTIONS",
       "formats": [
         "reflowable"
@@ -1538,8 +1622,9 @@ export const READER_SETTINGS_CATALOG = {
       "limits": [
         1.4,
         2.4,
-        0.1
+        0.05
       ],
+      "unit": "×",
       "sheet": "textAppearance"
     },
     {
@@ -1581,12 +1666,185 @@ export const READER_SETTINGS_CATALOG = {
       "sheet": "textAppearance"
     },
     {
+      "id": "preservePublisherStyles",
+      "label": {
+        "zh-CN": "出版方样式",
+        "en-US": "Publisher Styles"
+      },
+      "section": "paragraph",
+      "path": "epub.typography.preservePublisherStyles",
+      "control": "PublisherStyles",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "reflowable"
+      ],
+      "limits": null,
+      "sheet": "advanced"
+    },
+    {
+      "id": "paragraphIndent",
+      "label": {
+        "zh-CN": "段首缩进",
+        "en-US": "First-line Indent"
+      },
+      "section": "paragraph",
+      "path": "epub.typography.paragraphIndent",
+      "control": "ParagraphIndent",
+      "kind": "number",
+      "options": "READER_PARAGRAPH_INDENT_OPTIONS",
+      "formats": [
+        "reflowable"
+      ],
+      "limits": [
+        0,
+        4,
+        0.1
+      ],
+      "unit": "em",
+      "sheet": "advanced"
+    },
+    {
+      "id": "paragraphSpacing",
+      "label": {
+        "zh-CN": "段间距",
+        "en-US": "Paragraph Spacing"
+      },
+      "section": "paragraph",
+      "path": "epub.typography.paragraphSpacing",
+      "control": "ParagraphSpacing",
+      "kind": "number",
+      "options": "READER_PARAGRAPH_SPACING_OPTIONS",
+      "formats": [
+        "reflowable"
+      ],
+      "limits": [
+        0,
+        1.5,
+        0.1
+      ],
+      "unit": "em",
+      "sheet": "advanced"
+    },
+    {
+      "id": "textAlign",
+      "label": {
+        "zh-CN": "文本对齐",
+        "en-US": "Text Alignment"
+      },
+      "section": "paragraph",
+      "path": "epub.typography.textAlign",
+      "control": "TextAlignment",
+      "kind": "choice",
+      "options": "READER_TEXT_ALIGN_OPTIONS",
+      "formats": [
+        "reflowable"
+      ],
+      "limits": null,
+      "sheet": "advanced"
+    },
+    {
+      "id": "headingScale",
+      "label": {
+        "zh-CN": "标题字号比例",
+        "en-US": "Heading scale"
+      },
+      "section": "paragraph",
+      "path": "epub.design.headingScale",
+      "control": "TextDesign",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "reflowable"
+      ],
+      "limits": [
+        0,
+        null,
+        0.05
+      ],
+      "unit": "×",
+      "sheet": "advanced"
+    },
+    {
+      "id": "ruby",
+      "label": {
+        "zh-CN": "显示注音",
+        "en-US": "Show ruby text"
+      },
+      "section": "paragraph",
+      "path": "epub.design.ruby",
+      "control": "TextDesign",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "reflowable"
+      ],
+      "limits": null,
+      "sheet": "advanced"
+    },
+    {
+      "id": "wordSpacing",
+      "label": {
+        "zh-CN": "单词间距",
+        "en-US": "Word spacing"
+      },
+      "section": "western",
+      "path": "epub.design.wordSpacing",
+      "control": "TextDesign",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "reflowable"
+      ],
+      "limits": [
+        0,
+        null,
+        0.05
+      ],
+      "unit": "em",
+      "sheet": "advanced"
+    },
+    {
+      "id": "hyphens",
+      "label": {
+        "zh-CN": "自动断词",
+        "en-US": "Hyphenation"
+      },
+      "section": "western",
+      "path": "epub.design.hyphens",
+      "control": "TextDesign",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "reflowable"
+      ],
+      "limits": null,
+      "sheet": "advanced"
+    },
+    {
+      "id": "ligatures",
+      "label": {
+        "zh-CN": "字体连字",
+        "en-US": "Ligatures"
+      },
+      "section": "western",
+      "path": "epub.design.ligatures",
+      "control": "TextDesign",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "reflowable"
+      ],
+      "limits": null,
+      "sheet": "advanced"
+    },
+    {
       "id": "pageMargin",
       "label": {
         "zh-CN": "页边距",
         "en-US": "Page Margins"
       },
-      "section": "textAppearance",
+      "section": "measure",
       "path": "epub.pageMargin",
       "control": "PageMargins",
       "kind": "choice",
@@ -1595,7 +1853,95 @@ export const READER_SETTINGS_CATALOG = {
         "reflowable"
       ],
       "limits": null,
-      "sheet": "textAppearance"
+      "sheet": "measure"
+    },
+    {
+      "id": "marginTop",
+      "label": {
+        "zh-CN": "上边距",
+        "en-US": "Top"
+      },
+      "section": "measure",
+      "path": "epub.design.marginTop",
+      "control": "PageMargins",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "reflowable"
+      ],
+      "limits": [
+        0,
+        null,
+        2
+      ],
+      "unit": "px",
+      "sheet": "measure"
+    },
+    {
+      "id": "marginRight",
+      "label": {
+        "zh-CN": "右边距",
+        "en-US": "Right"
+      },
+      "section": "measure",
+      "path": "epub.design.marginRight",
+      "control": "PageMargins",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "reflowable"
+      ],
+      "limits": [
+        0,
+        null,
+        2
+      ],
+      "unit": "px",
+      "sheet": "measure"
+    },
+    {
+      "id": "marginBottom",
+      "label": {
+        "zh-CN": "下边距",
+        "en-US": "Bottom"
+      },
+      "section": "measure",
+      "path": "epub.design.marginBottom",
+      "control": "PageMargins",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "reflowable"
+      ],
+      "limits": [
+        0,
+        null,
+        2
+      ],
+      "unit": "px",
+      "sheet": "measure"
+    },
+    {
+      "id": "marginLeft",
+      "label": {
+        "zh-CN": "左边距",
+        "en-US": "Left"
+      },
+      "section": "measure",
+      "path": "epub.design.marginLeft",
+      "control": "PageMargins",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "reflowable"
+      ],
+      "limits": [
+        0,
+        null,
+        2
+      ],
+      "unit": "px",
+      "sheet": "measure"
     },
     {
       "id": "textPageWidth",
@@ -1603,7 +1949,7 @@ export const READER_SETTINGS_CATALOG = {
         "zh-CN": "页宽",
         "en-US": "Page Width"
       },
-      "section": "textAppearance",
+      "section": "measure",
       "path": "epub.pageWidth",
       "control": "PageWidth",
       "kind": "number",
@@ -1616,7 +1962,52 @@ export const READER_SETTINGS_CATALOG = {
         1350,
         10
       ],
-      "sheet": "textAppearance"
+      "unit": "px",
+      "sheet": "measure"
+    },
+    {
+      "id": "columnGap",
+      "label": {
+        "zh-CN": "双栏间距",
+        "en-US": "Column gap"
+      },
+      "section": "measure",
+      "path": "epub.design.columnGap",
+      "control": "PageMargins",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "reflowable"
+      ],
+      "limits": [
+        0,
+        null,
+        4
+      ],
+      "unit": "px",
+      "sheet": "measure"
+    },
+    {
+      "id": "optimalLineLength",
+      "label": {
+        "zh-CN": "每行字数",
+        "en-US": "Characters per line"
+      },
+      "section": "measure",
+      "path": "epub.design.optimalLineLength",
+      "control": "PageMargins",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "reflowable"
+      ],
+      "limits": [
+        0,
+        null,
+        1
+      ],
+      "unit": "",
+      "sheet": "measure"
     },
     {
       "id": "comicPageWidth",
@@ -1637,6 +2028,7 @@ export const READER_SETTINGS_CATALOG = {
         1350,
         10
       ],
+      "unit": "px",
       "sheet": "comicAppearance"
     },
     {
@@ -1661,496 +2053,6 @@ export const READER_SETTINGS_CATALOG = {
       "sheet": "comicAppearance"
     },
     {
-      "id": "pdfPageWidth",
-      "label": {
-        "zh-CN": "页宽",
-        "en-US": "Page Width"
-      },
-      "section": "pdfAppearance",
-      "path": "pdf.pageWidth",
-      "control": "PageWidth",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "pdf"
-      ],
-      "limits": [
-        600,
-        1350,
-        10
-      ],
-      "sheet": "pdfAppearance"
-    },
-    {
-      "id": "pdfPaper",
-      "label": {
-        "zh-CN": "纸面颜色",
-        "en-US": "Paper Color"
-      },
-      "section": "pdfAppearance",
-      "path": "pdf.paper",
-      "control": "PdfPaper",
-      "kind": "choice",
-      "options": "READER_PDF_PAPER_OPTIONS",
-      "formats": [
-        "pdf"
-      ],
-      "limits": null,
-      "sheet": "pdfAppearance"
-    },
-    {
-      "id": "pdfPreserveColors",
-      "label": {
-        "zh-CN": "保留彩色",
-        "en-US": "Preserve Colors"
-      },
-      "section": "pdfAppearance",
-      "path": "pdf.preserveColors",
-      "control": "PdfPreserveColors",
-      "kind": "toggle",
-      "options": null,
-      "formats": [
-        "pdf"
-      ],
-      "limits": null,
-      "sheet": "pdfAppearance"
-    },
-    {
-      "id": "pdfZoom",
-      "label": {
-        "zh-CN": "缩放",
-        "en-US": "Zoom"
-      },
-      "section": "pdfAppearance",
-      "path": "pdf.zoom",
-      "control": "PdfZoom",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "pdf"
-      ],
-      "limits": [
-        0.6,
-        5.0,
-        0.1
-      ],
-      "sheet": "pdfAppearance"
-    },
-    {
-      "id": "progressStyle",
-      "label": {
-        "zh-CN": "进度显示",
-        "en-US": "Progress Display"
-      },
-      "section": "interface",
-      "path": "display.progressStyle",
-      "control": "ProgressStyle",
-      "kind": "choice",
-      "options": "READER_PROGRESS_STYLE_OPTIONS",
-      "formats": [
-        "reflowable",
-        "comic",
-        "pdf"
-      ],
-      "limits": null,
-      "sheet": ""
-    },
-    {
-      "id": "showClock",
-      "label": {
-        "zh-CN": "常显时钟",
-        "en-US": "Always Show Clock"
-      },
-      "section": "interface",
-      "path": "display.showClock",
-      "control": "Clock",
-      "kind": "toggle",
-      "options": null,
-      "formats": [
-        "reflowable",
-        "comic",
-        "pdf"
-      ],
-      "limits": null,
-      "sheet": ""
-    },
-    {
-      "id": "statusItems",
-      "label": {
-        "zh-CN": "状态栏信息",
-        "en-US": "Status bar items"
-      },
-      "section": "interface",
-      "path": "epub.comfort",
-      "control": null,
-      "kind": "library",
-      "options": null,
-      "formats": [
-        "reflowable",
-        "comic",
-        "pdf"
-      ],
-      "limits": null,
-      "sheet": ""
-    },
-    {
-      "id": "keepScreenAwake",
-      "label": {
-        "zh-CN": "保持屏幕唤醒",
-        "en-US": "Keep Screen Awake"
-      },
-      "section": "interface",
-      "path": "interaction.keepScreenAwake",
-      "control": "KeepAwake",
-      "kind": "toggle",
-      "options": null,
-      "formats": [
-        "reflowable",
-        "comic",
-        "pdf"
-      ],
-      "limits": null,
-      "sheet": ""
-    },
-    {
-      "id": "comicDoubleTap",
-      "label": {
-        "zh-CN": "双击操作",
-        "en-US": "Double-tap Action"
-      },
-      "section": "turning",
-      "path": "",
-      "control": null,
-      "kind": "choice",
-      "options": "READER_COMIC_DOUBLE_TAP_OPTIONS",
-      "formats": [
-        "comic"
-      ],
-      "limits": null,
-      "sheet": ""
-    },
-    {
-      "id": "autoRead",
-      "label": {
-        "zh-CN": "自动阅读",
-        "en-US": "Auto-read"
-      },
-      "section": "turning",
-      "path": "",
-      "control": null,
-      "kind": "action",
-      "options": null,
-      "formats": [
-        "reflowable",
-        "comic",
-        "pdf"
-      ],
-      "limits": null,
-      "sheet": ""
-    },
-    {
-      "id": "epubAnimation",
-      "label": {
-        "zh-CN": "动画",
-        "en-US": "Animation"
-      },
-      "section": "turning",
-      "path": "epub.pageTurnAnimation",
-      "control": "CommandAnimation",
-      "kind": "choice",
-      "options": "READER_PAGE_TURN_ANIMATION_OPTIONS",
-      "formats": [
-        "reflowable"
-      ],
-      "limits": null,
-      "sheet": "turning"
-    },
-    {
-      "id": "comicAnimation",
-      "label": {
-        "zh-CN": "动画",
-        "en-US": "Animation"
-      },
-      "section": "turning",
-      "path": "comic.pageTurnAnimation",
-      "control": "CommandAnimation",
-      "kind": "choice",
-      "options": "READER_PAGE_TURN_ANIMATION_OPTIONS",
-      "formats": [
-        "comic"
-      ],
-      "limits": null,
-      "sheet": "turning"
-    },
-    {
-      "id": "tapZones",
-      "label": {
-        "zh-CN": "点击区域",
-        "en-US": "Tap Zones"
-      },
-      "section": "turning",
-      "path": "interaction.tapZones",
-      "control": "TapZones",
-      "kind": "choice",
-      "options": "READER_TAP_ZONE_OPTIONS",
-      "formats": [
-        "reflowable",
-        "comic",
-        "pdf"
-      ],
-      "limits": null,
-      "sheet": "turning"
-    },
-    {
-      "id": "inputBindings",
-      "label": {
-        "zh-CN": "自定义操作",
-        "en-US": "Custom controls"
-      },
-      "section": "turning",
-      "path": "epub.comfort",
-      "control": null,
-      "kind": "library",
-      "options": null,
-      "formats": [
-        "reflowable",
-        "comic",
-        "pdf"
-      ],
-      "limits": null,
-      "sheet": ""
-    },
-    {
-      "id": "swipePageTurn",
-      "label": {
-        "zh-CN": "滑动翻页",
-        "en-US": "Swipe to Turn Pages"
-      },
-      "section": "turning",
-      "path": "interaction.swipePageTurn",
-      "control": "Swipe",
-      "kind": "toggle",
-      "options": null,
-      "formats": [
-        "reflowable",
-        "comic",
-        "pdf"
-      ],
-      "limits": null,
-      "sheet": "turning"
-    },
-    {
-      "id": "textFlow",
-      "label": {
-        "zh-CN": "阅读方式",
-        "en-US": "Reading Mode"
-      },
-      "section": "layout",
-      "path": "epub.flow",
-      "control": "ReadingMode",
-      "kind": "choice",
-      "options": "READER_FLOW_OPTIONS",
-      "formats": [
-        "reflowable"
-      ],
-      "limits": null,
-      "sheet": "layout"
-    },
-    {
-      "id": "textSpread",
-      "label": {
-        "zh-CN": "页面",
-        "en-US": "Pages"
-      },
-      "section": "layout",
-      "path": "epub.spreadMode",
-      "control": "Spread",
-      "kind": "choice",
-      "options": "READER_TEXT_SPREAD_MODE_OPTIONS",
-      "formats": [
-        "reflowable"
-      ],
-      "limits": null,
-      "sheet": "layout"
-    },
-    {
-      "id": "comicFlow",
-      "label": {
-        "zh-CN": "阅读方式",
-        "en-US": "Reading Mode"
-      },
-      "section": "layout",
-      "path": "comic.flow",
-      "control": "ReadingMode",
-      "kind": "choice",
-      "options": "READER_COMIC_FLOW_OPTIONS",
-      "formats": [
-        "comic"
-      ],
-      "limits": null,
-      "sheet": "layout"
-    },
-    {
-      "id": "comicVerticalPaging",
-      "label": {
-        "zh-CN": "纵向逐页翻动",
-        "en-US": "Vertical page turns"
-      },
-      "section": "layout",
-      "path": "comic.verticalPaging",
-      "control": "ComicVerticalPaging",
-      "kind": "toggle",
-      "options": null,
-      "formats": [
-        "comic"
-      ],
-      "limits": null,
-      "sheet": "layout"
-    },
-    {
-      "id": "comicStripInset",
-      "label": {
-        "zh-CN": "条漫两侧留白",
-        "en-US": "Strip side margins"
-      },
-      "section": "comicAppearance",
-      "path": "comic.stripInset",
-      "control": "ComicStripInset",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "comic"
-      ],
-      "limits": [
-        0,
-        64,
-        2
-      ],
-      "sheet": "comicAppearance"
-    },
-    {
-      "id": "comicStripGap",
-      "label": {
-        "zh-CN": "条漫上下页距",
-        "en-US": "Strip page gap"
-      },
-      "section": "comicAppearance",
-      "path": "comic.stripGap",
-      "control": "ComicStripGap",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "comic"
-      ],
-      "limits": [
-        0,
-        80,
-        2
-      ],
-      "sheet": "comicAppearance"
-    },
-    {
-      "id": "comicTapLayout",
-      "label": {
-        "zh-CN": "漫画点击区域",
-        "en-US": "Comic tap layout"
-      },
-      "section": "turning",
-      "path": "comic.tapLayout",
-      "control": "ComicTapLayout",
-      "kind": "choice",
-      "options": "READER_COMIC_TAP_LAYOUT_OPTIONS",
-      "formats": [
-        "comic"
-      ],
-      "limits": null,
-      "sheet": "turning"
-    },
-    {
-      "id": "comicTurnSeconds",
-      "label": {
-        "zh-CN": "自动翻页间隔（秒）",
-        "en-US": "Page turn interval (s)"
-      },
-      "section": "turning",
-      "path": "comic.turnSeconds",
-      "control": "ComicTurnSeconds",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "comic"
-      ],
-      "limits": [
-        1,
-        120,
-        1
-      ],
-      "sheet": "turning"
-    },
-    {
-      "id": "comicScrollSpeed",
-      "label": {
-        "zh-CN": "自动滚动速度（每秒像素）",
-        "en-US": "Scroll speed (px/s)"
-      },
-      "section": "turning",
-      "path": "comic.scrollSpeed",
-      "control": "ComicScrollSpeed",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "comic"
-      ],
-      "limits": [
-        5,
-        300,
-        1
-      ],
-      "sheet": "turning"
-    },
-    {
-      "id": "pdfTurnSeconds",
-      "label": {
-        "zh-CN": "自动翻页间隔（秒）",
-        "en-US": "Page turn interval (s)"
-      },
-      "section": "turning",
-      "path": "pdf.turnSeconds",
-      "control": "PdfTurnSeconds",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "pdf"
-      ],
-      "limits": [
-        1,
-        120,
-        1
-      ],
-      "sheet": "turning"
-    },
-    {
-      "id": "pdfScrollSpeed",
-      "label": {
-        "zh-CN": "自动滚动速度（每秒像素）",
-        "en-US": "Scroll speed (px/s)"
-      },
-      "section": "turning",
-      "path": "pdf.scrollSpeed",
-      "control": "PdfScrollSpeed",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "pdf"
-      ],
-      "limits": [
-        5,
-        300,
-        1
-      ],
-      "sheet": "turning"
-    },
-    {
       "id": "comicBrightness",
       "label": {
         "zh-CN": "画面亮度（%）",
@@ -2169,6 +2071,7 @@ export const READER_SETTINGS_CATALOG = {
         180,
         5
       ],
+      "unit": "%",
       "sheet": "comicAppearance"
     },
     {
@@ -2190,6 +2093,51 @@ export const READER_SETTINGS_CATALOG = {
         220,
         5
       ],
+      "unit": "%",
+      "sheet": "comicAppearance"
+    },
+    {
+      "id": "comicStripInset",
+      "label": {
+        "zh-CN": "条漫两侧留白",
+        "en-US": "Strip side margins"
+      },
+      "section": "comicAppearance",
+      "path": "comic.stripInset",
+      "control": "ComicStripInset",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": [
+        0,
+        64,
+        2
+      ],
+      "unit": "px",
+      "sheet": "comicAppearance"
+    },
+    {
+      "id": "comicStripGap",
+      "label": {
+        "zh-CN": "条漫上下页距",
+        "en-US": "Strip page gap"
+      },
+      "section": "comicAppearance",
+      "path": "comic.stripGap",
+      "control": "ComicStripGap",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": [
+        0,
+        80,
+        2
+      ],
+      "unit": "px",
       "sheet": "comicAppearance"
     },
     {
@@ -2244,16 +2192,16 @@ export const READER_SETTINGS_CATALOG = {
       "sheet": "advanced"
     },
     {
-      "id": "comicSkipRead",
+      "id": "comicQuality",
       "label": {
-        "zh-CN": "换卷时跳过已读完的卷",
-        "en-US": "Skip finished volumes"
+        "zh-CN": "画质",
+        "en-US": "Image Quality"
       },
-      "section": "operations",
-      "path": "comic.skipRead",
-      "control": "ComicSkipRead",
-      "kind": "toggle",
-      "options": null,
+      "section": "comicImage",
+      "path": "comic.imageVariant",
+      "control": "ComicQuality",
+      "kind": "choice",
+      "options": "READER_COMIC_IMAGE_VARIANT_OPTIONS",
       "formats": [
         "comic"
       ],
@@ -2261,27 +2209,223 @@ export const READER_SETTINGS_CATALOG = {
       "sheet": "advanced"
     },
     {
-      "id": "comicSkipDuplicates",
+      "id": "pdfFit",
       "label": {
-        "zh-CN": "换卷时跳过重复卷号",
-        "en-US": "Skip duplicate volume numbers"
+        "zh-CN": "页面适配",
+        "en-US": "Fit page to"
       },
-      "section": "operations",
-      "path": "comic.skipDuplicates",
-      "control": "ComicSkipDuplicates",
+      "section": "pdfAppearance",
+      "path": "pdf.fit",
+      "control": "PdfFit",
+      "kind": "choice",
+      "options": "READER_PDF_FIT_OPTIONS",
+      "formats": [
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "pdfAppearance"
+    },
+    {
+      "id": "pdfZoom",
+      "label": {
+        "zh-CN": "缩放",
+        "en-US": "Zoom"
+      },
+      "section": "pdfAppearance",
+      "path": "pdf.zoom",
+      "control": "PdfZoom",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": [
+        0.6,
+        5.0,
+        0.1
+      ],
+      "sheet": "pdfAppearance"
+    },
+    {
+      "id": "pdfPageWidth",
+      "label": {
+        "zh-CN": "页宽",
+        "en-US": "Page Width"
+      },
+      "section": "pdfAppearance",
+      "path": "pdf.pageWidth",
+      "control": "PageWidth",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": [
+        600,
+        1350,
+        10
+      ],
+      "unit": "px",
+      "sheet": "pdfAppearance"
+    },
+    {
+      "id": "pdfPaper",
+      "label": {
+        "zh-CN": "纸面颜色",
+        "en-US": "Paper Color"
+      },
+      "section": "pdfAppearance",
+      "path": "pdf.paper",
+      "control": "PdfPaper",
+      "kind": "choice",
+      "options": "READER_PDF_PAPER_OPTIONS",
+      "formats": [
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "pdfAppearance"
+    },
+    {
+      "id": "pdfPreserveColors",
+      "label": {
+        "zh-CN": "保留彩色",
+        "en-US": "Preserve Colors"
+      },
+      "section": "pdfAppearance",
+      "path": "pdf.preserveColors",
+      "control": "PdfPreserveColors",
       "kind": "toggle",
       "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "pdfAppearance"
+    },
+    {
+      "id": "textFlow",
+      "label": {
+        "zh-CN": "阅读方式",
+        "en-US": "Reading Mode"
+      },
+      "section": "layout",
+      "path": "epub.flow",
+      "control": "ReadingMode",
+      "kind": "choice",
+      "options": "READER_FLOW_OPTIONS",
+      "formats": [
+        "reflowable"
+      ],
+      "limits": null,
+      "sheet": "layout"
+    },
+    {
+      "id": "comicFlow",
+      "label": {
+        "zh-CN": "阅读方式",
+        "en-US": "Reading Mode"
+      },
+      "section": "layout",
+      "path": "comic.flow",
+      "control": "ReadingMode",
+      "kind": "choice",
+      "options": "READER_COMIC_FLOW_OPTIONS",
       "formats": [
         "comic"
       ],
       "limits": null,
-      "sheet": "advanced"
+      "sheet": "layout"
+    },
+    {
+      "id": "pdfFlow",
+      "label": {
+        "zh-CN": "阅读方式",
+        "en-US": "Reading Mode"
+      },
+      "section": "layout",
+      "path": "pdf.flow",
+      "control": "PdfFlow",
+      "kind": "choice",
+      "options": "READER_PDF_FLOW_OPTIONS",
+      "formats": [
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "layout"
+    },
+    {
+      "id": "textWritingMode",
+      "label": {
+        "zh-CN": "排版方向",
+        "en-US": "Writing Direction"
+      },
+      "section": "layout",
+      "path": "epub.writingMode",
+      "control": "WritingMode",
+      "kind": "choice",
+      "options": "READER_WRITING_MODE_OPTIONS",
+      "formats": [
+        "reflowable"
+      ],
+      "limits": null,
+      "sheet": "layout"
+    },
+    {
+      "id": "textReadingProgression",
+      "label": {
+        "zh-CN": "阅读方向",
+        "en-US": "Reading Direction"
+      },
+      "section": "layout",
+      "path": "epub.readingProgression",
+      "control": "ReadingProgression",
+      "kind": "choice",
+      "options": "READER_READING_PROGRESSION_OPTIONS",
+      "formats": [
+        "reflowable"
+      ],
+      "limits": null,
+      "sheet": "layout"
+    },
+    {
+      "id": "comicDirection",
+      "label": {
+        "zh-CN": "阅读方向",
+        "en-US": "Reading direction"
+      },
+      "section": "layout",
+      "path": "comic.direction",
+      "control": "ComicDirection",
+      "kind": "choice",
+      "options": "READER_COMIC_DIRECTION_OPTIONS",
+      "formats": [
+        "comic"
+      ],
+      "limits": null,
+      "sheet": "layout"
+    },
+    {
+      "id": "textSpread",
+      "label": {
+        "zh-CN": "页面",
+        "en-US": "Pages"
+      },
+      "section": "layout",
+      "path": "epub.spreadMode",
+      "control": "Spread",
+      "kind": "choice",
+      "options": "READER_TEXT_SPREAD_MODE_OPTIONS",
+      "formats": [
+        "reflowable"
+      ],
+      "limits": null,
+      "sheet": "layout"
     },
     {
       "id": "comicSpread",
       "label": {
-        "zh-CN": "模式",
-        "en-US": "Mode"
+        "zh-CN": "页面",
+        "en-US": "Pages"
       },
       "section": "layout",
       "path": "comic.spreadMode",
@@ -2295,16 +2439,50 @@ export const READER_SETTINGS_CATALOG = {
       "sheet": "layout"
     },
     {
-      "id": "comicDirection",
+      "id": "epubAnimation",
       "label": {
-        "zh-CN": "方向",
-        "en-US": "Direction"
+        "zh-CN": "翻页动画",
+        "en-US": "Page turn animation"
       },
       "section": "layout",
-      "path": "comic.direction",
-      "control": "ComicDirection",
+      "path": "epub.pageTurnAnimation",
+      "control": "CommandAnimation",
       "kind": "choice",
-      "options": "READER_COMIC_DIRECTION_OPTIONS",
+      "options": "READER_PAGE_TURN_ANIMATION_OPTIONS",
+      "formats": [
+        "reflowable"
+      ],
+      "limits": null,
+      "sheet": "layout"
+    },
+    {
+      "id": "comicAnimation",
+      "label": {
+        "zh-CN": "翻页动画",
+        "en-US": "Page turn animation"
+      },
+      "section": "layout",
+      "path": "comic.pageTurnAnimation",
+      "control": "CommandAnimation",
+      "kind": "choice",
+      "options": "READER_PAGE_TURN_ANIMATION_OPTIONS",
+      "formats": [
+        "comic"
+      ],
+      "limits": null,
+      "sheet": "layout"
+    },
+    {
+      "id": "comicVerticalPaging",
+      "label": {
+        "zh-CN": "纵向逐页翻动",
+        "en-US": "Vertical page turns"
+      },
+      "section": "layout",
+      "path": "comic.verticalPaging",
+      "control": "ComicVerticalPaging",
+      "kind": "toggle",
+      "options": null,
       "formats": [
         "comic"
       ],
@@ -2397,23 +2575,6 @@ export const READER_SETTINGS_CATALOG = {
       "sheet": "layout"
     },
     {
-      "id": "pdfFlow",
-      "label": {
-        "zh-CN": "阅读方式",
-        "en-US": "Reading Mode"
-      },
-      "section": "layout",
-      "path": "pdf.flow",
-      "control": "PdfFlow",
-      "kind": "choice",
-      "options": "READER_PDF_FLOW_OPTIONS",
-      "formats": [
-        "pdf"
-      ],
-      "limits": null,
-      "sheet": "layout"
-    },
-    {
       "id": "pdfLockHorizontal",
       "label": {
         "zh-CN": "锁定横向滚动",
@@ -2424,23 +2585,6 @@ export const READER_SETTINGS_CATALOG = {
       "control": "PdfLockHorizontal",
       "kind": "toggle",
       "options": null,
-      "formats": [
-        "pdf"
-      ],
-      "limits": null,
-      "sheet": "layout"
-    },
-    {
-      "id": "pdfFit",
-      "label": {
-        "zh-CN": "适配",
-        "en-US": "Fit"
-      },
-      "section": "layout",
-      "path": "pdf.fit",
-      "control": "PdfFit",
-      "kind": "choice",
-      "options": "READER_PDF_FIT_OPTIONS",
       "formats": [
         "pdf"
       ],
@@ -2500,6 +2644,7 @@ export const READER_SETTINGS_CATALOG = {
         40,
         1
       ],
+      "unit": "%",
       "sheet": "layout"
     },
     {
@@ -2521,6 +2666,7 @@ export const READER_SETTINGS_CATALOG = {
         40,
         1
       ],
+      "unit": "%",
       "sheet": "layout"
     },
     {
@@ -2542,6 +2688,7 @@ export const READER_SETTINGS_CATALOG = {
         40,
         1
       ],
+      "unit": "%",
       "sheet": "layout"
     },
     {
@@ -2563,7 +2710,316 @@ export const READER_SETTINGS_CATALOG = {
         40,
         1
       ],
+      "unit": "%",
       "sheet": "layout"
+    },
+    {
+      "id": "inputBindings",
+      "label": {
+        "zh-CN": "自定义操作",
+        "en-US": "Custom controls"
+      },
+      "section": "turning",
+      "path": "epub.comfort",
+      "control": null,
+      "kind": "library",
+      "options": null,
+      "formats": [
+        "reflowable",
+        "comic",
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "turning"
+    },
+    {
+      "id": "comicDoubleTap",
+      "label": {
+        "zh-CN": "双击操作",
+        "en-US": "Double-tap Action"
+      },
+      "section": "turning",
+      "path": "",
+      "control": null,
+      "kind": "choice",
+      "options": "READER_COMIC_DOUBLE_TAP_OPTIONS",
+      "formats": [
+        "comic"
+      ],
+      "limits": null,
+      "sheet": "turning"
+    },
+    {
+      "id": "swipePageTurn",
+      "label": {
+        "zh-CN": "滑动翻页",
+        "en-US": "Swipe to Turn Pages"
+      },
+      "section": "turning",
+      "path": "interaction.swipePageTurn",
+      "control": "Swipe",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "reflowable",
+        "comic",
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "turning"
+    },
+    {
+      "id": "volumeKeyPageTurn",
+      "label": {
+        "zh-CN": "音量键翻页",
+        "en-US": "Volume Key Page Turning"
+      },
+      "section": "turning",
+      "path": "interaction.volumeKeyPageTurn",
+      "control": "VolumeKeys",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "reflowable",
+        "comic",
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "turning"
+    },
+    {
+      "id": "progressStyle",
+      "label": {
+        "zh-CN": "阅读进度",
+        "en-US": "Reading progress"
+      },
+      "section": "interface",
+      "path": "display.progressStyle",
+      "control": "ProgressStyle",
+      "kind": "choice",
+      "options": "READER_PROGRESS_STYLE_OPTIONS",
+      "formats": [
+        "reflowable",
+        "comic",
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "interface"
+    },
+    {
+      "id": "showClock",
+      "label": {
+        "zh-CN": "时钟",
+        "en-US": "Clock"
+      },
+      "section": "interface",
+      "path": "display.showClock",
+      "control": "Clock",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "reflowable",
+        "comic",
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "interface"
+    },
+    {
+      "id": "showTitle",
+      "label": {
+        "zh-CN": "书名",
+        "en-US": "Book title"
+      },
+      "section": "interface",
+      "path": "epub.comfort.showTitle",
+      "control": null,
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "reflowable",
+        "comic",
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "interface"
+    },
+    {
+      "id": "showChapter",
+      "label": {
+        "zh-CN": "章节",
+        "en-US": "Chapter"
+      },
+      "section": "interface",
+      "path": "epub.comfort.showChapter",
+      "control": null,
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "reflowable",
+        "comic",
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "interface"
+    },
+    {
+      "id": "keepScreenAwake",
+      "label": {
+        "zh-CN": "保持屏幕唤醒",
+        "en-US": "Keep Screen Awake"
+      },
+      "section": "screen",
+      "path": "interaction.keepScreenAwake",
+      "control": "KeepAwake",
+      "kind": "toggle",
+      "options": null,
+      "formats": [
+        "reflowable",
+        "comic",
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": ""
+    },
+    {
+      "id": "autoRead",
+      "label": {
+        "zh-CN": "自动阅读",
+        "en-US": "Auto-read"
+      },
+      "section": "automatic",
+      "path": "",
+      "control": null,
+      "kind": "action",
+      "options": null,
+      "formats": [
+        "reflowable",
+        "comic",
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": ""
+    },
+    {
+      "id": "comicTurnSeconds",
+      "label": {
+        "zh-CN": "自动翻页间隔（秒）",
+        "en-US": "Page turn interval (s)"
+      },
+      "section": "automatic",
+      "path": "comic.turnSeconds",
+      "control": "ComicTurnSeconds",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": [
+        1,
+        120,
+        1
+      ],
+      "sheet": ""
+    },
+    {
+      "id": "comicScrollSpeed",
+      "label": {
+        "zh-CN": "自动滚动速度（每秒像素）",
+        "en-US": "Scroll speed (px/s)"
+      },
+      "section": "automatic",
+      "path": "comic.scrollSpeed",
+      "control": "ComicScrollSpeed",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "comic"
+      ],
+      "limits": [
+        5,
+        300,
+        1
+      ],
+      "sheet": ""
+    },
+    {
+      "id": "pdfTurnSeconds",
+      "label": {
+        "zh-CN": "自动翻页间隔（秒）",
+        "en-US": "Page turn interval (s)"
+      },
+      "section": "automatic",
+      "path": "pdf.turnSeconds",
+      "control": "PdfTurnSeconds",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": [
+        1,
+        120,
+        1
+      ],
+      "sheet": ""
+    },
+    {
+      "id": "pdfScrollSpeed",
+      "label": {
+        "zh-CN": "自动滚动速度（每秒像素）",
+        "en-US": "Scroll speed (px/s)"
+      },
+      "section": "automatic",
+      "path": "pdf.scrollSpeed",
+      "control": "PdfScrollSpeed",
+      "kind": "number",
+      "options": null,
+      "formats": [
+        "pdf"
+      ],
+      "limits": [
+        5,
+        300,
+        1
+      ],
+      "sheet": ""
+    },
+    {
+      "id": "speechSpeed",
+      "label": {
+        "zh-CN": "语速",
+        "en-US": "Speed"
+      },
+      "section": "speech",
+      "path": "speech.speed",
+      "control": null,
+      "kind": "stepper",
+      "options": null,
+      "formats": [
+        "reflowable",
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "speech"
+    },
+    {
+      "id": "speechVoice",
+      "label": {
+        "zh-CN": "音色",
+        "en-US": "Voice"
+      },
+      "section": "speech",
+      "path": "speech.voice",
+      "control": null,
+      "kind": "voice",
+      "options": null,
+      "formats": [
+        "reflowable",
+        "pdf"
+      ],
+      "limits": null,
+      "sheet": "speech"
     },
     {
       "id": "optimization",
@@ -2617,479 +3073,38 @@ export const READER_SETTINGS_CATALOG = {
       "sheet": "optimization"
     },
     {
-      "id": "textReadingProgression",
+      "id": "comicSkipRead",
       "label": {
-        "zh-CN": "阅读方向",
-        "en-US": "Reading Direction"
+        "zh-CN": "换卷时跳过已读完的卷",
+        "en-US": "Skip finished volumes"
       },
-      "section": "textLayoutAdvanced",
-      "path": "epub.readingProgression",
-      "control": "ReadingProgression",
-      "kind": "choice",
-      "options": "READER_READING_PROGRESSION_OPTIONS",
-      "formats": [
-        "reflowable"
-      ],
-      "limits": null,
-      "sheet": "advanced"
-    },
-    {
-      "id": "textWritingMode",
-      "label": {
-        "zh-CN": "排版方向",
-        "en-US": "Writing Direction"
-      },
-      "section": "textLayoutAdvanced",
-      "path": "epub.writingMode",
-      "control": "WritingMode",
-      "kind": "choice",
-      "options": "READER_WRITING_MODE_OPTIONS",
-      "formats": [
-        "reflowable"
-      ],
-      "limits": null,
-      "sheet": "advanced"
-    },
-    {
-      "id": "fineLineHeight",
-      "label": {
-        "zh-CN": "行距微调",
-        "en-US": "Line height"
-      },
-      "section": "paragraph",
-      "path": "epub.lineHeight",
-      "control": "LineHeight",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "reflowable"
-      ],
-      "limits": [
-        1.4,
-        2.4,
-        0.05
-      ],
-      "unit": "×",
-      "sheet": "advanced"
-    },
-    {
-      "id": "paragraphIndent",
-      "label": {
-        "zh-CN": "段首缩进",
-        "en-US": "First-line Indent"
-      },
-      "section": "paragraph",
-      "path": "epub.typography.paragraphIndent",
-      "control": "ParagraphIndent",
-      "kind": "choice",
-      "options": "READER_PARAGRAPH_INDENT_OPTIONS",
-      "formats": [
-        "reflowable"
-      ],
-      "limits": [
-        0,
-        4,
-        0.1
-      ],
-      "sheet": "advanced"
-    },
-    {
-      "id": "fineIndent",
-      "label": {
-        "zh-CN": "缩进微调",
-        "en-US": "First-line indent"
-      },
-      "section": "paragraph",
-      "path": "epub.typography.paragraphIndent",
-      "control": "ParagraphIndent",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "reflowable"
-      ],
-      "limits": [
-        0,
-        4,
-        0.1
-      ],
-      "unit": "em",
-      "sheet": "advanced"
-    },
-    {
-      "id": "paragraphSpacing",
-      "label": {
-        "zh-CN": "段间距",
-        "en-US": "Paragraph Spacing"
-      },
-      "section": "paragraph",
-      "path": "epub.typography.paragraphSpacing",
-      "control": "ParagraphSpacing",
-      "kind": "choice",
-      "options": "READER_PARAGRAPH_SPACING_OPTIONS",
-      "formats": [
-        "reflowable"
-      ],
-      "limits": [
-        0,
-        1.5,
-        0.1
-      ],
-      "sheet": "advanced"
-    },
-    {
-      "id": "fineSpacing",
-      "label": {
-        "zh-CN": "段距微调",
-        "en-US": "Paragraph spacing"
-      },
-      "section": "paragraph",
-      "path": "epub.typography.paragraphSpacing",
-      "control": "ParagraphSpacing",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "reflowable"
-      ],
-      "limits": [
-        0,
-        1.5,
-        0.1
-      ],
-      "unit": "em",
-      "sheet": "advanced"
-    },
-    {
-      "id": "textAlign",
-      "label": {
-        "zh-CN": "文本对齐",
-        "en-US": "Text Alignment"
-      },
-      "section": "paragraph",
-      "path": "epub.typography.textAlign",
-      "control": "TextAlignment",
-      "kind": "choice",
-      "options": "READER_TEXT_ALIGN_OPTIONS",
-      "formats": [
-        "reflowable"
-      ],
-      "limits": null,
-      "sheet": "advanced"
-    },
-    {
-      "id": "wordSpacing",
-      "label": {
-        "zh-CN": "单词间距",
-        "en-US": "Word spacing"
-      },
-      "section": "western",
-      "path": "epub.design.wordSpacing",
-      "control": "TextDesign",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "reflowable"
-      ],
-      "limits": [
-        0,
-        null,
-        0.05
-      ],
-      "unit": "em",
-      "sheet": "advanced"
-    },
-    {
-      "id": "hyphens",
-      "label": {
-        "zh-CN": "自动断词",
-        "en-US": "Hyphenation"
-      },
-      "section": "western",
-      "path": "epub.design.hyphens",
-      "control": "TextDesign",
+      "section": "operations",
+      "path": "comic.skipRead",
+      "control": "ComicSkipRead",
       "kind": "toggle",
       "options": null,
-      "formats": [
-        "reflowable"
-      ],
-      "limits": null,
-      "sheet": "advanced"
-    },
-    {
-      "id": "ligatures",
-      "label": {
-        "zh-CN": "字体连字",
-        "en-US": "Ligatures"
-      },
-      "section": "western",
-      "path": "epub.design.ligatures",
-      "control": "TextDesign",
-      "kind": "toggle",
-      "options": null,
-      "formats": [
-        "reflowable"
-      ],
-      "limits": null,
-      "sheet": "advanced"
-    },
-    {
-      "id": "headingScale",
-      "label": {
-        "zh-CN": "标题字号比例",
-        "en-US": "Heading scale"
-      },
-      "section": "paragraph",
-      "path": "epub.design.headingScale",
-      "control": "TextDesign",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "reflowable"
-      ],
-      "limits": [
-        0,
-        null,
-        0.05
-      ],
-      "unit": "×",
-      "sheet": "advanced"
-    },
-    {
-      "id": "ruby",
-      "label": {
-        "zh-CN": "显示注音",
-        "en-US": "Show ruby text"
-      },
-      "section": "paragraph",
-      "path": "epub.design.ruby",
-      "control": "TextDesign",
-      "kind": "toggle",
-      "options": null,
-      "formats": [
-        "reflowable"
-      ],
-      "limits": null,
-      "sheet": "advanced"
-    },
-    {
-      "id": "customMargins",
-      "label": {
-        "zh-CN": "分开调整四边",
-        "en-US": "Adjust each margin"
-      },
-      "section": "measure",
-      "path": "epub.design.customMargins",
-      "control": "PageMargins",
-      "kind": "toggle",
-      "options": null,
-      "formats": [
-        "reflowable"
-      ],
-      "limits": null,
-      "sheet": "advanced"
-    },
-    {
-      "id": "marginTop",
-      "label": {
-        "zh-CN": "上边距",
-        "en-US": "Top"
-      },
-      "section": "measure",
-      "path": "epub.design.marginTop",
-      "control": "PageMargins",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "reflowable"
-      ],
-      "limits": [
-        0,
-        null,
-        2
-      ],
-      "unit": "px",
-      "sheet": "advanced"
-    },
-    {
-      "id": "marginBottom",
-      "label": {
-        "zh-CN": "下边距",
-        "en-US": "Bottom"
-      },
-      "section": "measure",
-      "path": "epub.design.marginBottom",
-      "control": "PageMargins",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "reflowable"
-      ],
-      "limits": [
-        0,
-        null,
-        2
-      ],
-      "unit": "px",
-      "sheet": "advanced"
-    },
-    {
-      "id": "marginLeft",
-      "label": {
-        "zh-CN": "左边距",
-        "en-US": "Left"
-      },
-      "section": "measure",
-      "path": "epub.design.marginLeft",
-      "control": "PageMargins",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "reflowable"
-      ],
-      "limits": [
-        0,
-        null,
-        2
-      ],
-      "unit": "px",
-      "sheet": "advanced"
-    },
-    {
-      "id": "marginRight",
-      "label": {
-        "zh-CN": "右边距",
-        "en-US": "Right"
-      },
-      "section": "measure",
-      "path": "epub.design.marginRight",
-      "control": "PageMargins",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "reflowable"
-      ],
-      "limits": [
-        0,
-        null,
-        2
-      ],
-      "unit": "px",
-      "sheet": "advanced"
-    },
-    {
-      "id": "columnGap",
-      "label": {
-        "zh-CN": "双栏间距",
-        "en-US": "Column gap"
-      },
-      "section": "measure",
-      "path": "epub.design.columnGap",
-      "control": "PageMargins",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "reflowable"
-      ],
-      "limits": [
-        0,
-        null,
-        4
-      ],
-      "unit": "px",
-      "sheet": "advanced"
-    },
-    {
-      "id": "optimalLineLength",
-      "label": {
-        "zh-CN": "每行字数",
-        "en-US": "Characters per line"
-      },
-      "section": "measure",
-      "path": "epub.design.optimalLineLength",
-      "control": "PageMargins",
-      "kind": "number",
-      "options": null,
-      "formats": [
-        "reflowable"
-      ],
-      "limits": [
-        0,
-        null,
-        1
-      ],
-      "unit": "",
-      "sheet": "advanced"
-    },
-    {
-      "id": "preservePublisherStyles",
-      "label": {
-        "zh-CN": "出版方样式",
-        "en-US": "Publisher Styles"
-      },
-      "section": "paragraph",
-      "path": "epub.typography.preservePublisherStyles",
-      "control": "PublisherStyles",
-      "kind": "toggle",
-      "options": null,
-      "formats": [
-        "reflowable"
-      ],
-      "limits": null,
-      "sheet": "advanced"
-    },
-    {
-      "id": "comicQuality",
-      "label": {
-        "zh-CN": "画质",
-        "en-US": "Image Quality"
-      },
-      "section": "comicImage",
-      "path": "comic.imageVariant",
-      "control": "ComicQuality",
-      "kind": "choice",
-      "options": "READER_COMIC_IMAGE_VARIANT_OPTIONS",
       "formats": [
         "comic"
       ],
       "limits": null,
-      "sheet": "advanced"
+      "sheet": "operations"
     },
     {
-      "id": "keyboardPageTurn",
+      "id": "comicSkipDuplicates",
       "label": {
-        "zh-CN": "键盘翻页",
-        "en-US": "Keyboard Page Turning"
+        "zh-CN": "换卷时跳过重复卷号",
+        "en-US": "Skip duplicate volume numbers"
       },
       "section": "operations",
-      "path": "interaction.keyboardPageTurn",
-      "control": "Keyboard",
+      "path": "comic.skipDuplicates",
+      "control": "ComicSkipDuplicates",
       "kind": "toggle",
       "options": null,
       "formats": [
-        "reflowable",
-        "comic",
-        "pdf"
+        "comic"
       ],
       "limits": null,
-      "sheet": "advanced"
-    },
-    {
-      "id": "volumeKeyPageTurn",
-      "label": {
-        "zh-CN": "音量键翻页",
-        "en-US": "Volume Key Page Turning"
-      },
-      "section": "operations",
-      "path": "interaction.volumeKeyPageTurn",
-      "control": "VolumeKeys",
-      "kind": "toggle",
-      "options": null,
-      "formats": [
-        "reflowable",
-        "comic",
-        "pdf"
-      ],
-      "limits": null,
-      "sheet": "advanced"
+      "sheet": "operations"
     },
     {
       "id": "reset",
@@ -3168,15 +3183,18 @@ export const READER_SETTINGS_CATALOG = {
       "interaction.tapZones",
       "interaction.swipePageTurn",
       "interaction.keyboardPageTurn",
-      "interaction.keepScreenAwake",
       "epub.comfort.zones",
-      "epub.comfort.keys"
+      "epub.comfort.keys",
+      "epub.comfort.profiles"
     ],
     "status": [
       "display.progressStyle",
       "display.showClock",
       "epub.comfort.showTitle",
       "epub.comfort.showChapter"
+    ],
+    "screen": [
+      "interaction.keepScreenAwake"
     ]
   },
   "commonDeviceCategories": {
@@ -3188,15 +3206,18 @@ export const READER_SETTINGS_CATALOG = {
       "interaction.tapZones",
       "interaction.swipePageTurn",
       "interaction.keyboardPageTurn",
-      "interaction.keepScreenAwake",
       "epub.comfort.zones",
-      "epub.comfort.keys"
+      "epub.comfort.keys",
+      "epub.comfort.profiles"
     ],
     "status": [
       "display.progressStyle",
       "display.showClock",
       "epub.comfort.showTitle",
       "epub.comfort.showChapter"
+    ],
+    "screen": [
+      "interaction.keepScreenAwake"
     ]
   }
 } as const;
@@ -3206,204 +3227,210 @@ export type ReaderControlId = NonNullable<typeof READER_SETTINGS_CATALOG.setting
 export type ReaderControlAvailability = 'available' | 'temporarilyUnavailable' | 'notImplemented' | 'notApplicable';
 export type ReaderAvailabilityReason = keyof typeof READER_SETTINGS_CATALOG.availabilityReasons;
 export type ReaderSettingAvailabilityContext = Readonly<{ morphology: 'reflowable' | 'comic' | 'pdf'; ready: boolean; supportedControls: ReadonlySet<string>; nativeUnavailable?: ReadonlySet<string>; wideViewport: boolean; wakeLockSupported: boolean; canZoom: boolean; preferences: ReaderPreferences }>;
-import { normalizeReaderPreferences, resetReaderPreferences } from './preferences';
+import { normalizeReaderPreferences } from './preferences';
 import type { ReaderPreferences } from './types';
+export function readerSettingInPanel(preferences: ReaderPreferences, id: ReaderSettingId): boolean {
+  switch (id) {
+    case "comicTurnSeconds":
+    case "comicScrollSpeed":
+    case "pdfTurnSeconds":
+    case "pdfScrollSpeed":
+      return false;
+    case "marginTop":
+    case "marginRight":
+    case "marginBottom":
+    case "marginLeft":
+      return preferences.epub.design.customMargins;
+    case "columnGap":
+      return preferences.epub.spreadMode !== 'single' && preferences.epub.flow === 'paginated' && preferences.epub.writingMode === 'horizontal';
+    case "comicStripInset":
+    case "comicStripGap":
+      return preferences.comic.flow === 'scrolled';
+    default: return true;
+  }
+}
 export function readerSettingValue(preferences: ReaderPreferences, id: ReaderSettingId): string {
   switch (id) {
     case "brightness": return '';
     case "fontSize": return String(preferences.epub.fontSize);
     case "theme": return String(preferences.appearance.theme);
     case "fontFamily": return String(preferences.epub.fontFamily);
-    case "localFonts": return '';
     case "customThemes": return '';
     case "themeMode": return String(preferences.appearance.themeMode);
     case "imageFilter": return String(preferences.epub.design.imageFilter);
-    case "speechSpeed": return String(preferences.speech.speed);
-    case "speechVoice": return preferences.speech.voice?.id ?? '';
-    case "quickFontSize": return String(preferences.epub.fontSize);
     case "lineHeight": return String(preferences.epub.lineHeight);
     case "fontWeight": return String(preferences.epub.fontWeight);
     case "letterSpacing": return String(preferences.epub.letterSpacing);
-    case "pageMargin": return String(preferences.epub.pageMargin);
+    case "preservePublisherStyles": return String(preferences.epub.typography.preservePublisherStyles);
+    case "paragraphIndent": return String(preferences.epub.typography.paragraphIndent);
+    case "paragraphSpacing": return String(preferences.epub.typography.paragraphSpacing);
+    case "textAlign": return String(preferences.epub.typography.textAlign);
+    case "headingScale": return String(preferences.epub.design.headingScale);
+    case "ruby": return String(preferences.epub.design.ruby);
+    case "wordSpacing": return String(preferences.epub.design.wordSpacing);
+    case "hyphens": return String(preferences.epub.design.hyphens);
+    case "ligatures": return String(preferences.epub.design.ligatures);
+    case 'pageMargin': return preferences.epub.design.customMargins ? 'custom' : preferences.epub.pageMargin;
+    case "marginTop": return String(preferences.epub.design.marginTop);
+    case "marginRight": return String(preferences.epub.design.marginRight);
+    case "marginBottom": return String(preferences.epub.design.marginBottom);
+    case "marginLeft": return String(preferences.epub.design.marginLeft);
     case "textPageWidth": return String(preferences.epub.pageWidth);
+    case "columnGap": return String(preferences.epub.design.columnGap);
+    case "optimalLineLength": return String(preferences.epub.design.optimalLineLength);
     case "comicPageWidth": return String(preferences.comic.pageWidth);
     case "comicZoom": return String(preferences.comic.zoom);
-    case "pdfPageWidth": return String(preferences.pdf.pageWidth);
-    case "pdfPaper": return String(preferences.pdf.paper);
-    case "pdfPreserveColors": return String(preferences.pdf.preserveColors);
-    case "pdfZoom": return String(preferences.pdf.zoom);
-    case "progressStyle": return String(preferences.display.progressStyle);
-    case "showClock": return String(preferences.display.showClock);
-    case "statusItems": return '';
-    case "keepScreenAwake": return String(preferences.interaction.keepScreenAwake);
-    case "comicDoubleTap": return '';
-    case "autoRead": return '';
-    case "epubAnimation": return String(preferences.epub.pageTurnAnimation);
-    case "comicAnimation": return String(preferences.comic.pageTurnAnimation);
-    case "tapZones": return String(preferences.interaction.tapZones);
-    case "inputBindings": return '';
-    case "swipePageTurn": return String(preferences.interaction.swipePageTurn);
-    case "textFlow": return String(preferences.epub.flow);
-    case "textSpread": return String(preferences.epub.spreadMode);
-    case "comicFlow": return String(preferences.comic.flow);
-    case "comicVerticalPaging": return String(preferences.comic.verticalPaging);
-    case "comicStripInset": return String(preferences.comic.stripInset);
-    case "comicStripGap": return String(preferences.comic.stripGap);
-    case "comicTapLayout": return String(preferences.comic.tapLayout);
-    case "comicTurnSeconds": return String(preferences.comic.turnSeconds);
-    case "comicScrollSpeed": return String(preferences.comic.scrollSpeed);
-    case "pdfTurnSeconds": return String(preferences.pdf.turnSeconds);
-    case "pdfScrollSpeed": return String(preferences.pdf.scrollSpeed);
     case "comicBrightness": return String(preferences.comic.brightness);
     case "comicContrast": return String(preferences.comic.contrast);
+    case "comicStripInset": return String(preferences.comic.stripInset);
+    case "comicStripGap": return String(preferences.comic.stripGap);
     case "comicWhiteBalance": return String(preferences.comic.whiteBalance);
     case "comicSharpen": return String(preferences.comic.sharpen);
     case "comicDescreen": return String(preferences.comic.descreen);
-    case "comicSkipRead": return String(preferences.comic.skipRead);
-    case "comicSkipDuplicates": return String(preferences.comic.skipDuplicates);
-    case "comicSpread": return String(preferences.comic.spreadMode);
+    case "comicQuality": return String(preferences.comic.imageVariant);
+    case "pdfFit": return String(preferences.pdf.fit);
+    case "pdfZoom": return String(preferences.pdf.zoom);
+    case "pdfPageWidth": return String(preferences.pdf.pageWidth);
+    case "pdfPaper": return String(preferences.pdf.paper);
+    case "pdfPreserveColors": return String(preferences.pdf.preserveColors);
+    case "textFlow": return String(preferences.epub.flow);
+    case "comicFlow": return String(preferences.comic.flow);
+    case "pdfFlow": return String(preferences.pdf.flow);
+    case "textWritingMode": return String(preferences.epub.writingMode);
+    case "textReadingProgression": return String(preferences.epub.readingProgression);
     case "comicDirection": return String(preferences.comic.direction);
+    case "textSpread": return String(preferences.epub.spreadMode);
+    case "comicSpread": return String(preferences.comic.spreadMode);
+    case "epubAnimation": return String(preferences.epub.pageTurnAnimation);
+    case "comicAnimation": return String(preferences.comic.pageTurnAnimation);
+    case "comicVerticalPaging": return String(preferences.comic.verticalPaging);
     case "comicFit": return String(preferences.comic.imageFit);
     case "comicWidePage": return String(preferences.comic.widePageMode);
     case "comicTrimMargins": return String(preferences.comic.trimMargins);
     case "comicCoverSingle": return String(preferences.comic.coverSingle);
     case "comicPageGap": return String(preferences.comic.pageGap);
-    case "pdfFlow": return String(preferences.pdf.flow);
     case "pdfLockHorizontal": return String(preferences.pdf.lockHorizontal);
-    case "pdfFit": return String(preferences.pdf.fit);
     case "pdfRotation": return String(preferences.pdf.rotation);
     case "pdfCrop": return String(preferences.pdf.cropMargins);
     case "pdfCropLeft": return String(preferences.pdf.cropLeft);
     case "pdfCropTop": return String(preferences.pdf.cropTop);
     case "pdfCropRight": return String(preferences.pdf.cropRight);
     case "pdfCropBottom": return String(preferences.pdf.cropBottom);
+    case "inputBindings": return '';
+    case "comicDoubleTap": return '';
+    case "swipePageTurn": return String(preferences.interaction.swipePageTurn);
+    case "volumeKeyPageTurn": return String(preferences.interaction.volumeKeyPageTurn);
+    case "progressStyle": return String(preferences.display.progressStyle);
+    case "showClock": return String(preferences.display.showClock);
+    case "showTitle": return String(preferences.epub.comfort.showTitle);
+    case "showChapter": return String(preferences.epub.comfort.showChapter);
+    case "keepScreenAwake": return String(preferences.interaction.keepScreenAwake);
+    case "autoRead": return '';
+    case "comicTurnSeconds": return String(preferences.comic.turnSeconds);
+    case "comicScrollSpeed": return String(preferences.comic.scrollSpeed);
+    case "pdfTurnSeconds": return String(preferences.pdf.turnSeconds);
+    case "pdfScrollSpeed": return String(preferences.pdf.scrollSpeed);
+    case "speechSpeed": return String(preferences.speech.speed);
+    case "speechVoice": return preferences.speech.voice?.id ?? '';
     case "optimization": return String(preferences.epub.optimization.enabled);
     case "deduplicateIndent": return String(preferences.epub.optimization.deduplicateIndent);
     case "indentUnindented": return String(preferences.epub.optimization.indentUnindented);
-    case "textReadingProgression": return String(preferences.epub.readingProgression);
-    case "textWritingMode": return String(preferences.epub.writingMode);
-    case "fineLineHeight": return String(preferences.epub.lineHeight);
-    case "paragraphIndent": return String(preferences.epub.typography.paragraphIndent);
-    case "fineIndent": return String(preferences.epub.typography.paragraphIndent);
-    case "paragraphSpacing": return String(preferences.epub.typography.paragraphSpacing);
-    case "fineSpacing": return String(preferences.epub.typography.paragraphSpacing);
-    case "textAlign": return String(preferences.epub.typography.textAlign);
-    case "wordSpacing": return String(preferences.epub.design.wordSpacing);
-    case "hyphens": return String(preferences.epub.design.hyphens);
-    case "ligatures": return String(preferences.epub.design.ligatures);
-    case "headingScale": return String(preferences.epub.design.headingScale);
-    case "ruby": return String(preferences.epub.design.ruby);
-    case "customMargins": return String(preferences.epub.design.customMargins);
-    case "marginTop": return String(preferences.epub.design.marginTop);
-    case "marginBottom": return String(preferences.epub.design.marginBottom);
-    case "marginLeft": return String(preferences.epub.design.marginLeft);
-    case "marginRight": return String(preferences.epub.design.marginRight);
-    case "columnGap": return String(preferences.epub.design.columnGap);
-    case "optimalLineLength": return String(preferences.epub.design.optimalLineLength);
-    case "preservePublisherStyles": return String(preferences.epub.typography.preservePublisherStyles);
-    case "comicQuality": return String(preferences.comic.imageVariant);
-    case "keyboardPageTurn": return String(preferences.interaction.keyboardPageTurn);
-    case "volumeKeyPageTurn": return String(preferences.interaction.volumeKeyPageTurn);
-    case 'reset': return '';
+    case "comicSkipRead": return String(preferences.comic.skipRead);
+    case "comicSkipDuplicates": return String(preferences.comic.skipDuplicates);
+    case "reset": return '';
   }
 }
 export function changeReaderSetting(preferences: ReaderPreferences, id: ReaderSettingId, value: string): ReaderPreferences {
   switch (id) {
-    case "brightness": throw new TypeError('Use the reader style library');
+    case "brightness": throw new TypeError('Use the dedicated reader action');
     case "fontSize": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, fontSize: Number(value) } });
     case "theme": return normalizeReaderPreferences({ ...preferences, appearance: { ...preferences.appearance, theme: value } });
     case "fontFamily": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, fontFamily: value } });
-    case "localFonts": throw new TypeError('Use the reader style library');
-    case "customThemes": throw new TypeError('Use the reader style library');
+    case "customThemes": throw new TypeError('Use the dedicated reader action');
     case "themeMode": return normalizeReaderPreferences({ ...preferences, appearance: { ...preferences.appearance, themeMode: value } });
     case "imageFilter": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, imageFilter: value } } });
-    case "speechSpeed": return normalizeReaderPreferences({ ...preferences, speech: { ...preferences.speech, speed: Number(value) } });
-    case "speechVoice": throw new TypeError('Voice requires an identifier and language');
-    case "quickFontSize": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, fontSize: Number(value) } });
     case "lineHeight": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, lineHeight: Number(value) } });
     case "fontWeight": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, fontWeight: Number(value) } });
     case "letterSpacing": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, letterSpacing: Number(value) } });
-    case "pageMargin": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, pageMargin: value } });
+    case "preservePublisherStyles": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, typography: { ...preferences.epub.typography, preservePublisherStyles: value === 'true' } } });
+    case "paragraphIndent": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, typography: { ...preferences.epub.typography, paragraphIndent: Number(value) } } });
+    case "paragraphSpacing": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, typography: { ...preferences.epub.typography, paragraphSpacing: Number(value) } } });
+    case "textAlign": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, typography: { ...preferences.epub.typography, textAlign: value } } });
+    case "headingScale": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, headingScale: Number(value) } } });
+    case "ruby": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, ruby: value === 'true' } } });
+    case "wordSpacing": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, wordSpacing: Number(value) } } });
+    case "hyphens": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, hyphens: value === 'true' } } });
+    case "ligatures": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, ligatures: value === 'true' } } });
+    case 'pageMargin': return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub,
+      pageMargin: value === 'custom' ? preferences.epub.pageMargin : value,
+      design: { ...preferences.epub.design, customMargins: value === 'custom' } } });
+    case "marginTop": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, marginTop: Number(value) } } });
+    case "marginRight": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, marginRight: Number(value) } } });
+    case "marginBottom": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, marginBottom: Number(value) } } });
+    case "marginLeft": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, marginLeft: Number(value) } } });
     case "textPageWidth": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, pageWidth: Number(value) } });
+    case "columnGap": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, columnGap: Number(value) } } });
+    case "optimalLineLength": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, optimalLineLength: Number(value) } } });
     case "comicPageWidth": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, pageWidth: Number(value) } });
     case "comicZoom": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, zoom: Number(value) } });
-    case "pdfPageWidth": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, pageWidth: Number(value) } });
-    case "pdfPaper": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, paper: value } });
-    case "pdfPreserveColors": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, preserveColors: value === 'true' } });
-    case "pdfZoom": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, zoom: Number(value) } });
-    case "progressStyle": return normalizeReaderPreferences({ ...preferences, display: { ...preferences.display, progressStyle: value } });
-    case "showClock": return normalizeReaderPreferences({ ...preferences, display: { ...preferences.display, showClock: value === 'true' } });
-    case "statusItems": throw new TypeError('Use the reader style library');
-    case "keepScreenAwake": return normalizeReaderPreferences({ ...preferences, interaction: { ...preferences.interaction, keepScreenAwake: value === 'true' } });
-    case "comicDoubleTap": throw new TypeError('Use the reader style library');
-    case "autoRead": throw new TypeError('Use the reader style library');
-    case "epubAnimation": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, pageTurnAnimation: value } });
-    case "comicAnimation": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, pageTurnAnimation: value } });
-    case "tapZones": return normalizeReaderPreferences({ ...preferences, interaction: { ...preferences.interaction, tapZones: value } });
-    case "inputBindings": throw new TypeError('Use the reader style library');
-    case "swipePageTurn": return normalizeReaderPreferences({ ...preferences, interaction: { ...preferences.interaction, swipePageTurn: value === 'true' } });
-    case "textFlow": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, flow: value } });
-    case "textSpread": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, spreadMode: value } });
-    case "comicFlow": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, flow: value } });
-    case "comicVerticalPaging": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, verticalPaging: value === 'true' } });
-    case "comicStripInset": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, stripInset: Number(value) } });
-    case "comicStripGap": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, stripGap: Number(value) } });
-    case "comicTapLayout": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, tapLayout: value } });
-    case "comicTurnSeconds": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, turnSeconds: Number(value) } });
-    case "comicScrollSpeed": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, scrollSpeed: Number(value) } });
-    case "pdfTurnSeconds": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, turnSeconds: Number(value) } });
-    case "pdfScrollSpeed": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, scrollSpeed: Number(value) } });
     case "comicBrightness": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, brightness: Number(value) } });
     case "comicContrast": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, contrast: Number(value) } });
+    case "comicStripInset": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, stripInset: Number(value) } });
+    case "comicStripGap": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, stripGap: Number(value) } });
     case "comicWhiteBalance": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, whiteBalance: value === 'true' } });
     case "comicSharpen": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, sharpen: value === 'true' } });
     case "comicDescreen": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, descreen: value === 'true' } });
-    case "comicSkipRead": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, skipRead: value === 'true' } });
-    case "comicSkipDuplicates": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, skipDuplicates: value === 'true' } });
-    case "comicSpread": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, spreadMode: value } });
+    case "comicQuality": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, imageVariant: value } });
+    case 'pdfFit': return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, fit: value, zoom: 1 } });
+    case "pdfZoom": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, zoom: Number(value) } });
+    case "pdfPageWidth": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, pageWidth: Number(value) } });
+    case "pdfPaper": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, paper: value } });
+    case "pdfPreserveColors": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, preserveColors: value === 'true' } });
+    case "textFlow": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, flow: value } });
+    case "comicFlow": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, flow: value } });
+    case "pdfFlow": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, flow: value } });
+    case "textWritingMode": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, writingMode: value } });
+    case "textReadingProgression": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, readingProgression: value } });
     case "comicDirection": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, direction: value } });
+    case "textSpread": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, spreadMode: value } });
+    case "comicSpread": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, spreadMode: value } });
+    case "epubAnimation": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, pageTurnAnimation: value } });
+    case "comicAnimation": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, pageTurnAnimation: value } });
+    case "comicVerticalPaging": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, verticalPaging: value === 'true' } });
     case "comicFit": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, imageFit: value } });
     case "comicWidePage": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, widePageMode: value } });
     case "comicTrimMargins": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, trimMargins: value === 'true' } });
     case "comicCoverSingle": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, coverSingle: value === 'true' } });
     case "comicPageGap": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, pageGap: Number(value) } });
-    case "pdfFlow": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, flow: value } });
     case "pdfLockHorizontal": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, lockHorizontal: value === 'true' } });
-    case "pdfFit": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, fit: value } });
     case "pdfRotation": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, rotation: Number(value) } });
     case "pdfCrop": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, cropMargins: value } });
     case "pdfCropLeft": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, cropLeft: Number(value) } });
     case "pdfCropTop": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, cropTop: Number(value) } });
     case "pdfCropRight": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, cropRight: Number(value) } });
     case "pdfCropBottom": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, cropBottom: Number(value) } });
+    case "inputBindings": throw new TypeError('Use the dedicated reader action');
+    case "comicDoubleTap": throw new TypeError('Use the dedicated reader action');
+    case "swipePageTurn": return normalizeReaderPreferences({ ...preferences, interaction: { ...preferences.interaction, swipePageTurn: value === 'true' } });
+    case "volumeKeyPageTurn": return normalizeReaderPreferences({ ...preferences, interaction: { ...preferences.interaction, volumeKeyPageTurn: value === 'true' } });
+    case "progressStyle": return normalizeReaderPreferences({ ...preferences, display: { ...preferences.display, progressStyle: value } });
+    case "showClock": return normalizeReaderPreferences({ ...preferences, display: { ...preferences.display, showClock: value === 'true' } });
+    case "showTitle": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, comfort: { ...preferences.epub.comfort, showTitle: value === 'true' } } });
+    case "showChapter": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, comfort: { ...preferences.epub.comfort, showChapter: value === 'true' } } });
+    case "keepScreenAwake": return normalizeReaderPreferences({ ...preferences, interaction: { ...preferences.interaction, keepScreenAwake: value === 'true' } });
+    case "autoRead": throw new TypeError('Use the dedicated reader action');
+    case "comicTurnSeconds": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, turnSeconds: Number(value) } });
+    case "comicScrollSpeed": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, scrollSpeed: Number(value) } });
+    case "pdfTurnSeconds": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, turnSeconds: Number(value) } });
+    case "pdfScrollSpeed": return normalizeReaderPreferences({ ...preferences, pdf: { ...preferences.pdf, scrollSpeed: Number(value) } });
+    case "speechSpeed": return normalizeReaderPreferences({ ...preferences, speech: { ...preferences.speech, speed: Number(value) } });
+    case "speechVoice": throw new TypeError('Voice requires an identifier and language');
     case "optimization": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, optimization: { ...preferences.epub.optimization, enabled: value === 'true' } } });
     case "deduplicateIndent": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, optimization: { ...preferences.epub.optimization, deduplicateIndent: value === 'true' } } });
     case "indentUnindented": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, optimization: { ...preferences.epub.optimization, indentUnindented: value === 'true' } } });
-    case "textReadingProgression": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, readingProgression: value } });
-    case "textWritingMode": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, writingMode: value } });
-    case "fineLineHeight": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, lineHeight: Number(value) } });
-    case "paragraphIndent": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, typography: { ...preferences.epub.typography, paragraphIndent: Number(value) } } });
-    case "fineIndent": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, typography: { ...preferences.epub.typography, paragraphIndent: Number(value) } } });
-    case "paragraphSpacing": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, typography: { ...preferences.epub.typography, paragraphSpacing: Number(value) } } });
-    case "fineSpacing": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, typography: { ...preferences.epub.typography, paragraphSpacing: Number(value) } } });
-    case "textAlign": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, typography: { ...preferences.epub.typography, textAlign: value } } });
-    case "wordSpacing": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, wordSpacing: Number(value) } } });
-    case "hyphens": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, hyphens: value === 'true' } } });
-    case "ligatures": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, ligatures: value === 'true' } } });
-    case "headingScale": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, headingScale: Number(value) } } });
-    case "ruby": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, ruby: value === 'true' } } });
-    case "customMargins": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, customMargins: value === 'true' } } });
-    case "marginTop": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, marginTop: Number(value) } } });
-    case "marginBottom": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, marginBottom: Number(value) } } });
-    case "marginLeft": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, marginLeft: Number(value) } } });
-    case "marginRight": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, marginRight: Number(value) } } });
-    case "columnGap": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, columnGap: Number(value) } } });
-    case "optimalLineLength": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, design: { ...preferences.epub.design, optimalLineLength: Number(value) } } });
-    case "preservePublisherStyles": return normalizeReaderPreferences({ ...preferences, epub: { ...preferences.epub, typography: { ...preferences.epub.typography, preservePublisherStyles: value === 'true' } } });
-    case "comicQuality": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, imageVariant: value } });
-    case "keyboardPageTurn": return normalizeReaderPreferences({ ...preferences, interaction: { ...preferences.interaction, keyboardPageTurn: value === 'true' } });
-    case "volumeKeyPageTurn": return normalizeReaderPreferences({ ...preferences, interaction: { ...preferences.interaction, volumeKeyPageTurn: value === 'true' } });
-    case 'reset': return resetReaderPreferences(preferences);
+    case "comicSkipRead": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, skipRead: value === 'true' } });
+    case "comicSkipDuplicates": return normalizeReaderPreferences({ ...preferences, comic: { ...preferences.comic, skipDuplicates: value === 'true' } });
+    case "reset": throw new TypeError('Use the dedicated reader action');
   }
 }
 export function readerSettingAvailability(id: ReaderSettingId, context: ReaderSettingAvailabilityContext): Readonly<{ availability: ReaderControlAvailability; reason?: ReaderAvailabilityReason }> {
@@ -3412,7 +3439,8 @@ export function readerSettingAvailability(id: ReaderSettingId, context: ReaderSe
   if (setting.control === null) return { availability: 'available' };
   const rules = READER_SETTINGS_CATALOG.availabilityRules;
   if (!context.ready) return { availability: 'temporarilyUnavailable', reason: 'engineNotReady' };
-  if (context.nativeUnavailable?.has(setting.control)) return { availability: 'temporarilyUnavailable', reason: 'publicationConstraint' };
+  if (!context.supportedControls.has(setting.control) && context.nativeUnavailable?.has(setting.control)) return { availability: 'temporarilyUnavailable', reason: 'publicationConstraint' };
+  if (setting.control === 'Swipe' && context.morphology === 'reflowable') return { availability: 'notImplemented', reason: 'fixedTextSwipe' };
   if (!context.supportedControls.has(setting.control)) return { availability: 'notImplemented', reason: 'notImplemented' };
   if (rules.textLayout.includes(id as never) && !context.supportedControls.has('WritingMode')) return { availability: 'notApplicable', reason: 'publicationConstraint' };
   if (rules.wideViewport.includes(id as never) && !context.wideViewport) return { availability: 'temporarilyUnavailable', reason: 'narrowViewport' };
@@ -3426,5 +3454,6 @@ export function readerSettingAvailability(id: ReaderSettingId, context: ReaderSe
   if (rules.doubleComicSpread.includes(id as never) && context.preferences.comic.spreadMode !== 'double') return { availability: 'temporarilyUnavailable', reason: 'requiresDoubleSpread' };
   if (rules.optimizationEnabled.includes(id as never) && !context.preferences.epub.optimization.enabled) return { availability: 'temporarilyUnavailable', reason: 'optimizationDisabled' };
   if (rules.publisherStylesOff.includes(id as never) && context.preferences.epub.typography.preservePublisherStyles) return { availability: 'temporarilyUnavailable', reason: 'publisherStylesActive' };
+  if (context.nativeUnavailable?.has(setting.control)) return { availability: 'temporarilyUnavailable', reason: 'publicationConstraint' };
   return { availability: 'available' };
 }
