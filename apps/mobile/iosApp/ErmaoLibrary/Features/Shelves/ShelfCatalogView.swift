@@ -513,7 +513,6 @@ private struct ShelfOfflineAction: View {
         PanelGroup {
             SettingsToggleRow(
                 verbatim: localizedAppString("offline_shelf_keep", locale: locale),
-                subtitle: localizedAppString("offline_shelf_rules", locale: locale),
                 systemImage: "arrow.triangle.2.circlepath", isOn: Binding(
                     get: { info.enabled }, set: { submit(keep: $0) }
                 )
@@ -524,7 +523,6 @@ private struct ShelfOfflineAction: View {
             }.disabled(!info.canRequest).accessibilityIdentifier("shelf.once")
         }
         .disabled(saving)
-        Text("offline_shelf_once_hint").appTextStyle(.label).foregroundStyle(theme.textSecondary)
         if info.excluded > 0 {
             Text(verbatim: String(format: localizedAppString("offline_shelf_removed", locale: locale),
                                   locale: locale, Int(info.excluded))).appTextStyle(.label)

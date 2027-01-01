@@ -1257,14 +1257,17 @@ class ReaderScreenContentsInstrumentedTest {
         toggle.performScrollTo().assertIsOff().performClick()
         compose.waitUntil { controller.preferences.value.appearance.eInk }
         toggle.assertIsOn()
-        val settings = com.ermao.library.shared.modules.reader.ReaderSettingsCatalog.androidSettings
+        val font = compose.onNodeWithTag("reader-setting-control-fontSize")
+        font.performScrollTo().performClick()
         compose.onNodeWithTag("reader-option-fontSize-22").performScrollTo().performClick()
         compose.waitUntil { controller.preferences.value.epub.fontSize == 22 }
-        val font = settings.single { it.id == "fontSize" }
-        compose.onNodeWithText("22px").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription(localized(font.chinese, font.english) + " +").performScrollTo().performClick()
+        compose.onNodeWithText("22 px").performScrollTo().assertIsDisplayed()
+        font.performClick()
+        compose.onNodeWithTag("reader-slider-fontSize").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { setProgress -> setProgress(23f) }
         compose.waitUntil { controller.preferences.value.epub.fontSize == 23 }
-        compose.onNodeWithText("23px").assertIsDisplayed()
+        compose.onNodeWithTag("reader-action-close").performClick()
+        compose.onNodeWithText("23 px").assertIsDisplayed()
         toggle.performScrollTo().performClick()
         compose.waitUntil { !controller.preferences.value.appearance.eInk }
         toggle.assertIsOff()

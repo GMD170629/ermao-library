@@ -42,6 +42,7 @@ struct AppActionSheet: ViewModifier {
     let palette: any PanelPalette
     let closeLabel: Text
     let closeIdentifier: String
+    var showsBackButton = false
     let onClose: (() -> Void)?
 
     @ScaledMetric(relativeTo: .headline) private var titleSize = CGFloat(PanelMetrics.settingTitleSize)
@@ -53,8 +54,13 @@ struct AppActionSheet: ViewModifier {
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: .space1) {
-                Color.clear.frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
-                    .accessibilityHidden(true)
+                if showsBackButton {
+                    Button { dismiss() } label: { AppToolbarIcon(symbol: "chevron.backward") }
+                        .accessibilityLabel(Text("common.back"))
+                } else {
+                    Color.clear.frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                        .accessibilityHidden(true)
+                }
                 title.font(.system(size: titleSize, weight: .semibold)).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
                     .accessibilityAddTraits(.isHeader)

@@ -1153,10 +1153,16 @@ test('reader keeps scrolling and paging across logout and login on this device',
   await expect(page.getByRole('button', { name: '退出登录' })).toBeVisible();
 });
 
+async function increaseTypographyValue(page: Page, name: string) {
+  await page.getByRole('button', { name, exact: true }).click();
+  const sheet = page.getByRole('dialog', { name, exact: true });
+  await sheet.getByRole('slider', { name, exact: true }).press('ArrowRight');
+  await sheet.getByRole('button', { name: '关闭', exact: true }).click();
+}
+
 async function expectAlignedTypography(page: Page) {
   const typography = page.getByRole('dialog', { name: '文字外观', exact: true });
-  await expect(typography.getByRole('button', { name: '行距增加' })).toBeVisible();
-  const choices = typography.getByRole('group');
+  const choices = typography.getByRole('button', { name: /^(行距|字重|字间距)$/ });
   await expect(choices).toHaveCount(3);
   for (const group of await choices.all()) {
     const bounds = await group.evaluate((node) => {
@@ -1180,18 +1186,25 @@ test('reader settings and appearance group quick controls and stack their detail
   await brightness.fill('68');
   await expect(brightness).toHaveValue('68');
   await button('暖色').click();
-  await button('字号增加').click();
-  await expect(page.getByText('19px', { exact: true })).toBeVisible();
+  await increaseTypographyValue(page, '字号');
+  await expect(button('字号')).toHaveAccessibleDescription('19 px');
   await capture('reader-appearance');
+  await button('字号').click();
   await expect(page.getByRole('group', { name: '字号' }).getByRole('button', { pressed: true })).toHaveCount(0);
-  await button('字号 大').click();
+  const sizes = page.getByRole('dialog', { name: '字号', exact: true });
+  await expect(sizes.getByRole('slider', { name: '字号' })).toHaveValue('19');
+  await sizes.screenshot({ path: testInfo.outputPath('custom-size.png'), scale: 'css', animations: 'disabled' });
+  await sizes.getByRole('button', { name: /大\s*22 px/ }).click();
   await button('文字外观').click();
   const typography = await expectAlignedTypography(page);
-  await typography.screenshot({ path: testInfo.outputPath('custom-size.png'), scale: 'css', animations: 'disabled' });
+  await typography.getByRole('button', { name: '行距', exact: true }).click();
+  await expect(page.getByRole('slider', { name: '行距' })).toHaveAttribute('step', '0.05');
+  await page.keyboard.press('Escape');
+  await expect(typography.getByRole('button', { name: '行距', exact: true })).toBeFocused();
   await capture('reader-typography');
   await page.keyboard.press('Escape');
   await expect(button('文字外观')).toBeFocused();
-  await expect(page.getByText('22px', { exact: true })).toBeVisible();
+  await expect(button('字号')).toHaveAccessibleDescription('22 px');
   await button('阅读设置').click();
   await expect(button('阅读方式与页面')).toHaveCount(1);
   await button('状态栏信息').click();
@@ -1213,8 +1226,8 @@ test('reader settings and appearance group quick controls and stack their detail
   await button('外观').click();
   await button('高级设置').click();
   const advanced = page.getByRole('dialog', { name: '高级设置' });
-  await button('段首缩进增加').click();
-  await expect(advanced.getByText('2.1em', { exact: true })).toBeVisible();
+  await increaseTypographyValue(page, '段首缩进');
+  await expect(advanced.getByText('2.1 em', { exact: true })).toBeVisible();
   await expect(advanced.getByText('2.1', { exact: true })).toHaveCount(0);
 });
 
@@ -3004,17 +3017,17 @@ test('reading comfort saves and resets device settings without pulling other dev
   await revealReaderControls(page);
   await button('外观').click();
   await expect(button('应用范围')).toHaveCount(0);
-  await button('字号增加').click();
-  await expect(page.getByText('19px', { exact: true })).toBeVisible();
+  await increaseTypographyValue(page, '字号');
+  await expect(button('字号')).toHaveAccessibleDescription('19 px');
   await page.reload();
   await revealReaderControls(page);
   await button('外观').click();
-  await expect(page.getByText('19px', { exact: true })).toBeVisible();
+  await expect(button('字号')).toHaveAccessibleDescription('19 px');
   await button('阅读设置').click();
   await expect(button('应用范围')).toHaveCount(0);
   await button('重置通用和当前阅读器设置').click();
   await button('外观').click();
-  await expect(page.getByText('18px', { exact: true })).toBeVisible();
+  await expect(button('字号')).toHaveAccessibleDescription('18 px');
   expect(remote).toEqual([]);
 });
 
@@ -3100,7 +3113,7 @@ test('reading comfort scrolls, pauses on input and continues into the next chapt
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await revealReaderControls(page);
   await button('外观').click();
-  await button('字号增加').click();
+  await increaseTypographyValue(page, '字号');
   await button('关闭面板').click();
   await button('自动阅读').click();
   await page.getByRole('slider', { name: '滚屏速度' }).press('End');
@@ -3262,19 +3275,19 @@ if (pwaOrigin) {
     await revealReaderControls(page);
     await button('外观').click();
     await setOffline(true);
-    await button('字号增加').click();
-    await expect(page.getByText('19px', { exact: true })).toBeVisible();
+    await increaseTypographyValue(page, '字号');
+    await expect(button('字号')).toHaveAccessibleDescription('19 px');
     await page.close();
     const cold = await context.newPage();
     await cold.goto('/offline', { waitUntil: 'domcontentloaded' });
     await cold.getByRole('link', { name: /Readium E2E/ }).click();
     await revealReaderControls(cold);
     await cold.getByRole('button', { name: '外观', exact: true }).click();
-    await expect(cold.getByText('19px', { exact: true })).toBeVisible();
+    await expect(cold.getByRole('button', { name: '字号', exact: true })).toHaveAccessibleDescription('19 px');
     expect(uploads).not.toContain(19);
     await setOffline(false);
     await expect.poll(() => uploads.at(-1)).toBe(19);
-    await expect(cold.getByText('19px', { exact: true })).toBeVisible();
+    await expect(cold.getByRole('button', { name: '字号', exact: true })).toHaveAccessibleDescription('19 px');
   });
 }
 

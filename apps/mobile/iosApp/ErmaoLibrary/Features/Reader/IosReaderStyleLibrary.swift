@@ -556,18 +556,25 @@ struct IosReaderStyleEditor: View {
 
     @ViewBuilder private var themeRows: some View {
         if let item = draft {
+            let background = Color(hex: item.background)
+            let rgb = background.resolve(in: EnvironmentValues())
+            let luminance = 0.2126 * rgb.linearRed + 0.7152 * rgb.linearGreen + 0.0722 * rgb.linearBlue
+            let outline = luminance > 0.18 ? Color.black : Color.white
+            let shape = RoundedRectangle(cornerRadius: CGFloat(GeneratedDesignTokens.Radii.control))
             Section {
-                HStack {
-                    Text("reader.style.preview").foregroundStyle(Color(hex: item.color))
-                    Text("reader.style.link").foregroundStyle(Color(hex: item.link))
-                }
-                .padding(.vertical)
-                .listRowBackground(
-                    Color(hex: item.background).overlay {
+                Text("reader.style.preview")
+                    .foregroundStyle(Color(hex: item.color))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.space2)
+                    .background {
                         ReaderPaperSample(texture: item.texture, dark: item.base == .night || item.base == .black,
                                           photo: paper ?? savedPaper)
-                    }.clipped()
-                )
+                    }
+                    .background(background)
+                    .clipShape(shape)
+                    .overlay { shape.strokeBorder(outline.opacity(0.6), lineWidth: 2) }
+                    .padding(.vertical, .space1)
+                    .listRowSeparator(.hidden)
                 HStack {
                     Text("reader.toc")
                     Spacer()

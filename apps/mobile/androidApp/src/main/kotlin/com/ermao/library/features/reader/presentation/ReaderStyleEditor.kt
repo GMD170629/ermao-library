@@ -14,7 +14,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.core.graphics.scale
@@ -558,14 +557,21 @@ private fun ReaderThemeSample(draft: ReaderCustomTheme, image: androidx.compose.
     val theme = WarmPageThemeValues
     val base = readerColors(draft.base)
     fun paint(value: String, fallback: Color) = if (value.isEmpty()) fallback else Color(value.toColorInt())
-    Column(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().clipToBounds().background(paint(draft.background, base.canvas))) {
+    val background = paint(draft.background, base.canvas)
+    val outline = if (background.luminance() > 0.18f) Color.Black else Color.White
+    val shape = RoundedCornerShape(theme.radii.control)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(theme.spacing.one)) {
+        Box(
+            Modifier.fillMaxWidth().clip(shape).background(background)
+                .border(2.dp, outline.copy(alpha = 0.6f), shape),
+        ) {
             if (image != null) PaperImage(image, Modifier.matchParentSize())
             else PaperLayer(draft.texture, draft.base == ReaderTheme.Night || draft.base == ReaderTheme.Black, Modifier.matchParentSize())
-            Column(Modifier.padding(theme.spacing.two)) {
-                Text(stringResource(R.string.reader_style_preview), color = paint(draft.color, base.textPrimary))
-                Text(stringResource(R.string.reader_style_link), color = paint(draft.link, base.actionAccent))
-            }
+            Text(
+                stringResource(R.string.reader_style_preview),
+                modifier = Modifier.padding(theme.spacing.two),
+                color = paint(draft.color, base.textPrimary),
+            )
         }
         Row(Modifier.fillMaxWidth().background(paint(draft.panel, base.surface)).padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly) {

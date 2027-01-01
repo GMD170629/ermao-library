@@ -9,10 +9,11 @@ extension ReaderPalette: PanelPalette {
 extension View {
     func readerActionSheet(_ title: LocalizedStringKey, palette: ReaderPalette,
                            closeLabel: LocalizedStringKey = "common.close", closeIdentifier: String = "reader.action.close",
+                           showsBackButton: Bool = false,
                            onClose: (() -> Void)? = nil) -> some View {
         modifier(AppActionSheet(title: Text(title), palette: palette,
                                 closeLabel: Text(closeLabel), closeIdentifier: closeIdentifier,
-                                onClose: onClose))
+                                showsBackButton: showsBackButton, onClose: onClose))
     }
 }
 
@@ -588,11 +589,14 @@ struct IosReaderSettingRow {
     let options: [ReaderSettingOption]
     let value: String
     var unavailableReason: String?
+    var minimumOverride: Double?
+
+    var minimum: Double { minimumOverride ?? definition.minimum }
 
     func sliderValue(_ proposed: Double) -> Double {
         let steps = ((proposed - definition.minimum) / definition.step).rounded()
         let value = definition.minimum + steps * definition.step
-        return min(definition.maximum, max(definition.minimum, (value * 100).rounded() / 100))
+        return min(definition.maximum, max(minimum, (value * 100).rounded() / 100))
     }
 
     static func visible(
@@ -625,12 +629,14 @@ struct IosReaderSettingRow {
             guard state.availability == .available || reason != nil else { return nil }
             var options = setting.options
             var value = state.reasonId == "fixedTextSwipe" ? "true" : setting.value(preferences: preferences)
-            if setting.id == "letterSpacing" && !capabilities.supportsNegativeLetterSpacing {
+            let nonnegative = setting.id == "letterSpacing" && !capabilities.supportsNegativeLetterSpacing
+            if nonnegative {
                 options.removeAll { (Double($0.value) ?? 0) < 0 }
                 // Readium renders a saved negative spacing as zero. Keep the stored preference intact.
                 if (Double(value) ?? 0) < 0 { value = "0" }
             }
-            return Self(definition: setting, options: options, value: value, unavailableReason: reason)
+            return Self(definition: setting, options: options, value: value, unavailableReason: reason,
+                        minimumOverride: nonnegative ? 0 : nil)
         }
     }
 }
@@ -672,6 +678,12 @@ private extension IosReaderSettingRow {
         }?.value ?? value
     }
 
+    func amount(_ number: Double) -> Text {
+        let amount = Text(number, format: .number.precision(.fractionLength(0 ... 4)))
+        let unit = definition.unit
+        return unit.isEmpty ? amount : amount + Text(verbatim: unit == "×" ? unit : " " + unit)
+    }
+
     var optionTitle: Text {
         if let option = options.first(where: { $0.value == selected }) {
             return Text(LocalizedStringKey(option.key))
@@ -683,14 +695,98 @@ private extension IosReaderSettingRow {
             if definition.id.hasPrefix("pdfCrop") {
                 return Text(number / 100, format: .percent.precision(.fractionLength(0)))
             }
-            let amount = Text(number, format: .number.precision(.fractionLength(0 ... 4)))
-            return definition.unit.isEmpty ? amount : amount + Text(verbatim: " " + definition.unit)
+            return amount(number)
         }
         return Text(verbatim: value)
     }
 
     var identifier: String {
         definition.id == "preservePublisherStyles" ? "reader.setting.publisherStyles" : "reader.setting.\(definition.id)"
+    }
+}
+
+private struct ReaderPresetLink: View {
+    let row: IosReaderSettingRow
+    let palette: ReaderPalette
+    let choose: (String) -> Void
+    let adjust: (Double) -> Void
+    @State private var showing = false
+    @ScaledMetric(relativeTo: .subheadline) private var labelSize = CGFloat(ReaderSettingMetrics.settingLabelSize)
+    @ScaledMetric(relativeTo: .subheadline) private var valueSize = CGFloat(ReaderSettingMetrics.settingValueSize)
+
+    var body: some View {
+        let setting = row.definition
+        let title = LocalizedStringKey(setting.key)
+        let adjustable = setting.step > 0
+        let number = Double(row.value) ?? row.minimum
+        let display = adjustable ? row.amount(number) : row.optionTitle
+        ReaderSettingLink(title: Text(title), symbol: settingSymbol(setting.id), palette: palette, value: display) {
+            showing = true
+        }
+        .accessibilityIdentifier(row.identifier)
+        .sheet(isPresented: $showing) {
+            ReaderSettingList(palette: palette) {
+                ForEach(row.options, id: \.value) { option in
+                    let selected = row.selected == option.value
+                    Button {
+                        if !selected { choose(option.value) }
+                        showing = false
+                    } label: {
+                        presetLine(Text(LocalizedStringKey(option.key)), selected: selected,
+                                   amount: adjustable ? Double(option.value).map(row.amount) : nil)
+                    }
+                    .buttonStyle(.plain)
+                    .modifier(ReaderOptionFocus(palette: palette))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier(row.identifier + ".option." + option.value)
+                }
+                if adjustable {
+                    VStack(spacing: 0) {
+                        presetLine(Text("reader.comfort.custom"), selected: !row.options.contains { $0.value == row.selected },
+                                   amount: display)
+                        HStack(spacing: .space1Half) {
+                            Text(row.minimum, format: .number)
+                            Slider(value: Binding(get: { number }, set: { proposed in
+                                let next = row.sliderValue(proposed)
+                                if next != number { adjust(next) }
+                            }), in: row.minimum ... setting.maximum) { Text(title) }
+                            .labelsHidden()
+                            .frame(minHeight: .iosMinimumTouchTarget)
+                            .accessibilityLabel(Text(title))
+                            .accessibilityValue(display)
+                            .accessibilityIdentifier(row.identifier + ".slider")
+                            .accessibilityAdjustableAction { direction in
+                                adjust(row.sliderValue(number + (direction == .increment ? setting.step : -setting.step)))
+                            }
+                            Text(setting.maximum, format: .number)
+                        }
+                        .font(.system(size: valueSize)).monospacedDigit().foregroundStyle(palette.secondary)
+                        .padding(.bottom, .spaceHalf)
+                    }
+                }
+            }
+            .readerActionSheet(title, palette: palette, showsBackButton: true)
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private func presetLine(_ label: Text, selected: Bool, amount: Text?) -> some View {
+        HStack(spacing: .space1) {
+            label.font(.system(size: labelSize))
+            if selected {
+                Image(systemName: "checkmark")
+                    .font(.system(size: CGFloat(ReaderSettingMetrics.settingCheckSize), weight: .semibold))
+                    .accessibilityHidden(true)
+            }
+            Spacer()
+            if let amount {
+                amount.font(.system(size: valueSize)).monospacedDigit()
+                    .foregroundStyle(selected ? palette.accent : palette.secondary)
+            }
+        }
+        .foregroundStyle(selected ? palette.accent : palette.foreground)
+        .frame(minHeight: CGFloat(ReaderSettingMetrics.settingRowHeight))
+        .contentShape(Rectangle())
     }
 }
 
@@ -918,7 +1014,6 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(palette.danger)
                 .accessibilityIdentifier("reader.setting.reset")
-                Text("reader.input.reset_scope").font(.footnote).foregroundStyle(palette.secondary)
             }
         }
     }
@@ -944,7 +1039,7 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
         case "optimization": return Text(editor.draft.smartOptimization ? "reader.setting.enabled" : "reader.setting.disabled")
         case "textAppearance":
             guard let line = visible.first(where: { $0.definition.id == "lineHeight" }) else { return nil }
-            return Text(LocalizedStringKey(line.definition.key)) + Text(verbatim: " · ") + line.optionTitle
+            return Text(LocalizedStringKey(line.definition.key)) + Text(verbatim: " · ") + line.amount(Double(line.value) ?? line.minimum)
         case "comicAppearance", "pdfAppearance":
             return visible.first { $0.definition.sheet == row.definition.sheet && $0.definition.id.hasSuffix("Zoom") }?.optionTitle
         default:
@@ -1012,20 +1107,11 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
             .toggleStyle(PanelToggleStyle(palette: palette))
             .modifier(ReaderOptionFocus(palette: palette))
             .accessibilityIdentifier(row.identifier)
+        } else if !row.options.isEmpty && (setting.step > 0 || setting.id == "fontWeight") {
+            ReaderPresetLink(row: row, palette: palette, choose: { editor.changeSetting(setting, value: $0) },
+                             adjust: { stepSetting(setting, value: $0) })
         } else if setting.kind == "number" {
-            VStack(spacing: .spaceHalf) {
-                numberRow(row, label: label, symbol: symbol)
-                if !row.options.isEmpty {
-                    PanelSegments(palette: palette) {
-                        ForEach(row.options, id: \.value) { item in
-                            PanelSegment(selected: row.selected == item.value, palette: palette, choose: {
-                                editor.changeSetting(setting, value: item.value)
-                            }) { Text(LocalizedStringKey(item.key)) }
-                        }
-                    }
-                    .accessibilityLabel(label)
-                }
-            }
+            numberRow(row, label: label, symbol: symbol)
         } else {
             picker(row, symbol: symbol)
                 .accessibilityIdentifier(row.identifier)
@@ -1035,7 +1121,7 @@ struct ReaderPreferenceSheet<Session: IosReaderControlSession>: View {
     @ViewBuilder private func numberRow(_ row: IosReaderSettingRow, label: Text, symbol: String) -> some View {
         let setting = row.definition
         let number = Double(row.value) ?? setting.minimum
-        if !row.options.isEmpty || !setting.maximum.isFinite {
+        if !setting.maximum.isFinite {
             let automatic = number == 0 && ["optimalLineLength", "columnGap", "headingScale"].contains(setting.id)
             let initial = setting.id == "optimalLineLength" ? 32.0 : setting.id == "columnGap" ? 24.0 : 1.2
             let suffix = setting.unit.isEmpty ? "" : " " + setting.unit

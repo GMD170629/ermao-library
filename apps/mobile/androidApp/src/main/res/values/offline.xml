@@ -21,8 +21,6 @@
     <string name="offline_shelf_title">Offline downloads</string>
     <string name="offline_shelf_keep">Keep available offline</string>
     <string name="offline_shelf_once">Download all</string>
-    <string name="offline_shelf_rules">Download missing books and new volumes after syncing.</string>
-    <string name="offline_shelf_once_hint">Download missing files once, including files you removed.</string>
     <string name="offline_shelf_removed">%1$d manually removed</string>
     <string name="offline_shelf_problems">%1$d paused · %2$d need attention</string>
     <string name="offline_shelf_wait">Downloads will start when the server reconnects.</string>

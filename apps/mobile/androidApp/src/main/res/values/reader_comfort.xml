@@ -103,5 +103,4 @@
     <string name="reader_input_key_clear">Removing this shortcut leaves the key unassigned.</string>
     <string name="reader_input_mouse_clear">Removing this binding restores the default mouse action.</string>
     <string name="reader_input_key_restore">Removing this binding restores “%1$s”.</string>
-    <string name="reader_input_reset_scope">Resets shared settings and this reader’s settings. Other readers keep their own settings.</string>
 </resources>

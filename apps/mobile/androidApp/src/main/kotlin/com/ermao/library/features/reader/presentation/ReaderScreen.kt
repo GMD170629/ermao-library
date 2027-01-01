@@ -2045,11 +2045,6 @@ private fun ReaderPreferencePanel(
                             if (index > 0) ReaderSettingDivider()
                             if (setting.sheet.isEmpty()) {
                                 render(setting)
-                                if (setting.id == "reset") Text(
-                                    stringResource(R.string.reader_input_reset_scope),
-                                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    style = theme.typography.caption, color = theme.colors.textSecondary,
-                                )
                             } else {
                                 val sheet = setting.sheet
                                 val tag = if (sheet == "advanced") "reader-advanced-settings" else "reader-setting-sheet-$sheet"
@@ -2066,7 +2061,7 @@ private fun ReaderPreferencePanel(
                                     )
                                     "textAppearance" -> visible.firstOrNull { it.id == "lineHeight" }?.let {
                                         val label = if (chinese) it.chinese else it.english
-                                        "$label · ${it.currentChoice(preferences, chinese)}"
+                                        "$label · ${it.presetAmount(it.value(preferences).toDouble())}"
                                     }.orEmpty()
                                     "comicAppearance", "pdfAppearance" -> visible.firstOrNull {
                                         it.sheet == sheet && it.id.endsWith("Zoom")
@@ -2181,6 +2176,11 @@ private fun ReaderCatalogSetting(
         Modifier.fillMaxWidth().testTag("reader-setting-${setting.id}"),
         verticalArrangement = Arrangement.spacedBy(theme.spacing.half),
     ) {
+        if (setting.options.isNotEmpty() && (setting.step > 0 || setting.id == "fontWeight")) {
+            ReaderPresetSetting(setting, label, value.toDouble(), chinese, available, unavailableMessage,
+                negativeLetterSpacingEnabled, ::change)
+            return@Column
+        }
         when (setting.kind) {
             "action" -> ReaderSettingAction(
                 setting.id, label, Modifier.testTag("reader-setting-control-${setting.id}"), enabled = available,
@@ -2201,17 +2201,7 @@ private fun ReaderCatalogSetting(
                     },
                 )
             }
-            "number" -> {
-                ReaderNumberSetting(setting, label, value.toDouble(), available, ::change, unavailableMessage)
-                if (setting.options.isNotEmpty()) ReaderChoiceRow(
-                    setting.options.map { option ->
-                        ReaderCompactOption(option.value, if (chinese) option.chinese else option.english,
-                            tag = "reader-option-${setting.id}-${option.value}")
-                    },
-                    setting.options.firstOrNull { it.value.toDoubleOrNull() == value.toDoubleOrNull() }?.value ?: value,
-                    available, Role.RadioButton, ::change,
-                )
-            }
+            "number" -> ReaderNumberSetting(setting, label, value.toDouble(), available, ::change, unavailableMessage)
             else -> {
                 if (setting.id == "theme") {
                     ReaderThemeChoices(
@@ -2256,9 +2246,6 @@ private fun ReaderCatalogSetting(
                                 value = option.value,
                                 label = if (chinese) option.chinese else option.english,
                                 tag = "reader-option-${setting.id}-${option.value}",
-                                enabled = setting.id != "letterSpacing" ||
-                                    option.value.toDoubleOrNull()?.let { it >= 0 } == true ||
-                                    negativeLetterSpacingEnabled,
                             )
                         },
                         enabled = available,
@@ -2667,7 +2654,7 @@ private fun ReaderNumberSetting(
     }
 }
 
-private fun numberSettingValue(setting: com.ermao.library.shared.modules.reader.ReaderSettingDefinition, number: Double): String {
+internal fun numberSettingValue(setting: ReaderSettingDefinition, number: Double): String {
     val bounded = number.coerceIn(setting.minimum, setting.maximum)
     return if (setting.step >= 1) bounded.roundToInt().toString() else (kotlin.math.round(bounded * 100) / 100).toString()
 }

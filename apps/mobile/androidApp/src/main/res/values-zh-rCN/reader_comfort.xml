@@ -103,5 +103,4 @@
     <string name="reader_input_key_clear">移除后不再触发阅读操作</string>
     <string name="reader_input_mouse_clear">移除后恢复鼠标默认操作</string>
     <string name="reader_input_key_restore">移除后恢复为「%1$s」</string>
-    <string name="reader_input_reset_scope">重置通用和当前阅读器的设置，保留其他阅读器的专属设置。</string>
 </resources>

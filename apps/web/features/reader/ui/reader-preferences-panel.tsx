@@ -85,24 +85,44 @@ function CompactStepper({ icon, label, value, onMinus, onPlus, disabled, descrip
   </div>;
 }
 
-function ReaderChoiceLink({ icon, title, parent, backLabel, options, disabled, kind = 'preferences' }: {
+function ReaderChoiceLink({ icon, title, parent, backLabel, options, disabled, description, numeric, plain, kind = 'preferences' }: {
   icon: LucideIcon; title: string; parent: string; backLabel?: string; disabled?: boolean; kind?: 'preferences' | 'voice';
-  options: ReadonlyArray<{ label: string; active: boolean; disabled?: boolean; choose: () => void }>;
+  description?: string; plain?: boolean;
+  numeric?: { min: number; max: number; step: number; value: number; display: string; change: (value: string) => void };
+  options: ReadonlyArray<{ label: string; amount?: string; active: boolean; disabled?: boolean; choose: () => void }>;
 }) {
+  const { locale, t } = useI18n();
   const [open, setOpen] = useState(false);
+  const selected = options.find((option) => option.active);
+  const check = <Check aria-hidden className="shuku-reader-accent-text size-[var(--visual-component-reader-controls-setting-check-size)] shrink-0"/>;
   return <>
-    <DetailLink icon={icon} title={title} summary={options.find((option) => option.active)?.label}
+    <DetailLink icon={icon} title={title} summary={numeric?.display ?? selected?.label} description={description}
       disabled={disabled} open={() => setOpen(true)}/>
-    {open && <ReaderActionSheet kind={kind} title={title} parent={parent} backLabel={backLabel} close={() => setOpen(false)}>
+    {open && <ReaderActionSheet kind={kind} title={title} parent={parent} backLabel={backLabel} iconOnlyBack={plain} close={() => setOpen(false)}>
       <div className="min-h-0 overflow-auto overscroll-contain p-4" data-pwa-scroll="true">
         <div className="reader-setting-group" role="group" aria-label={title}>
           {options.map((option, index) => <button type="button" key={index}
             aria-pressed={option.active} disabled={option.disabled} data-reader-focus={option.active && !option.disabled || undefined}
-            className="reader-setting-row hover:bg-current/5 disabled:opacity-50"
+            className={cn('reader-setting-row hover:bg-current/5 disabled:opacity-50', plain && option.active && 'shuku-reader-accent-text')}
             onClick={() => { option.choose(); setOpen(false); }}>
-            <ReaderSettingLabel icon={icon} className="flex-1"><span data-i18n-skip>{option.label}</span></ReaderSettingLabel>
-            {option.active && <Check className="shuku-reader-accent-text size-[var(--visual-component-reader-controls-setting-check-size)] shrink-0"/>}
+            {plain ? <span data-i18n-skip>{option.label}</span>
+              : <ReaderSettingLabel icon={icon} className="flex-1"><span data-i18n-skip>{option.label}</span></ReaderSettingLabel>}
+            {option.active && check}
+            {option.amount && <span className={cn('reader-setting-value ml-auto', !option.active && 'opacity-65')}>{option.amount}</span>}
           </button>)}
+          {numeric && <div className="reader-setting-row flex-col !items-stretch !gap-0">
+            <div className={cn('flex min-h-10 items-center gap-2', !selected && 'shuku-reader-accent-text')}>
+              {t('自定义')}{!selected && check}
+              <span className={cn('reader-setting-value ml-auto', selected && 'opacity-65')}>{numeric.display}</span>
+            </div>
+            <div className="reader-setting-value flex items-center gap-3">
+              <span className="opacity-65">{numeric.min.toLocaleString(locale)}</span>
+              <ReaderSlider aria-label={title} aria-valuetext={numeric.display} data-reader-focus={!selected || undefined}
+                min={numeric.min} max={numeric.max} step={numeric.step} value={numeric.value} disabled={disabled}
+                onChange={(event) => numeric.change(event.currentTarget.value)} className="h-11 min-w-0 flex-1"/>
+              <span className="opacity-65">{numeric.max.toLocaleString(locale)}</span>
+            </div>
+          </div>}
         </div>
       </div>
     </ReaderActionSheet>}
@@ -195,7 +215,7 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
     if (id === 'optimization') return settings.smartOptimization ? t('已启用') : t('已停用');
     if (id === 'textAppearance') {
       const line = entries.find((entry) => entry.id === 'lineHeight');
-      if (line) return line.label[locale] + ' · ' + (optionName(line) || settings.lineHeight.toLocaleString(locale));
+      if (line) return line.label[locale] + ' · ' + settings.lineHeight.toLocaleString(locale) + line.unit;
     }
     if (id === 'comicAppearance' || id === 'pdfAppearance') {
       return (id === 'comicAppearance' ? settings.comicZoom : settings.pdfZoom).toLocaleString(locale, { style: 'percent' });
@@ -254,12 +274,23 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
     if (id === 'reset') return onResetSettings ? <button key={id} type="button" onClick={() => { void onResetSettings(); keepControlsOpen(); }}
       className="reader-setting-row hover:bg-current/5 active:bg-current/10" aria-label={label}>
       <ReaderSettingLabel icon={RotateCcw}>{label}</ReaderSettingLabel>
-      <span className="reader-list-description">{t('重置通用和当前阅读器的设置，保留其他阅读器的专属设置。')}</span>
     </button> : null;
     if (setting.kind === 'toggle') {
       const checked = fixedSwipe || saved === 'true' || saved === 'system';
       return <ReaderToggleRow key={id} icon={icon} label={label} description={description} checked={checked} disabled={disabled}
         onChange={(value) => update(id, id === 'themeMode' ? value ? 'system' : 'manual' : String(value))}/>;
+    }
+    if (setting.options && setting.limits) {
+      const [min, max, step] = setting.limits;
+      const value = Number(saved);
+      const format = (amount: number) => amount.toLocaleString(locale) + (setting.unit === '×' ? '×' : ' ' + setting.unit);
+      return <ReaderChoiceLink key={id} plain icon={icon} title={label} description={description} disabled={disabled}
+        parent={sheet ? title(sheet) : parent} backLabel={sheet ? undefined : backLabel}
+        numeric={{ min, max, step, value, display: format(value), change: (next) => update(id, next) }}
+        options={READER_SETTINGS_CATALOG.optionGroups[setting.options].map((option) => ({
+          label: option.label[locale], amount: format(Number(option.value)), active: Number(option.value) === value,
+          choose: () => update(id, option.value)
+        }))}/>;
     }
     if (setting.kind === 'number' && setting.limits) {
       const [minimum, maximum, step] = setting.limits;
@@ -281,21 +312,15 @@ export function ReaderPreferencesPanel({ layoutAction, comicTools, comfort, open
       const suffix = 'unit' in setting ? setting.unit : '';
       const formatted = automatic ? t('自动') : zoom ? number.toLocaleString(locale, { style: 'percent' }) : number.toLocaleString(locale) + suffix;
       const next = automatic ? (id === 'columnGap' ? 24 : id === 'optimalLineLength' ? 32 : 1.2) : number + step;
-      const amount = <CompactStepper key={id} icon={icon} label={label} value={formatted} disabled={disabled} description={description}
+      return <CompactStepper key={id} icon={icon} label={label} value={formatted} disabled={disabled} description={description}
         onMinus={() => update(id, String(Math.max(minimum, Number((number - step).toFixed(2)))))}
         onPlus={() => update(id, String(Math.min(maximum ?? Infinity, Number(next.toFixed(2)))))}/>;
-      if (!setting.options) return amount;
-      return <div key={id} className="pb-2">{amount}
-        <ReaderSegmentedControl ariaLabel={label} dark={dark} value={saved} disabled={disabled}
-          options={READER_SETTINGS_CATALOG.optionGroups[setting.options].map((option) => ({
-            value: option.value, label: option.label[locale], ariaLabel: label + ' ' + option.label[locale]
-          }))} onChange={(value) => update(id, value)}/>
-      </div>;
     }
     if (!setting.options) return null;
     const options = READER_SETTINGS_CATALOG.optionGroups[setting.options];
     const contextualLabel = ['epubAnimation', 'comicAnimation', 'pdfCrop', 'pdfFit'].includes(id);
-    if (id === 'progressStyle' || id === 'imageFilter') return <ReaderChoiceLink key={id} icon={icon}
+    if (id === 'progressStyle' || id === 'imageFilter' || id === 'fontWeight') return <ReaderChoiceLink key={id} icon={icon}
+      plain={id === 'fontWeight'} description={description}
       title={label} parent={sheet ? title(sheet) : parent} backLabel={sheet ? undefined : backLabel} disabled={disabled} options={options.map((option) => ({
         label: option.label[locale], active: option.value === saved, choose: () => update(id, option.value)
       }))}/>;

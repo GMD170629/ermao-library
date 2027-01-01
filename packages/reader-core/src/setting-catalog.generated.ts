@@ -1663,6 +1663,7 @@ export const READER_SETTINGS_CATALOG = {
         0.08,
         0.01
       ],
+      "unit": "em",
       "sheet": "textAppearance"
     },
     {

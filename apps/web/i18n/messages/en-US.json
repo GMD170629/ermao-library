@@ -455,7 +455,6 @@
   "查看运行明细": "View run details",
   "查看支持的文件格式": "Supported file types",
   "查看逐项结果（最多 50 项）": "View individual results (up to 50)",
-  "查看注释": "View note",
   "查看资源": "View resources",
   "查看组内全部图书": "View all books in this group",
   "查看作者“{value0}”的图书": "View books by “{value0}”",
@@ -1362,6 +1361,7 @@
   "列表项": "List item",
   "列表中右键可直接选择批量操作": "Right button in the list to select a batch operation",
   "林间的光落在书页上。": "Light filters through the trees onto the page.",
+  "这是一段测试主题的文本": "This is sample text for previewing the theme.",
   "临时查阅": "Look up",
   "临时上传文件": "Temporary upload file",
   "临时文件已清除。请保存反馈编号，方便在交流群中沟通。": "Temporary files have been cleared. Save the feedback ID for discussions in the group.",
@@ -3521,6 +3521,5 @@
   "移除后不再触发阅读操作": "Removing this shortcut leaves the key unassigned.",
   "移除后恢复鼠标默认操作": "Removing this binding restores the default mouse action.",
   "移除后恢复为「{action}」": "Removing this binding restores “{action}”.",
-  "重置通用和当前阅读器的设置，保留其他阅读器的专属设置。": "Resets shared settings and this reader’s settings. Other readers keep their own settings.",
   "转到最后一页": "Go to the last page"
 }

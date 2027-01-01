@@ -98,14 +98,13 @@ internal fun ShelfOfflineAction(id: String, context: ContentRequestContext) {
             WarmSettingsGroup {
                 WarmSettingsSwitchRow(
                     label = stringResource(R.string.offline_shelf_keep), checked = info.enabled,
-                    supporting = stringResource(R.string.offline_shelf_rules),
                     onCheckedChange = { submit(it) }, enabled = !saving, icon = Icons.Outlined.Sync,
                     modifier = Modifier.testTag("shelf-keep"),
                 )
                 WarmSettingsDivider()
                 WarmSettingsValueRow(
                     label = stringResource(R.string.offline_shelf_once), value = "",
-                    icon = Icons.Outlined.Download, supporting = stringResource(R.string.offline_shelf_once_hint),
+                    icon = Icons.Outlined.Download,
                     onClick = { submit(null) }, enabled = !saving && info.canRequest,
                     modifier = Modifier.testTag("shelf-once"),
                 )

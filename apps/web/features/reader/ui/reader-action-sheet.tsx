@@ -10,6 +10,7 @@ type ReaderActionSheetProps = {
   title: string;
   parent?: string;
   backLabel?: string;
+  iconOnlyBack?: boolean;
   close: () => void;
   closeLabel?: string;
   action?: ReactNode;
@@ -37,7 +38,7 @@ function ParentPageLabel({ page }: { page: string }) {
 }
 
 // Each native dialog owns one top-layer entry and restores focus to its opener.
-export function ReaderActionSheet({ kind, comicMode, title, parent, backLabel, close, closeLabel, action, children }: ReaderActionSheetProps) {
+export function ReaderActionSheet({ kind, comicMode, title, parent, backLabel, iconOnlyBack, close, closeLabel, action, children }: ReaderActionSheetProps) {
   const { t } = useI18n();
   const heading = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -67,9 +68,10 @@ export function ReaderActionSheet({ kind, comicMode, title, parent, backLabel, c
         <span className="h-1 w-9 rounded-full bg-current opacity-25"/>
       </div>
       <div className="grid grid-cols-[minmax(4rem,1fr)_auto_minmax(4rem,1fr)] items-center gap-x-2">
-        {parent ? <button type="button" className="shuku-reader-accent-text flex min-h-11 min-w-11 max-w-full items-center gap-0.5 justify-self-start rounded-xl px-1.5 text-sm hover:bg-current/5"
+        {parent ? <button type="button" className={iconOnlyBack ? 'grid size-11 place-items-center justify-self-start rounded-full hover:bg-current/5'
+          : 'shuku-reader-accent-text flex min-h-11 min-w-11 max-w-full items-center gap-0.5 justify-self-start rounded-xl px-1.5 text-sm hover:bg-current/5'}
           aria-label={backLabel ?? t('返回{page}', { page: parent })}
-          onClick={close}><ChevronLeft className="shrink-0" size={18}/><ParentPageLabel page={parent}/></button> : <span/>}
+          onClick={close}><ChevronLeft className="shrink-0" size={18}/>{!iconOnlyBack && <ParentPageLabel page={parent}/>}</button> : <span/>}
         <h2 id={heading} className="min-w-0 text-balance break-words text-center text-base font-semibold">{title}</h2>
         <div className="flex justify-self-end">
           {action}

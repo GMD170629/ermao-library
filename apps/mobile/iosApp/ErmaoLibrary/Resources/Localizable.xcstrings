@@ -545,40 +545,6 @@
         }
       }
     },
-    "offline_shelf_rules": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Download missing books and new volumes after syncing."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "同步后自动补齐缺少的图书和新增卷册。"
-          }
-        }
-      }
-    },
-    "offline_shelf_once_hint": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Download missing files once, including files you removed."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "补齐当前缺少的文件，包括手动移除的文件。"
-          }
-        }
-      }
-    },
     "offline_shelf_removed": {
       "extractionState": "manual",
       "localizations": {
@@ -18275,13 +18241,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Light falls across the page."
+            "value": "This is sample text for previewing the theme."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "林间的光落在书页上。"
+            "value": "这是一段测试主题的文本"
           }
         }
       }
@@ -24252,23 +24218,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "移除后恢复为「%@」"
-          }
-        }
-      }
-    },
-    "reader.input.reset_scope": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resets shared settings and this reader’s settings. Other readers keep their own settings."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重置通用和当前阅读器的设置，保留其他阅读器的专属设置。"
           }
         }
       }

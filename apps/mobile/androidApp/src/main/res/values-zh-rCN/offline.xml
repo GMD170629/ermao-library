@@ -21,8 +21,6 @@
     <string name="offline_shelf_title">离线下载</string>
     <string name="offline_shelf_keep">保持离线可用</string>
     <string name="offline_shelf_once">下载全部</string>
-    <string name="offline_shelf_rules">同步后自动补齐缺少的图书和新增卷册。</string>
-    <string name="offline_shelf_once_hint">补齐当前缺少的文件，包括手动移除的文件。</string>
     <string name="offline_shelf_removed">已手动移除 %1$d 项</string>
     <string name="offline_shelf_problems">%1$d 项已暂停 · %2$d 项需要处理</string>
     <string name="offline_shelf_wait">连接服务器后会自动开始下载。</string>

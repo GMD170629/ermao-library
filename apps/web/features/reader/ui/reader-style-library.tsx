@@ -290,6 +290,15 @@ export function useReaderPaperBackdrop(settings: ReaderSettings | null, userId: 
     [texture, dark, src, background, color, accent]);
 }
 
+function themePreviewBorder(background: string) {
+  const linear = (offset: number) => {
+    const channel = parseInt(background.slice(offset, offset + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = 0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5);
+  return luminance > 0.18 ? 'rgb(0 0 0 / 60%)' : 'rgb(255 255 255 / 60%)';
+}
+
 export function ThemeEditor({ userId, settings, change, customizable, chooseDefault, inUse }: StyleProps & {
   inUse?: (id: string) => boolean;
   customizable: boolean; chooseDefault: (value: ReaderSettings['theme']) => void
@@ -391,10 +400,10 @@ export function ThemeEditor({ userId, settings, change, customizable, chooseDefa
     {draft && <ReaderActionSheet kind="theme" title={draftTitle}
       parent={t('外观')} close={() => { if (!saving) edit(null); }}>
       <form data-pwa-scroll="true" className="min-h-0 space-y-2 overflow-auto overscroll-contain p-4 sm:p-5" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-        <div className="shuku-reader-control-border relative isolate overflow-hidden rounded-xl border p-4 text-base leading-relaxed"
-          style={{ color: draft.color, backgroundColor: draft.background }}>
+        <div className="relative isolate overflow-hidden rounded-xl border-2 p-4 text-base leading-relaxed"
+          style={{ color: draft.color, backgroundColor: draft.background, borderColor: themePreviewBorder(draft.background) }}>
           <PaperLayer texture={draft.texture} dark={isDarkReaderTheme(draft.base)} image={preview} />
-          <span className="relative">{t('林间的光落在书页上。')}<span style={{ color: draft.link }}>{t('查看注释')}</span></span>
+          <span className="relative">{t('这是一段测试主题的文本')}</span>
         </div>
         <div className="flex min-h-9 items-center justify-around rounded-xl text-xs" style={{
           background: draft.panel || readerThemeSurfaces[draft.base].panel, color: draft.panelText || readerThemeSurfaces[draft.base].panelText

@@ -7,7 +7,7 @@
     <string name="reader_style_duplicate">Duplicate theme</string>
     <string name="reader_style_copy">Copy</string>
     <string name="reader_style_rename">Rename</string>
-    <string name="reader_style_preview">Light falls across the page.</string>
+    <string name="reader_style_preview">This is sample text for previewing the theme.</string>
     <string name="reader_style_latin">Latin font</string>
     <string name="reader_style_chinese">Body font</string>
     <string name="reader_style_match">Match body text</string>

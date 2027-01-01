@@ -7,7 +7,7 @@
     <string name="reader_style_duplicate">复制主题</string>
     <string name="reader_style_copy">副本</string>
     <string name="reader_style_rename">重命名</string>
-    <string name="reader_style_preview">林间的光落在书页上。</string>
+    <string name="reader_style_preview">这是一段测试主题的文本</string>
     <string name="reader_style_latin">英文字体</string>
     <string name="reader_style_chinese">正文字体</string>
     <string name="reader_style_match">跟随正文</string>

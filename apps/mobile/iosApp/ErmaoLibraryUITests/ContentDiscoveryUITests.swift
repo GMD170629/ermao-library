@@ -877,29 +877,32 @@ final class ContentDiscoveryUITests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 5), "\(format) shared sheet")
         var savedFontSize: String?
         if expectsWebContent {
-            let fontSize = app.staticTexts["reader.setting.fontSize"]
-            let less = app.buttons["reader.setting.fontSize.less"]
-            let more = app.buttons["reader.setting.fontSize.more"]
+            let fontSize = app.buttons["reader.setting.fontSize"]
             XCTAssertTrue(fontSize.waitForExistence(timeout: 5), "\(format) native font control")
-            XCTAssertTrue(less.exists && more.exists)
-            let fontControlFrame = more.frame
-            let initial = fontSize.label
-            // Exercise both directions, ending one step away even at a limit.
-            for button in more.isEnabled ? [more, less, more] : [less, more, less] {
-                let previous = fontSize.label
-                button.tap()
-                XCTAssertNotEqual(fontSize.label, previous)
+            let initial = try XCTUnwrap(fontSize.value as? String)
+            fontSize.tap()
+            let slider = app.sliders["reader.setting.fontSize.slider"]
+            XCTAssertTrue(slider.waitForExistence(timeout: 5))
+            let fontControlFrame = slider.frame
+            let target: CGFloat = slider.normalizedSliderPosition > 0.5 ? 0.25 : 0.75
+            for position in [target, 0.5, target] {
+                let previous = slider.value as? String
+                slider.adjust(toNormalizedSliderPosition: position)
+                XCTAssertNotEqual(slider.value as? String, previous)
                 // The work detail behind the reader contains a determinate reading-progress
                 // bar. It is not a settings loading indicator; assert the visible surface.
                 XCTAssertFalse(app.progressIndicators.allElementsBoundByIndex.contains(where: \.isHittable), "Changing reading settings must not show a visible loading indicator")
                 XCTAssertFalse(app.progressIndicators["reader.opening"].exists, "Settings must not reopen the book")
-                XCTAssertEqual(more.frame, fontControlFrame, "Changing the font size must not move the settings control")
+                XCTAssertEqual(slider.frame, fontControlFrame, "Changing the font size must not move the settings control")
                 XCTAssertFalse(app.staticTexts["reader.preferences.failure"].exists, "Native preferences must apply and persist")
             }
-            savedFontSize = fontSize.label
-            XCTAssertNotEqual(fontSize.label, initial)
+            savedFontSize = try XCTUnwrap(slider.value as? String)
+            XCTAssertNotEqual(savedFontSize, initial)
+            app.buttons["reader.action.close"].firstMatch.tap()
+            XCTAssertTrue(slider.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(fontSize.value as? String, savedFontSize)
         } else {
-            XCTAssertFalse(app.buttons["reader.setting.fontSize.more"].exists, "Fixed layouts must not expose text typography")
+            XCTAssertFalse(app.buttons["reader.setting.fontSize"].exists, "Fixed layouts must not expose text typography")
         }
         attachScreenshot(named: "live-reader-\(format.lowercased())-appearance", app: app)
         dismissReaderNotificationBanner()
@@ -1023,9 +1026,9 @@ final class ContentDiscoveryUITests: XCTestCase {
         if let savedFontSize {
             app.buttons["reader.appearance"].tap()
             XCTAssertTrue(done.waitForExistence(timeout: 5))
-            let restoredFontSize = app.staticTexts["reader.setting.fontSize"]
+            let restoredFontSize = app.buttons["reader.setting.fontSize"]
             XCTAssertTrue(restoredFontSize.waitForExistence(timeout: 5))
-            XCTAssertEqual(restoredFontSize.label, savedFontSize, "The requested font size must survive closing and reopening Reader")
+            XCTAssertEqual(restoredFontSize.value as? String, savedFontSize, "The requested font size must survive closing and reopening Reader")
             XCTAssertFalse(app.staticTexts["reader.preferences.failure"].exists)
             done.tap()
             XCTAssertTrue(done.waitForNonExistence(timeout: 5))
