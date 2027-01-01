@@ -28,6 +28,11 @@ import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import com.ermao.library.shared.modules.downloads.DownloadRules
+import com.ermao.library.shared.modules.downloads.DownloadHold
+import io.ktor.utils.io.ByteChannel
+import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -343,6 +348,39 @@ class KtorDownloadsGatewayTest {
     }
 
     @Test
+    fun interruptedWifiReadPausesFileWithoutDiscardingPartialBytes() = runBlocking {
+        val body = ByteChannel(autoFlush = true)
+        body.writeFully("abc".encodeToByteArray())
+        val gateway = gateway { request ->
+            if (request.url.encodedPath.endsWith("/api/assets/asset")) {
+                respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, "6"))
+            } else respond(BOOTSTRAP, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        }
+        val sink = RecordingSink()
+        DownloadRules.configure(true, true, 0)
+        try {
+            val descriptor = assertIs<DownloadBootstrapResult.Success>(gateway.load(context, "resource")).bootstrap.descriptor
+            val request = DownloadTransferRequest("task", descriptor, preservePartialOnCancellation = true, automatic = true)
+            val reason = withTimeout(5000) {
+                assertFailsWith<DownloadHold> {
+                    gateway.transfer(context, request, sink) { _, _ ->
+                        DownloadRules.configure(true, false, 0)
+                        body.cancel(IllegalStateException("network disconnected"))
+                    }
+                }
+            }
+            assertEquals(DownloadRules.WIFI, reason.reason)
+            assertContentEquals("abc".encodeToByteArray(), sink.bytes)
+            assertEquals(1, sink.pauseCount)
+            assertEquals(0, sink.abortCount)
+            assertEquals(0, sink.commitCount)
+        } finally {
+            DownloadRules.configure(true, false, 0)
+            gateway.close()
+        }
+    }
+
+    @Test
     fun cancellationPropagatesBeforeSinkTransactionExists() = runBlocking {
         var requestCount = 0
         val gateway = gateway {
@@ -389,6 +427,8 @@ class KtorDownloadsGatewayTest {
         var commitCount = 0
         var abortCount = 0
         var request: DownloadSinkRequest? = null
+        var pauseCount = 0
+        override suspend fun pause() { pauseCount++ }
 
         override suspend fun begin(request: DownloadSinkRequest): DownloadByteSinkSession {
             this.request = request

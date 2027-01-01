@@ -1,5 +1,6 @@
 package com.ermao.library.shared.modules.updates
 
+import com.ermao.library.shared.modules.downloads.DownloadRules
 import com.ermao.library.shared.core.network.ApiClient
 import com.ermao.library.shared.core.network.ApiMethod
 import com.ermao.library.shared.core.network.ApiRequest
@@ -21,7 +22,7 @@ data class MobileUpdatePreferences(
     fun action(manual: Boolean, wifi: Boolean): UpdateAction = when {
         manual -> UpdateAction.Download
         !autoDownload -> UpdateAction.Offer
-        wifiOnly && !wifi -> UpdateAction.WaitForWifi
+        DownloadRules.needsWifi(wifiOnly, wifi) -> UpdateAction.WaitForWifi
         else -> UpdateAction.Download
     }
 }

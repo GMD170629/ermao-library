@@ -152,10 +152,6 @@ internal fun UpdateSettingsSheet(dismiss: () -> Unit) {
             WarmSettingsSwitchRow(stringResource(R.string.update_auto_download), prefs.autoDownload,
                 { updates.updateSettings(prefs.copy(autoDownload = it), chinese) }, Modifier.testTag("update-auto-download"))
             WarmSettingsDivider()
-            WarmSettingsSwitchRow(stringResource(R.string.update_wifi), prefs.wifiOnly,
-                { updates.updateSettings(prefs.copy(wifiOnly = it), chinese) }, Modifier.testTag("update-wifi"),
-                enabled = prefs.autoDownload)
-            WarmSettingsDivider()
             WarmSettingsSwitchRow(stringResource(R.string.update_notify), prefs.notifyReady && notifications, { enabled ->
                 updates.updateSettings(prefs.copy(notifyReady = enabled), chinese)
                 if (enabled && !notifications) {

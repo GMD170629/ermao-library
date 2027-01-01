@@ -43,7 +43,6 @@
     <string name="update_options">更新设置</string>
     <string name="update_auto_check">进入首页时检查更新</string>
     <string name="update_auto_download">自动下载更新</string>
-    <string name="update_wifi">仅在 Wi-Fi 下自动下载</string>
     <string name="update_notify">下载完成后通知我</string>
     <string name="update_notify_hint">系统通知未开启，下载完成后会在首页提示。</string>
     <string name="update_notes">查看更新内容</string>

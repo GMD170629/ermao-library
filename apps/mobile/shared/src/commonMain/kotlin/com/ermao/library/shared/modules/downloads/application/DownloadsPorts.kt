@@ -149,6 +149,7 @@ data class DownloadTransferRequest(
     val descriptor: DownloadDescriptor,
     val resumeFromBytes: Long = 0,
     val preservePartialOnCancellation: Boolean = false,
+    val automatic: Boolean = false,
 ) {
     init {
         require(taskId.isNotBlank())

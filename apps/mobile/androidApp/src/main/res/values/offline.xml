@@ -19,7 +19,7 @@
     <string name="offline_on_demand">On demand</string>
     <string name="offline_current">Current volume</string>
     <string name="offline_current_next">Current and next volumes</string>
-    <string name="offline_download_explanation">Auto-download saves the selected volumes for offline use when you start reading or listening. Pause or remove them in Downloads.</string>
+    <string name="offline_download_explanation">Choose which volumes to save when you start reading or listening.</string>
     <string name="offline_download_save_failed">Couldn’t save your download preference. Try again.</string>
     <string name="offline_profile_refresh">Couldn’t refresh your profile. Try again.</string>
     <string name="offline_online_only">Online only</string>
@@ -74,4 +74,17 @@
     <string name="offline_storage_clear_covers">Clear %1$s of cover images? Covers will reload when connected. Your downloads will stay on this device.</string>
     <string name="offline_storage_clear_navigation">Clear %1$s of cached tables of contents? Some chapters may not appear in book details until you reconnect. Your downloads will stay on this device.</string>
     <string name="offline_storage_incomplete_result">Some items could not be removed. Review the remaining files and try again.</string>
+    <string name="download_settings">Download settings</string>
+    <string name="download_wifi">Download only on Wi-Fi</string>
+    <string name="download_wifi_hint">Applies to automatic book downloads and app updates.</string>
+    <string name="download_limit">Download space limit</string>
+    <string name="download_limit_hint">Automatic book downloads stop at the limit. You can still download books manually.</string>
+    <string name="download_unlimited">No limit</string>
+    <string name="download_custom">Custom size (GB)</string>
+    <string name="download_wait_wifi">Waiting for Wi-Fi</string>
+    <string name="download_limit_reached">Download limit reached</string>
+    <string name="download_data_title">Download using mobile data?</string>
+    <string name="download_data_bytes">This download will use about %1$s of mobile data.</string>
+    <string name="download_data_unknown">This download will use mobile data.</string>
+    <string name="download_data_continue">Continue download</string>
 </resources>

@@ -1,5 +1,7 @@
 package com.ermao.library.shared.modules.downloads.domain
 
+import com.ermao.library.shared.modules.downloads.DownloadRules
+
 enum class DownloadManagementAction { Download, Pause, Resume, Retry, Remove, Open }
 
 enum class MultiDownloadSelectionMark { Unselected, Selected, Mixed }
@@ -38,7 +40,7 @@ data class DownloadManagementResource(
     val primaryAction: DownloadManagementAction?
         get() = listOf(
             DownloadManagementAction.Open, DownloadManagementAction.Download,
-            DownloadManagementAction.Pause, DownloadManagementAction.Resume,
+            DownloadManagementAction.Resume, DownloadManagementAction.Pause,
             DownloadManagementAction.Retry,
         ).firstOrNull { it in actions }
 }
@@ -79,7 +81,10 @@ object DownloadManagementPolicy {
             when (status) {
                 DownloadManagementStatus.NotDownloaded -> add(DownloadManagementAction.Download)
                 DownloadManagementStatus.Queued, DownloadManagementStatus.Downloading -> add(DownloadManagementAction.Pause)
-                DownloadManagementStatus.Paused -> if (item.available) add(DownloadManagementAction.Resume)
+                DownloadManagementStatus.Paused -> {
+                    if (item.failureCode == DownloadRules.WIFI) add(DownloadManagementAction.Pause)
+                    if (item.available) add(DownloadManagementAction.Resume)
+                }
                 DownloadManagementStatus.InvalidLocal, DownloadManagementStatus.FailedRetryable ->
                     if (item.available) add(DownloadManagementAction.Retry)
                 DownloadManagementStatus.Completed -> add(DownloadManagementAction.Open)

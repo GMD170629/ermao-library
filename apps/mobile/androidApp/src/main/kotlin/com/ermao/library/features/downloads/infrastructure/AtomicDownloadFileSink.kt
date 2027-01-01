@@ -26,7 +26,21 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-class AtomicDownloadFileSink(private val rootDirectory: File) : DownloadByteSink, DownloadBundleByteSink {
+class AtomicDownloadFileSink(
+    private val rootDirectory: File,
+    private val confirm: suspend (Long) -> Boolean = { true },
+) : DownloadByteSink, DownloadBundleByteSink, com.ermao.library.shared.modules.downloads.DownloadDevice {
+    override suspend fun confirmData(bytes: Long): Boolean = confirm(bytes)
+
+    override suspend fun downloadUsage(): Long = withContext(Dispatchers.IO) {
+        if (!rootDirectory.exists()) return@withContext 0L
+        val directories = rootDirectory.listFiles() ?: throw AndroidDownloadStorageException("DOWNLOAD_USAGE_FAILED")
+        directories.sumOf { directory ->
+            File(directory, "artifacts").walkTopDown().onFail { _, error -> throw error }
+                .filter(File::isFile).sumOf(File::length)
+        }
+    }
+
     override suspend fun inspect(request: DownloadSinkRequest): DownloadStoredBytes = withContext(Dispatchers.IO) {
         val artifactKey = taskArtifactKey(request.resourceId, request.assetId, request.taskId)
         val relativeDirectory = relativeArtifactDirectory(

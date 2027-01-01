@@ -1,5 +1,14 @@
 package com.ermao.library.shared.modules.downloads.application
 
+import com.ermao.library.shared.modules.downloads.DownloadBatch
+import com.ermao.library.shared.modules.downloads.DownloadDevice
+import com.ermao.library.shared.modules.downloads.DownloadRules
+import com.ermao.library.shared.modules.downloads.domain.DownloadTaskEvent
+import com.ermao.library.shared.modules.downloads.domain.transition
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withTimeout
+import kotlin.test.AfterTest
 import com.ermao.library.shared.modules.downloads.domain.DownloadDescriptor
 import com.ermao.library.shared.modules.downloads.domain.DownloadIdentity
 import com.ermao.library.shared.modules.downloads.domain.DownloadNamespace
@@ -221,6 +230,160 @@ class DownloadResourceRuntimeTest {
         assertEquals(listOf("broken"), discarded)
         assertEquals("rebuilt", catalog.listTasks(namespace).single().id)
         assertEquals(1, gateway.requests.size)
+    }
+
+    @AfterTest
+    fun resetNetwork() = DownloadRules.configure(wifiOnly = true, wifi = false, limitGB = 0)
+
+    private class Device(var used: Long, val approved: Boolean = true) : DownloadDevice, DownloadByteSink {
+        val prompts = mutableListOf<Long>()
+        var measurements = 0
+        override suspend fun confirmData(bytes: Long): Boolean = approved.also { prompts += bytes }
+        override suspend fun downloadUsage(): Long = used.also { measurements++ }
+        override suspend fun begin(request: DownloadSinkRequest): DownloadByteSinkSession = error("Fake gateway")
+    }
+
+    @Test
+    fun readerOnlyTakesOverAnInactiveAutomaticHold() {
+        for (reason in listOf(DownloadRules.WIFI, DownloadRules.LIMIT)) {
+            assertEquals(true, DownloadRules.needsReaderTransfer(false, reason))
+            assertEquals(false, DownloadRules.needsReaderTransfer(true, reason))
+        }
+        assertEquals(false, DownloadRules.needsReaderTransfer(false, null))
+        assertEquals(false, DownloadRules.needsReaderTransfer(false, "INSUFFICIENT_SPACE"))
+    }
+
+    @Test
+    fun wifiWaitSurvivesReloadAndUserPausePreventsAutomaticRestart() = runBlocking {
+        val catalog = InMemoryDownloadCatalogRepository()
+        val gateway = SuccessfulGateway(descriptor)
+        val runtime = DownloadResourceRuntime(catalog, gateway)
+        val device = Device(0)
+        DownloadRules.configure(true, false, 1)
+        assertIs<DownloadResourceResult.Held>(runtime.ensure(context, "resource", "task", device, batch = DownloadBatch(true)))
+        val waiting = DownloadCatalogCodec.decode(DownloadCatalogCodec.encode(catalog.listTasks(namespace).single()))
+        assertEquals(DownloadTaskStatus.WaitingForWifi, waiting.status)
+        assertEquals(0, gateway.requests.size)
+        assertEquals(0, device.prompts.size)
+        DownloadRules.configure(true, true, 1)
+        assertEquals(true, DownloadRules.shouldResume(waiting.failureCode))
+        assertEquals(false, DownloadRules.shouldResume(waiting.transition(DownloadTaskEvent.Pause).failureCode))
+    }
+
+    @Test
+    fun wifiLossInterruptsStalledTransferAndKeepsResumeOffset() = runBlocking {
+        val catalog = InMemoryDownloadCatalogRepository()
+        val gateway = SuccessfulGateway(descriptor)
+        val started = CompletableDeferred<Unit>()
+        val stalled = object : DownloadsGateway by gateway {
+            override suspend fun transfer(context: DownloadRequestContext, request: DownloadTransferRequest,
+                sink: DownloadByteSink, progressObserver: DownloadProgressObserver?): DownloadTransferResult {
+                progressObserver?.onProgress(4, 10)
+                started.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        val device = Device(0)
+        DownloadRules.configure(true, true, 0)
+        withTimeout(5000) {
+            val task = async {
+                DownloadResourceRuntime(catalog, stalled).ensure(context, "resource", "task", device, batch = DownloadBatch(true))
+            }
+            started.await()
+            DownloadRules.configure(true, false, 0)
+            assertIs<DownloadResourceResult.Held>(task.await())
+        }
+        val saved = catalog.listTasks(namespace).single()
+        assertEquals(DownloadRules.WIFI, saved.failureCode)
+        assertEquals(4L, saved.transferredBytes)
+        DownloadRules.configure(false, false, 0)
+        assertIs<DownloadResourceResult.Completed>(
+            DownloadResourceRuntime(catalog, gateway).ensure(context, "resource", "new", device, batch = DownloadBatch(true)))
+        assertEquals(4L, gateway.requests.single().resumeFromBytes)
+        assertEquals(0, device.prompts.size)
+    }
+
+    @Test
+    fun crossingLimitHoldsOnlyAutomaticWorkAndManualResumeAsksForRemainingData() = runBlocking {
+        val catalog = InMemoryDownloadCatalogRepository()
+        val gateway = SuccessfulGateway(descriptor)
+        val runtime = DownloadResourceRuntime(catalog, gateway)
+        val device = Device(999_999_998L)
+        DownloadRules.configure(false, false, 1)
+        assertIs<DownloadResourceResult.Held>(runtime.ensure(context, "resource", "task", device, batch = DownloadBatch(true)))
+        val held = catalog.listTasks(namespace).single()
+        assertEquals(DownloadRules.LIMIT, held.failureCode)
+        assertEquals(4L, held.transferredBytes)
+        assertEquals(1, gateway.requests.size)
+        device.used += 4
+        assertIs<DownloadResourceResult.Completed>(runtime.ensure(context, "resource", "new", device))
+        assertEquals(listOf(6L), device.prompts)
+        assertEquals(1, device.measurements)
+        assertEquals(4L, gateway.requests.last().resumeFromBytes)
+    }
+
+    @Test
+    fun networkFailureOnWifiHandoverDoesNotBecomeManualRetry() = runBlocking {
+        DownloadRules.configure(true, true, 0)
+        val catalog = InMemoryDownloadCatalogRepository()
+        val gateway = object : DownloadsGateway by SuccessfulGateway(descriptor) {
+            override suspend fun transfer(context: DownloadRequestContext, request: DownloadTransferRequest,
+                sink: DownloadByteSink, progressObserver: DownloadProgressObserver?): DownloadTransferResult {
+                DownloadRules.configure(true, false, 0)
+                return DownloadTransferResult.Failure(AppError(AppErrorKind.NetworkUnavailable, "OFFLINE"))
+            }
+        }
+        val result = DownloadResourceRuntime(catalog, gateway).ensure(
+            context, "resource", "task", Device(0), batch = DownloadBatch(true))
+        assertIs<DownloadResourceResult.Held>(result)
+        assertEquals(DownloadRules.WIFI, catalog.listTasks(namespace).single().failureCode)
+    }
+
+    @Test
+    fun failedUsageReadLeavesRetryableTaskInsteadOfPhantomTransfer() = runBlocking {
+        val catalog = InMemoryDownloadCatalogRepository()
+        val gateway = SuccessfulGateway(descriptor)
+        val device = object : DownloadByteSink by NoopSink, DownloadDevice {
+            override suspend fun downloadUsage(): Long = error("Unable to read staging folder")
+            override suspend fun confirmData(bytes: Long): Boolean = error("Automatic transfer")
+        }
+        DownloadRules.configure(false, true, 1)
+        val result = DownloadResourceRuntime(catalog, gateway).ensure(
+            context, "resource", "task", device, batch = DownloadBatch(true))
+        assertEquals(AppErrorKind.StorageFailure, assertIs<DownloadResourceResult.Failure>(result).error.kind)
+        assertEquals(0, gateway.requests.size)
+        assertEquals(DownloadTaskStatus.FailedRetryable, catalog.listTasks(namespace).single().status)
+    }
+
+    @Test
+    fun declinedFirstVolumeCancelsBatchWithoutCreatingTasks() = runBlocking {
+        val catalog = InMemoryDownloadCatalogRepository()
+        val gateway = SuccessfulGateway(descriptor)
+        val runtime = DownloadResourceRuntime(catalog, gateway)
+        val batch = DownloadBatch(false)
+        val device = Device(0, approved = false)
+        val first = runtime.ensure(context, "resource", "first", device, batch = batch)
+        assertEquals(AppErrorKind.Cancelled, assertIs<DownloadResourceResult.Failure>(first).error.kind)
+        assertIs<DownloadResourceResult.Held>(runtime.ensure(context, "second", "second", device, batch = batch))
+        assertEquals(listOf(10L), device.prompts)
+        assertEquals(0, gateway.requests.size)
+        assertEquals(0, catalog.listTasks(namespace).size)
+    }
+
+    @Test
+    fun acceptedBatchOnlyExemptsFirstVolumeFromLimit() = runBlocking {
+        DownloadRules.configure(false, false, 1)
+        val batch = DownloadBatch(false)
+        val device = Device(1_000_000_000L)
+        val first = DownloadResourceRuntime(InMemoryDownloadCatalogRepository(), SuccessfulGateway(descriptor))
+        assertIs<DownloadResourceResult.Completed>(first.ensure(context, "resource", "first", device, batch = batch))
+        val next = SuccessfulGateway(descriptor.copy(identity = descriptor.identity.copy(resourceId = "second")))
+        val catalog = InMemoryDownloadCatalogRepository()
+        assertIs<DownloadResourceResult.Held>(
+            DownloadResourceRuntime(catalog, next).ensure(context, "second", "next", device, batch = batch))
+        assertEquals(DownloadRules.LIMIT, catalog.listTasks(namespace).single().failureCode)
+        assertEquals(0, next.requests.size)
+        assertEquals(listOf(10L), device.prompts)
     }
 
     private class SuccessfulGateway(

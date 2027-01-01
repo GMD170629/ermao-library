@@ -838,10 +838,12 @@ class ReaderActivity : AppCompatActivity() {
                     "event=pdf_materialization_started platform=android resource=$resourceId " +
                         "bytes=${descriptor.totalBytes}",
                 )
-                withContext(Dispatchers.Main.immediate) {
+                var joined = withContext(Dispatchers.Main.immediate) {
+                    val active = downloads.isActive(resourceId)
                     downloads.requestDownload(resourceId, descriptor)
+                    active
                 }
-                combine(downloads.recordsByResource, downloads.failureByResource) { _, failures ->
+                combine(downloads.recordsByResource, downloads.failureByResource, downloads.activeResourceIds) { records, failures, active ->
                     failures[resourceId]?.let { failureCode ->
                         LOGGER.warning(
                             "event=pdf_materialization_failed platform=android resource=$resourceId " +
@@ -855,6 +857,16 @@ class ReaderActivity : AppCompatActivity() {
                                 ),
                             ),
                         )
+                    }
+                    if (joined && com.ermao.library.shared.modules.downloads.DownloadRules.needsReaderTransfer(
+                            resourceId in active, records[resourceId]?.errorCode,
+                        )
+                    ) {
+                        joined = false
+                        withContext(Dispatchers.Main.immediate) {
+                            if (!isLaunchCurrent()) throw kotlinx.coroutines.CancellationException("Reader namespace changed")
+                            downloads.requestDownload(resourceId, descriptor)
+                        }
                     }
                     coordinator.complete(descriptor)
                 }.first { it is com.ermao.library.shared.modules.reader.ReaderLaunchLocal }
@@ -1723,9 +1735,10 @@ class ReaderActivity : AppCompatActivity() {
         if (!isLaunchCurrent() || requested.isEmpty()) return false
         val downloads = app.accountDownloads(current)
         var queued = true
+        val batch = com.ermao.library.shared.modules.downloads.DownloadBatch(false)
         for (volume in requested) {
             if (!isLaunchCurrent()) return false
-            if (!downloads.enqueueVolume(volume.resourceId)) queued = false
+            if (!downloads.enqueueVolume(volume.resourceId, batch)) queued = false
         }
         return queued
     }

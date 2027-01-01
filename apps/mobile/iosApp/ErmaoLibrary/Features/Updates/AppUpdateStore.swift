@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import SwiftUI
+import UIKit
 import UserNotifications
 @preconcurrency import ErmaoShared
 
@@ -47,6 +48,45 @@ final class AppUpdateStore: ObservableObject {
     private let monitor = NWPathMonitor()
     private let archives = UpdateArchives.shared
     private var wifi = false
+    @Published private(set) var automaticNetworkReady = false
+
+    @Published private(set) var downloadLimitGB = UserDefaults.standard.object(forKey: "download.limitGB") as? Int
+        ?? Int(DownloadRules.shared.defaultLimitGB)
+
+    func setDownloadLimit(_ size: Int) {
+        UserDefaults.standard.set(size, forKey: "download.limitGB")
+        downloadLimitGB = size
+        refreshDownloadRules()
+    }
+
+    private func refreshDownloadRules() {
+        DownloadRules.shared.configure(wifiOnly: preferences.wifiOnly, wifi: wifi,
+            limitGB: Int64(downloadLimitGB))
+        let ready = !DownloadRules.shared.waitingForWifi
+        if automaticNetworkReady != ready { automaticNetworkReady = ready }
+    }
+
+    func confirmMobileData(bytes: Int64 = 0) async -> Bool {
+        guard monitor.currentPath.usesInterfaceType(.cellular) else { return true }
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first(where: { $0.activationState == .foregroundActive })?.keyWindow
+        guard var presenter = window?.rootViewController else { return false }
+        while let next = presenter.presentedViewController { presenter = next }
+        guard !(presenter is UIAlertController), !presenter.isBeingDismissed else { return false }
+        let message = bytes > 0
+            ? String(format: localizedAppString("download_data_bytes", locale: locale),
+                     ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+            : localizedAppString("download_data_unknown", locale: locale)
+        let alert = UIAlertController(title: localizedAppString("download_data_title", locale: locale),
+                                      message: message, preferredStyle: .alert)
+        return await withCheckedContinuation { reply in
+            alert.addAction(UIAlertAction(title: localizedAppString("common.cancel", locale: locale),
+                                          style: .cancel) { _ in reply.resume(returning: false) })
+            alert.addAction(UIAlertAction(title: localizedAppString("download_data_continue", locale: locale),
+                                          style: .default) { _ in reply.resume(returning: true) })
+            presenter.present(alert, animated: true)
+        }
+    }
     private var preparingManually = false
     private var checkAfterRestore = false
     private var sessionCompletion: (() -> Void)?
@@ -61,6 +101,7 @@ final class AppUpdateStore: ObservableObject {
     }
 
     private init() {
+        refreshDownloadRules()
         monitor.pathUpdateHandler = { path in
             let connected = path.status == .satisfied && path.usesInterfaceType(.wifi)
             Task { @MainActor in AppUpdateStore.shared.networkChanged(wifi: connected) }
@@ -115,7 +156,7 @@ final class AppUpdateStore: ObservableObject {
                 received = active.countOfBytesReceived
                 phase = transferPhase(for: saved)
             } else if verification == nil {
-                start(manual: saved.manual)
+                start(manual: saved.manual, previouslyApproved: true)
             }
         }
     }
@@ -199,10 +240,20 @@ final class AppUpdateStore: ObservableObject {
         return IosCompositionKt.createIosPackageClient(cookieStore: KeychainCookiePayloadStore(), profile: profile)
     }
 
-    func start(manual: Bool) {
+    func start(manual: Bool, previouslyApproved: Bool = false) {
         guard let owner, let context, let release, file == nil, verification == nil else { return }
-        if download != nil {
+        if let waiting = download {
             guard manual, phase == .waitingForWifi else { return }
+            if !previouslyApproved, let current = job {
+                // Keep the system's partial download until the user approves replacing it.
+                Task {
+                    let approved = await confirmMobileData(bytes: current.downloadSize)
+                    guard approved, self.owner == owner, job?.id == current.id,
+                          download === waiting, phase == .waitingForWifi else { return }
+                    start(manual: true, previouslyApproved: true)
+                }
+                return
+            }
             cancelDownload()
         }
         recheck = nil
@@ -231,6 +282,14 @@ final class AppUpdateStore: ObservableObject {
                     manual: manual,
                     insecureOrigin: context.acceptsInsecureTLS ? UpdateSession.origin(host: host, port: url.port ?? 443) : nil
                 )
+                if manual && !previouslyApproved && pending.downloadSize > 0 {
+                    let approved = await confirmMobileData(bytes: pending.downloadSize)
+                    guard !Task.isCancelled, self.owner == owner else { return }
+                    guard approved else {
+                        phase = preferences.action(manual: false, wifi: wifi) == .waitForWifi ? .waitingForWifi : .available
+                        return
+                    }
+                }
                 job = pending
                 total = pending.downloadSize
                 received = 0
@@ -284,7 +343,7 @@ final class AppUpdateStore: ObservableObject {
             if let resume {
                 run(session.downloadTask(withResumeData: resume), for: job)
             } else if owner == job.owner {
-                start(manual: job.manual)
+                start(manual: job.manual, previouslyApproved: true)
             }
         }
     }
@@ -372,6 +431,7 @@ final class AppUpdateStore: ObservableObject {
         guard option.enabled != enabled || option == .notifyReady else { return }
         UserDefaults.standard.set(enabled, forKey: option.key)
         preferences = Self.settings()
+        refreshDownloadRules()
         switch option {
         case .notifyReady:
             if enabled {
@@ -394,6 +454,7 @@ final class AppUpdateStore: ObservableObject {
     private func networkChanged(wifi: Bool) {
         guard wifi != self.wifi else { return }
         self.wifi = wifi
+        refreshDownloadRules()
         guard preferences.autoDownload && preferences.wifiOnly else { return }
         // The background session already enforces allowsCellularAccess. Keep its
         // partial file and task when Wi-Fi drops, including across app suspension.

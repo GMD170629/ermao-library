@@ -118,6 +118,10 @@ private fun InstallationSheet(
         try {
             if (remove) installer.remove(part) else {
                 val approved = requireNotNull(offer)
+                if (!app.deviceDownloads.confirm(approved.bytes)) {
+                    running = false
+                    return@LaunchedEffect
+                }
                 app.packageUpdates.install(approved) { received = it }
             }
             dismiss()

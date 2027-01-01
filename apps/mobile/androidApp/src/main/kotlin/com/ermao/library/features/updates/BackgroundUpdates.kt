@@ -209,7 +209,12 @@ internal class BackgroundUpdates(private val app: ErmaoLibraryApplication) {
 
     fun download() {
         val saved = pending ?: return
-        if (saved.owner == owner && !saved.ready) schedule(saved.copy(manual = true))
+        if (saved.owner != owner || saved.ready) return
+        scope.launch {
+            if (app.deviceDownloads.confirm(saved.offer.bytes) && saved == pending && saved.owner == owner) {
+                schedule(saved.copy(manual = true))
+            }
+        }
     }
 
     fun later() {

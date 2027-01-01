@@ -19,6 +19,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.platform.app.InstrumentationRegistry
@@ -35,6 +36,7 @@ import com.ermao.library.shared.modules.downloads.DownloadManagementAction
 import com.ermao.library.shared.modules.downloads.DownloadManagementOutcome
 import com.ermao.library.shared.modules.downloads.DownloadManagementResult
 import com.ermao.library.shared.modules.offline.OfflineCache
+import com.ermao.library.shared.modules.offline.OfflineDownloadMode
 import com.ermao.library.shared.modules.offline.OfflineStorage
 import com.ermao.library.shared.modules.offline.OfflineStorageGroup
 import com.ermao.library.ui.theme.AppLightColors
@@ -217,6 +219,64 @@ class DownloadScreensTest {
             .assertHasClickAction()
             .performClick()
         compose.runOnIdle { assertEquals("book-1", openedBook) }
+    }
+
+    @Test
+    fun downloadSettingsShowCurrentChoicesAndPersistCustomLimit() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as
+            com.ermao.library.ErmaoLibraryApplication
+        val previous = app.deviceDownloads.limitGB.value
+        val mode = mutableStateOf(OfflineDownloadMode.OnDemand)
+        try {
+            compose.setContent {
+                WarmPageTheme {
+                    DownloadCenterScreen(
+                        state = DownloadCenterUiState(isLoading = false),
+                        onBack = {}, onQueryChanged = {}, onClearQuery = {}, onOpenBook = {}, onRetry = {},
+                        downloadMode = mode.value, onSetDownloadMode = { mode.value = it },
+                    )
+                }
+            }
+            compose.onNodeWithText(string(R.string.download_settings)).performClick()
+            compose.onNodeWithText(string(R.string.download_wifi)).assertIsDisplayed().assertHasClickAction()
+            compose.onNodeWithText(string(R.string.offline_on_demand)).assertIsDisplayed()
+            compose.onNodeWithText(string(R.string.offline_current_next)).assertDoesNotExist()
+            compose.onNodeWithText(string(R.string.offline_downloads)).performClick()
+            compose.onNodeWithTag("settings-choice-sheet").assertIsDisplayed()
+            compose.onNodeWithText(string(R.string.offline_current_next)).performClick()
+            compose.runOnIdle { assertEquals(OfflineDownloadMode.CurrentAndNext, mode.value) }
+            compose.onNodeWithText(string(R.string.offline_on_demand)).assertDoesNotExist()
+            compose.onNodeWithText(string(R.string.offline_current_next)).assertIsDisplayed()
+            compose.onNodeWithText(string(R.string.download_limit)).performClick()
+            compose.onNodeWithTag("settings-choice-sheet").assertIsDisplayed()
+            compose.onNodeWithText(string(R.string.download_custom)).performScrollTo().performClick()
+            compose.onNodeWithText(string(R.string.download_custom)).performTextReplacement("17")
+            compose.onNodeWithText(string(android.R.string.ok)).performClick()
+            compose.onNodeWithText("17 GB").assertIsDisplayed()
+            compose.runOnIdle { assertEquals(17L, app.deviceDownloads.limitGB.value) }
+        } finally {
+            compose.runOnIdle { app.deviceDownloads.setLimit(previous) }
+        }
+    }
+
+    @Test
+    fun bookSummaryDistinguishesNetworkWaitAndLimitFromPause() {
+        val reason = mutableStateOf<String?>("DOWNLOAD_WAITING_WIFI")
+        compose.setContent {
+            val record = sampleRecord().copy(status = AndroidDownloadStatus.Paused, verified = false,
+                transferredBytes = 100, localReference = null, errorCode = reason.value)
+            WarmPageTheme {
+                DownloadCenterScreen(
+                    state = DownloadCenterUiState(isLoading = false, books = listOf(sampleBook(record))),
+                    onBack = {}, onQueryChanged = {}, onClearQuery = {}, onOpenBook = {}, onRetry = {},
+                )
+            }
+        }
+        compose.onNodeWithText(string(R.string.download_wait_wifi), substring = true).assertIsDisplayed()
+        compose.runOnIdle { reason.value = "DOWNLOAD_LIMIT_REACHED" }
+        compose.onNodeWithText(string(R.string.download_limit_reached), substring = true).assertIsDisplayed()
+        compose.runOnIdle { reason.value = null }
+        compose.onNodeWithText(string(R.string.multi_download_paused), substring = true).assertIsDisplayed()
     }
 
     @Test

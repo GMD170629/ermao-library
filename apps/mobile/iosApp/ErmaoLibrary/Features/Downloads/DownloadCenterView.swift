@@ -4,7 +4,6 @@ import SwiftUI
 struct DownloadCenterView: View {
     var cover: (String?, String) -> AnyView = { _, _ in AnyView(Image(systemName: "book.closed").foregroundStyle(.secondary)) }
     @ObservedObject var store: DownloadCenterStore
-    @EnvironmentObject private var offline: OfflineLibraryStore
     @State private var showDownloadMode = false
     let context: ContentRequestContext
     let cache: AuthenticatedCoverCache
@@ -24,7 +23,7 @@ struct DownloadCenterView: View {
                 }
                 .accessibilityIdentifier("downloads.openStorage")
                 Spacer()
-                Button("offline_downloads") { showDownloadMode = true }
+                Button("download_settings") { showDownloadMode = true }
                     .foregroundStyle(theme.actionAccent)
             }
             .appTextStyle(.label).foregroundStyle(theme.textSecondary)
@@ -68,7 +67,7 @@ struct DownloadCenterView: View {
         .accessibilityIdentifier("downloads.screen")
         .task { _ = await store.reloadAndAwait() }
         .sheet(isPresented: $showDownloadMode) {
-            AutoDownloadSheet(store: store, mode: offline.downloadMode)
+            AutoDownloadSheet(store: store)
         }
     }
 
@@ -78,10 +77,11 @@ struct DownloadCenterView: View {
         }
         let resources = book.resources.compactMap { $0.records.max { $0.updatedAt < $1.updatedAt } }
         let counts = Dictionary(grouping: resources) { record in
-            store.managementResource(for: record).status
+            downloadStatusText(status: store.managementResource(for: record).status, progress: nil,
+                               locale: locale, reason: record.stableErrorCode)
         }
-        let summary = counts.sorted { $0.key.ordinal < $1.key.ordinal }.map { status, records in
-            "\(records.count.formatted(.number.locale(locale))) \(downloadStatusText(status: status, progress: nil, locale: locale))"
+        let summary = counts.sorted { $0.key < $1.key }.map { label, records in
+            "\(records.count.formatted(.number.locale(locale))) \(label)"
         }.joined(separator: " · ")
         return "\(String(format: localizedAppString("downloads.resourceCount", locale: locale), locale: locale, book.resources.count)) · \(summary)"
     }
@@ -252,41 +252,110 @@ private struct OfflineStorageView: View {
 
 private struct AutoDownloadSheet: View {
     let store: DownloadCenterStore
-    let mode: ErmaoShared.OfflineDownloadMode
+    @EnvironmentObject private var offline: OfflineLibraryStore
     @Environment(\.appTheme) private var theme
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    @ObservedObject private var updates = AppUpdateStore.shared
     @State private var saving = false
     @State private var failed = false
+    @State private var custom = ""
+    @State private var customRequested = false
+    @State private var editing = false
+    private let sizes = [0, 1, 5, 10, 20, 50, 100]
+
+    private var limit: Int { updates.downloadLimitGB }
+
+    private var sizeSelection: Binding<Int?> {
+        Binding(get: { limit }, set: { size in
+            if let size {
+                updates.setDownloadLimit(size)
+            } else {
+                custom = sizes.contains(limit) ? "" : String(limit)
+                customRequested = true
+            }
+        })
+    }
+
+    private func sizeLabel(_ size: Int?) -> String {
+        guard let size else { return localizedAppString("download_custom", locale: locale) }
+        return size == 0 ? localizedAppString("download_unlimited", locale: locale) : "\(size) GB"
+    }
+
+    private func modeLabel(_ mode: ErmaoShared.OfflineDownloadMode) -> String {
+        let key: String
+        switch mode {
+        case .current: key = "offline_current"
+        case .currentandnext: key = "offline_current_next"
+        default: key = "offline_on_demand"
+        }
+        return localizedAppString(key, locale: locale)
+    }
 
     var body: some View {
-        CompactActionSheet(title: Text("offline_downloads")) {
+        CompactActionSheet(title: Text("download_settings")) {
             PanelGroup {
-                option("offline_on_demand", .ondemand, "arrow.down.circle")
+                SettingsToggleRow("download_wifi", systemImage: "wifi", isOn: Binding(
+                    get: { updates.preferences.wifiOnly },
+                    set: { updates.set(.wifiOnly, enabled: $0) }
+                ))
+                .frame(minHeight: SettingsMetrics.rowMinimumHeight)
+                hint("download_wifi_hint")
                 Divider()
-                option("offline_current", .current, "book.closed")
+                SettingsChoiceRow(
+                    title: localizedAppString("download_limit", locale: locale),
+                    systemImage: "internaldrive",
+                    options: (sizes.contains(limit) ? sizes : sizes + [limit]).map { Optional($0) } + [nil],
+                    selection: sizeSelection,
+                    label: sizeLabel,
+                    onReturn: {
+                        if customRequested {
+                            customRequested = false
+                            editing = true
+                        }
+                    }
+                )
+                .frame(minHeight: SettingsMetrics.rowMinimumHeight)
+                hint("download_limit_hint")
                 Divider()
-                option("offline_current_next", .currentandnext, "books.vertical")
+                SettingsChoiceRow(
+                    title: localizedAppString("offline_downloads", locale: locale),
+                    systemImage: "arrow.down.circle",
+                    options: [.ondemand, .current, .currentandnext],
+                    selection: Binding(get: { offline.downloadMode }, set: setMode),
+                    label: modeLabel
+                )
+                .frame(minHeight: SettingsMetrics.rowMinimumHeight)
+                .disabled(saving)
+                hint(failed ? "offline_download_save_failed" : "offline_download_explanation")
             }
-            Text(LocalizedStringKey(failed ? "offline_download_save_failed" : "offline_download_explanation"))
-                .appTextStyle(.label).foregroundStyle(theme.textSecondary)
+            .tint(theme.actionAccent)
+        }
+        .alert("download_custom", isPresented: $editing) {
+            TextField("GB", text: $custom).keyboardType(.numberPad)
+            Button("common.cancel", role: .cancel) {}
+            Button("common.save") { if let size = Int(custom) { updates.setDownloadLimit(size) } }
+                .disabled(!(1...(Int.max / 1_000_000_000)).contains(Int(custom) ?? 0))
         }
     }
 
-    private func option(_ title: LocalizedStringKey, _ value: ErmaoShared.OfflineDownloadMode, _ icon: String) -> some View {
-        AppSelectionRow(Text(title), systemImage: icon, selected: mode == value) {
-            saving = true
-            Task { @MainActor in
-                defer { saving = false }
-                do {
-                    try await store.setDownloadMode(value)
-                    dismiss()
-                } catch {
-                    failed = true
-                }
+    private func hint(_ key: LocalizedStringKey) -> some View {
+        Text(key).appTextStyle(.caption).foregroundStyle(theme.textSecondary)
+            .padding(.leading, SettingsMetrics.separatorLeading)
+            .padding(.bottom, .space1)
+    }
+
+    private func setMode(_ value: ErmaoShared.OfflineDownloadMode) {
+        failed = false
+        guard value != offline.downloadMode else { return }
+        saving = true
+        Task { @MainActor in
+            defer { saving = false }
+            do {
+                try await store.setDownloadMode(value)
+            } catch {
+                failed = true
             }
         }
-        .padding(.vertical, .spaceHalf)
-        .disabled(saving)
     }
 }
 
@@ -358,6 +427,14 @@ private struct DownloadedBookView: View {
                 }
                 .buttonStyle(.borderless).foregroundStyle(theme.actionAccent).disabled(isActing)
                 .accessibilityLabel(Text(downloadActionLabel(action)))
+            }
+            if projected.primaryAction == .resume && projected.actions.contains(.pause) {
+                Button { perform(.pause, record) } label: {
+                    Image(systemName: downloadActionImage(.pause))
+                        .frame(width: .iosMinimumTouchTarget, height: .iosMinimumTouchTarget)
+                }
+                .buttonStyle(.borderless).foregroundStyle(theme.actionAccent).disabled(isActing)
+                .accessibilityLabel(Text(downloadActionLabel(.pause)))
             }
             if projected.actions.contains(.remove) {
                 Button(role: .destructive) { pendingRemoval = record } label: {
@@ -445,7 +522,7 @@ struct DownloadResourceContent: View {
 
     private var statusLabel: some View {
         HStack(alignment: .firstTextBaseline, spacing: .spaceHalf) {
-            Text(downloadStatusText(status: status, progress: progress, locale: locale))
+            Text(downloadStatusText(status: status, progress: progress, locale: locale, reason: errorCode))
             if status == .completed {
                 Image(systemName: "checkmark")
                     .font(.system(size: CGFloat(PanelMetrics.settingCheckSize))).foregroundStyle(theme.actionAccent)
@@ -454,12 +531,14 @@ struct DownloadResourceContent: View {
     }
 }
 
-func downloadStatusText(status: DownloadManagementStatus, progress: Double?, locale: Locale) -> String {
+func downloadStatusText(status: DownloadManagementStatus, progress: Double?, locale: Locale, reason: String? = nil) -> String {
     let key: String
     switch status {
     case .notdownloaded: key = "work.downloadManagement.status.notDownloaded"
     case .queued: key = "work.downloadManagement.status.queued"
     case .downloading: key = "work.downloadManagement.status.downloading"
+    case .paused where reason == "DOWNLOAD_WAITING_WIFI": key = "download_wait_wifi"
+    case .paused where reason == "DOWNLOAD_LIMIT_REACHED": key = "download_limit_reached"
     case .paused: key = "work.downloadManagement.status.paused"
     case .completed: key = "work.downloadManagement.status.completed"
     case .invalidlocal: key = "work.downloadManagement.status.invalidLocal"
@@ -504,7 +583,7 @@ func downloadFailureMessage(_ code: String?) -> LocalizedStringKey {
     case "OFFLINE_UPDATE_NEEDED": "offline_update_hint"
     case "DOWNLOAD_INVALID_RESPONSE", "DOWNLOAD_LOCAL_FILE_INVALID": "downloads.error.invalid"
     case "DOWNLOAD_TRANSPORT_UNAVAILABLE": "downloads.error.transportUnavailable"
-    case "DOWNLOAD_MANIFEST_READ_FAILED", "DOWNLOAD_MANIFEST_WRITE_FAILED", "DOWNLOAD_REMOVE_FAILED": "downloads.error.storage"
+    case "DOWNLOAD_USAGE_FAILED", "DOWNLOAD_MANIFEST_READ_FAILED", "DOWNLOAD_MANIFEST_WRITE_FAILED", "DOWNLOAD_REMOVE_FAILED": "downloads.error.storage"
     default: "downloads.error.generic"
     }
 }

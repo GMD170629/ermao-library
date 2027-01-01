@@ -19,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -141,47 +142,118 @@ private fun AutoDownloadButton(mode: OfflineDownloadMode, setMode: suspend (Offl
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     TextButton(onClick = { visible = true; failed = false }) {
-        Text(stringResource(R.string.offline_downloads), style = theme.typography.label)
+        Text(stringResource(R.string.download_settings), style = theme.typography.label)
     }
     if (visible) WarmPageActionSheet(
-        title = stringResource(R.string.offline_downloads),
+        title = stringResource(R.string.download_settings),
         onDismiss = { visible = false },
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            WarmSettingsGroup {
-                OfflineDownloadMode.entries.forEachIndexed { index, value ->
-                    if (index != 0) WarmSettingsDivider()
-                    val label = when (value) {
-                        OfflineDownloadMode.OnDemand -> R.string.offline_on_demand
-                        OfflineDownloadMode.Current -> R.string.offline_current
-                        OfflineDownloadMode.CurrentAndNext -> R.string.offline_current_next
+            DownloadSettingsRows(mode, saving, failed) { value ->
+                failed = false
+                if (value != mode) {
+                    saving = true
+                    scope.launch {
+                        try {
+                            setMode(value)
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            failed = true
+                        } finally {
+                            saving = false
+                        }
                     }
-                    WarmSettingsRadioRow(
-                        label = stringResource(label), selected = mode == value, enabled = !saving,
-                        onClick = {
-                            saving = true
-                            scope.launch {
-                                try {
-                                    setMode(value)
-                                    visible = false
-                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                    throw cancelled
-                                } catch (_: Exception) {
-                                    failed = true
-                                } finally {
-                                    saving = false
-                                }
-                            }
-                        },
-                    )
                 }
             }
-            Text(
-                stringResource(if (failed) R.string.offline_download_save_failed else R.string.offline_download_explanation),
-                style = theme.typography.label, color = theme.colors.textSecondary,
-                modifier = Modifier.padding(top = theme.spacing.oneAndHalf),
-            )
         }
+    }
+}
+
+@Composable
+private fun DownloadSettingsRows(
+    mode: OfflineDownloadMode,
+    saving: Boolean,
+    failed: Boolean,
+    onModeChange: (OfflineDownloadMode) -> Unit,
+) {
+    val app = LocalContext.current.applicationContext as com.ermao.library.ErmaoLibraryApplication
+    val updates by app.backgroundUpdates.state.collectAsState()
+    val downloads = app.deviceDownloads
+    val limit by downloads.limitGB.collectAsState()
+    var choosingLimit by remember { mutableStateOf(false) }
+    var choosingMode by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    val unlimited = stringResource(R.string.download_unlimited)
+    fun label(size: Long) = if (size == 0L) unlimited else "$size GB"
+    val sizes = listOf(0L, 1L, 5L, 10L, 20L, 50L, 100L)
+    val modes = OfflineDownloadMode.entries.map { value ->
+        val title = when (value) {
+            OfflineDownloadMode.OnDemand -> R.string.offline_on_demand
+            OfflineDownloadMode.Current -> R.string.offline_current
+            OfflineDownloadMode.CurrentAndNext -> R.string.offline_current_next
+        }
+        WarmSettingsChoice(value.name, value, stringResource(title))
+    }
+    WarmSettingsGroup {
+        WarmSettingsSwitchRow(stringResource(R.string.download_wifi), updates.preferences.wifiOnly,
+            downloads::setWifiOnly, supporting = stringResource(R.string.download_wifi_hint))
+        WarmSettingsDivider()
+        WarmSettingsNavigationRow(
+            title = stringResource(R.string.download_limit),
+            onClick = { choosingLimit = true },
+            summary = stringResource(R.string.download_limit_hint),
+            status = label(limit),
+        )
+        WarmSettingsDivider()
+        WarmSettingsNavigationRow(
+            title = stringResource(R.string.offline_downloads),
+            onClick = { choosingMode = true },
+            summary = stringResource(if (failed) R.string.offline_download_save_failed else R.string.offline_download_explanation),
+            status = modes.first { it.value == mode }.label,
+            enabled = !saving,
+        )
+    }
+    if (choosingMode) WarmSettingsChoiceSheet(
+        title = stringResource(R.string.offline_downloads),
+        options = modes,
+        selected = mode,
+        onSelect = onModeChange,
+        onDismissRequest = { choosingMode = false },
+    )
+    if (choosingLimit) {
+        WarmSettingsChoiceSheet(
+            title = stringResource(R.string.download_limit),
+            options = sizes.map { WarmSettingsChoice<Long?>(it.toString(), it, label(it)) } +
+                WarmSettingsChoice<Long?>("custom", null, stringResource(R.string.download_custom)),
+            selected = limit.takeIf { it in sizes },
+            onSelect = { size ->
+                if (size == null) editing = true else downloads.setLimit(size)
+            },
+            onDismissRequest = { choosingLimit = false },
+        )
+    } else if (editing) {
+        var custom by remember { mutableStateOf(if (limit in sizes) "" else limit.toString()) }
+        val value = custom.toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1_000_000_000L }
+        AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text(stringResource(R.string.download_limit)) },
+            text = {
+                SettingsTextField(
+                    value = custom, onValueChange = { custom = it },
+                    label = stringResource(R.string.download_custom),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = value != null, onClick = {
+                    value?.let(downloads::setLimit)
+                    editing = false
+                }) { Text(stringResource(android.R.string.ok)) }
+            },
+            dismissButton = { TextButton(onClick = { editing = false }) { Text(stringResource(android.R.string.cancel)) } },
+        )
     }
 }
 
@@ -191,17 +263,18 @@ private fun DownloadBookRow(book: DownloadedBookGroup, cover: @Composable () -> 
     val copies = LocalOfflineCatalog.current.copies
     val counts = book.resources.map { resource ->
         val record = resource.artifacts.maxBy { it.updatedAtEpochMillis }.forCatalog(copies)
-        DownloadManagementPolicy.project(downloadManagementItem(record.resourceId, record, false, true)).status
+        val status = DownloadManagementPolicy.project(downloadManagementItem(record.resourceId, record, false, true)).status
+        status to record.errorCode.takeIf { status == DownloadManagementStatus.Paused }
     }.groupingBy { it }.eachCount()
     val onlyStatus = counts.keys.singleOrNull()
     val summary = if (copies.book(book.bookId)?.status == com.ermao.library.shared.modules.offline.OfflineCopyStatus.Outdated) {
         stringResource(R.string.offline_outdated)
     } else if (onlyStatus != null) {
-        downloadManagementStatusLabel(onlyStatus)
+        downloadManagementStatusLabel(onlyStatus.first, onlyStatus.second)
     } else {
         val numbers = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
-        counts.entries.sortedBy { it.key.ordinal }.map { (status, count) ->
-            "${numbers.format(count)} ${downloadManagementStatusLabel(status)}"
+        counts.entries.sortedBy { it.key.first.ordinal }.map { (status, count) ->
+            "${numbers.format(count)} ${downloadManagementStatusLabel(status.first, status.second)}"
         }.joinToString(" · ")
     }
     ContentListRow(
@@ -219,7 +292,7 @@ private fun DownloadBookRow(book: DownloadedBookGroup, cover: @Composable () -> 
     ) {
         DownloadAuthor(book)
         Row(horizontalArrangement = Arrangement.spacedBy(theme.spacing.half), verticalAlignment = Alignment.CenterVertically) {
-            if (onlyStatus == DownloadManagementStatus.Completed) DownloadCompleteIcon()
+            if (onlyStatus?.first == DownloadManagementStatus.Completed) DownloadCompleteIcon()
             Text(
                 "${resourceCount(book)} · $summary",
                 style = theme.typography.caption,
@@ -368,6 +441,7 @@ internal fun DownloadError(onRetry: () -> Unit, modifier: Modifier) = WarmSettin
 @Composable
 internal fun downloadFailureSummary(errorCode: String?): String = stringResource(
     when (errorCode) {
+        "DOWNLOAD_USAGE_FAILED" -> R.string.downloads_error
         "DOWNLOAD_INTERRUPTED" -> R.string.downloads_failed_interrupted
         "INSUFFICIENT_SPACE", "DOWNLOAD_INSUFFICIENT_SPACE", "DOWNLOAD_STORAGE_FAILURE" -> R.string.downloads_failed_storage
         "ASSET_VERSION_CHANGED" -> R.string.reader_error_publication_changed

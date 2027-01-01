@@ -58,6 +58,7 @@ typealias DownloadCancellation = com.ermao.library.shared.modules.downloads.appl
 typealias DownloadResourceObserver = com.ermao.library.shared.modules.downloads.application.DownloadResourceObserver
 typealias DownloadResourceResult = com.ermao.library.shared.modules.downloads.application.DownloadResourceResult
 typealias DownloadResourceCompleted = com.ermao.library.shared.modules.downloads.application.DownloadResourceResult.Completed
+typealias DownloadResourceHeld = com.ermao.library.shared.modules.downloads.application.DownloadResourceResult.Held
 typealias DownloadResourceFailure = com.ermao.library.shared.modules.downloads.application.DownloadResourceResult.Failure
 typealias DownloadResourceRuntime = com.ermao.library.shared.modules.downloads.application.DownloadResourceRuntime
 typealias DownloadedResource = com.ermao.library.shared.modules.downloads.domain.DownloadedResource

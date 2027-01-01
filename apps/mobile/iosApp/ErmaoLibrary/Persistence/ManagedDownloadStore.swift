@@ -69,6 +69,16 @@ actor ManagedDownloadStore: CompletedDownloadProviding {
         return manifest.records.sorted { $0.updatedAt > $1.updatedAt }
     }
 
+    func downloadUsage() throws -> Int64 {
+        guard FileManager.default.fileExists(atPath: rootDirectory.path) else { return 0 }
+        let folders = try FileManager.default.contentsOfDirectory(at: rootDirectory, includingPropertiesForKeys: nil)
+        return try folders.reduce(Int64(0)) { bytes, folder in
+            let saved = try offlineStoredBytes(at: folder.appendingPathComponent("content"))
+            let partial = try offlineStoredBytes(at: folder.appendingPathComponent("staging"))
+            return bytes + saved + partial
+        }
+    }
+
     func offlineUsage(namespace: String) throws -> [ErmaoShared.OfflineFileUsage] {
         return try loadManifest(namespace: namespace).records.map { record in
             let url = record.localRelativePath.flatMap { resolvedContentURL($0, namespace: namespace) }

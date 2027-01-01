@@ -104,6 +104,11 @@ fun DownloadResourceRow(
         } else if (inDownloadCenter) {
             Spacer(Modifier.weight(1f))
         }
+        if (action == DownloadManagementAction.Resume && DownloadManagementAction.Pause in management.actions) {
+            val pause = DownloadManagementAction.Pause
+            WarmPageIconAction(downloadManagementActionIcon(pause), downloadManagementActionLabel(pause),
+                { onSubmitAction(pause) }, enabled = !isSubmitting)
+        }
         if (DownloadManagementAction.Remove in management.actions) {
             WarmPageIconAction(
                 icon = Icons.Outlined.Delete,
@@ -192,7 +197,7 @@ private fun ResourceStatus(
         format.takeIf(String::isNotBlank),
         if (sizeBytes > 0) downloadBytes(sizeBytes) else null,
     ).joinToString(" · ")
-    val statusLabel = downloadManagementStatusLabel(status)
+    val statusLabel = downloadManagementStatusLabel(status, record?.errorCode)
     val locale = LocalConfiguration.current.locales[0]
     FlowRow(
         Modifier.fillMaxWidth(),
@@ -262,12 +267,17 @@ fun downloadManagementActionIcon(action: DownloadManagementAction): ImageVector 
 @Composable
 fun downloadManagementStatusLabel(
     status: DownloadManagementStatus,
+    reason: String? = null,
 ): String = stringResource(
     when (status) {
         DownloadManagementStatus.NotDownloaded -> R.string.multi_download_not_downloaded
         DownloadManagementStatus.Queued -> R.string.multi_download_queued
         DownloadManagementStatus.Downloading -> R.string.multi_download_downloading
-        DownloadManagementStatus.Paused -> R.string.multi_download_paused
+        DownloadManagementStatus.Paused -> when (reason) {
+            "DOWNLOAD_WAITING_WIFI" -> R.string.download_wait_wifi
+            "DOWNLOAD_LIMIT_REACHED" -> R.string.download_limit_reached
+            else -> R.string.multi_download_paused
+        }
         DownloadManagementStatus.Completed -> R.string.multi_download_downloaded
         DownloadManagementStatus.InvalidLocal -> R.string.multi_download_invalid_local
         DownloadManagementStatus.FailedRetryable -> R.string.multi_download_failed_retryable

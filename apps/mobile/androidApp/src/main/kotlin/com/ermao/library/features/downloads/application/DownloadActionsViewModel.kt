@@ -1,6 +1,8 @@
 package com.ermao.library.features.downloads.application
 
 import androidx.lifecycle.ViewModel
+import com.ermao.library.shared.modules.downloads.DownloadBatch
+import com.ermao.library.shared.modules.downloads.DownloadRules
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -95,8 +97,22 @@ class DownloadActionsViewModel(
         return complete
     }
 
+    private fun resumeWaiting() {
+        if (DownloadRules.waitingForWifi) return
+        val batch = DownloadBatch(true)
+        for (record in recordsByResource.value.values) {
+            if (DownloadRules.shouldResume(record.errorCode) && !isActive(record.resourceId)) {
+                acceptDownload(record.resourceId, batch = batch)
+            }
+        }
+    }
+
     init {
         viewModelScope.launch {
+            DownloadRules.networkReady.collect { if (it) resumeWaiting() }
+        }
+        viewModelScope.launch {
+            var initial = true
             androidCatalog.observe(namespace).collect { records ->
                 val latestByResource = records
                     .groupBy(AndroidDownloadRecord::resourceId)
@@ -131,6 +147,10 @@ class DownloadActionsViewModel(
                 }
                 lastObservedCatalogRecords = latestByResource
                 mutableRecordsByResource.value = projected
+                if (initial) {
+                    initial = false
+                    resumeWaiting()
+                }
             }
         }
         viewModelScope.launch {
@@ -147,8 +167,9 @@ class DownloadActionsViewModel(
     ) {
         viewModelScope.launch {
             try {
+                val batch = DownloadBatch(automatic = true)
                 for (id in library.downloadPlan(namespace, resourceId)) {
-                    if (!isActive(id) && latestRecord(id) == null) enqueueVolume(id)
+                    if (!isActive(id) && latestRecord(id) == null) enqueueVolume(id, batch)
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -164,7 +185,7 @@ class DownloadActionsViewModel(
 
     suspend fun downloadMissing(resourceId: String) {
         if (isActive(resourceId) || latestRecord(resourceId) != null) return
-        if (acceptDownload(resourceId)) activeTransfers[resourceId]?.join()
+        if (acceptDownload(resourceId, batch = DownloadBatch(true))) activeTransfers[resourceId]?.join()
     }
 
     private suspend fun rememberRemoval(resourceId: String) {
@@ -236,23 +257,34 @@ class DownloadActionsViewModel(
     private fun acceptDownload(
         resourceId: String,
         expectedDescriptor: com.ermao.library.shared.modules.downloads.DownloadDescriptor? = null,
+        batch: DownloadBatch = DownloadBatch(false),
     ): Boolean {
         if (resourceId.isBlank() || activeTransfers[resourceId]?.isActive == true) return false
-        launchDownload(resourceId, expectedDescriptor)
+        launchDownload(resourceId, expectedDescriptor, batch)
         return activeTransfers[resourceId]?.isActive == true
     }
 
     private fun launchDownload(
         resourceId: String,
         expectedDescriptor: com.ermao.library.shared.modules.downloads.DownloadDescriptor?,
+        batch: DownloadBatch = DownloadBatch(false),
     ) {
         mutableFailureByResource.value -= resourceId
         val job = viewModelScope.launch {
             withContext(transferDispatcher) {
                 containTaskFailure(resourceId) {
                     when (val result = runtime.ensure(context, resourceId, UUID.randomUUID().toString(), sink,
-                        expectedDescriptor = expectedDescriptor)) {
+                        expectedDescriptor = expectedDescriptor, batch = batch)) {
                         is DownloadResourceFailure -> saveBootstrapFailure(resourceId, result.error.code)
+                        is com.ermao.library.shared.modules.downloads.DownloadResourceHeld ->
+                            if (DownloadRules.shouldResume(latestRecord(resourceId)?.errorCode)) {
+                                viewModelScope.launch {
+                                    activeTransfers[resourceId]?.join()
+                                    if (DownloadRules.shouldResume(latestRecord(resourceId)?.errorCode)) {
+                                        acceptDownload(resourceId, batch = DownloadBatch(true))
+                                    }
+                                }
+                            }
                         else -> Unit
                     }
                 }
@@ -290,11 +322,11 @@ class DownloadActionsViewModel(
     ).single()
 
     /** Reader order comes from the book, which may differ from the management sheet's ID order. */
-    suspend fun enqueueVolume(resourceId: String): Boolean {
+    suspend fun enqueueVolume(resourceId: String, batch: DownloadBatch = DownloadBatch(false)): Boolean {
         val resource = projectManagementResource(resourceId, latestRecord(resourceId), available = true)
         if (resource.queuedOrDownloaded) return true
         val action = resource.enqueueAction ?: return false
-        return executeApplicableAction(action, resourceId).outcome == DownloadManagementOutcome.Accepted ||
+        return executeApplicableAction(action, resourceId, batch).outcome == DownloadManagementOutcome.Accepted ||
             isActive(resourceId)
     }
 
@@ -304,6 +336,7 @@ class DownloadActionsViewModel(
         availableResourceIds: Set<String> = selectedResourceIds,
     ): List<DownloadManagementResult> {
         if (selectedResourceIds.isEmpty()) return emptyList()
+        val batch = DownloadBatch(false)
         return selectedResourceIds.sorted().map { resourceId ->
             try {
                 // Re-read and re-project before every item. A preceding action
@@ -315,7 +348,7 @@ class DownloadActionsViewModel(
                 if (applicable.isEmpty()) {
                     DownloadManagementResult(resourceId, action, DownloadManagementOutcome.Skipped)
                 } else {
-                    executeApplicableAction(action, resourceId)
+                    executeApplicableAction(action, resourceId, batch)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -354,12 +387,13 @@ class DownloadActionsViewModel(
     private suspend fun executeApplicableAction(
         action: DownloadManagementAction,
         resourceId: String,
+        batch: DownloadBatch,
     ): DownloadManagementResult = try {
         when (action) {
             DownloadManagementAction.Download,
             DownloadManagementAction.Resume,
             DownloadManagementAction.Retry,
-            -> if (acceptDownload(resourceId)) {
+            -> if (acceptDownload(resourceId, batch = batch)) {
                 DownloadManagementResult(resourceId, action, DownloadManagementOutcome.Accepted)
             } else {
                 DownloadManagementResult(resourceId, action, DownloadManagementOutcome.Skipped)
@@ -403,13 +437,12 @@ class DownloadActionsViewModel(
         return when (task.status) {
             DownloadTaskStatus.Queued,
             DownloadTaskStatus.Downloading,
+            DownloadTaskStatus.WaitingForWifi,
+            DownloadTaskStatus.Paused,
             -> {
                 withContext(transferDispatcher) { sharedCatalog.saveTask(pauseDownloadTask(task)) }
                 true
             }
-            DownloadTaskStatus.Paused,
-            DownloadTaskStatus.WaitingForWifi,
-            -> true
             else -> false
         }
     }

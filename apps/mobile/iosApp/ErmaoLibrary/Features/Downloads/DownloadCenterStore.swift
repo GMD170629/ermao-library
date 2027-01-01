@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import OSLog
 @preconcurrency import ErmaoShared
@@ -24,6 +25,8 @@ final class DownloadCenterStore: ObservableObject {
     private let transfer: any ManagedDownloadTransferring
     private var context: ContentRequestContext?
     private var audioLaunch: Task<Void, Never>?
+    private var automaticResumeEnabled = false
+    private var networkChanges: AnyCancellable?
     private var runningTasks: [String: Task<Void, Never>] = [:]
     /// Descriptors owned by Reader-started transfers. A resource key alone
     /// is not enough: a changed asset version must never be joined silently.
@@ -32,6 +35,17 @@ final class DownloadCenterStore: ObservableObject {
     init(repository: ManagedDownloadStore = ManagedDownloadStore(), transfer: any ManagedDownloadTransferring = UnavailableManagedDownloadTransfer()) {
         self.repository = repository
         self.transfer = transfer
+        networkChanges = AppUpdateStore.shared.$automaticNetworkReady.sink { [weak self] ready in
+            if ready { self?.resumeWaiting() }
+        }
+    }
+
+    private func resumeWaiting() {
+        guard automaticResumeEnabled else { return }
+        let batch = DownloadBatch(automatic: true)
+        for record in records where DownloadRules.shared.shouldResume(reason: record.stableErrorCode) {
+            if runningTasks[record.resourceID] == nil { start(resourceID: record.resourceID, batch: batch) }
+        }
     }
 
     var bookGroups: [ManagedDownloadBookGroup] {
@@ -124,7 +138,14 @@ final class DownloadCenterStore: ObservableObject {
     }
 
     func activate(context: ContentRequestContext) {
-        guard !isCurrent(context) else { return }
+        if isCurrent(context) {
+            if !automaticResumeEnabled {
+                automaticResumeEnabled = true
+                reload()
+            }
+            return
+        }
+        automaticResumeEnabled = true
         runningTasks.values.forEach { $0.cancel() }
         if self.context?.namespaceKey == context.namespaceKey {
             // Keep each resource reserved until cancellation has persisted its pause.
@@ -143,6 +164,7 @@ final class DownloadCenterStore: ObservableObject {
     }
 
     func cancelAllTransfers() async {
+        automaticResumeEnabled = false
         let tasks = Array(runningTasks.values)
         runningTasks.removeAll()
         activeManagementResourceIDs.removeAll()
@@ -158,6 +180,7 @@ final class DownloadCenterStore: ObservableObject {
                 let loaded = try await repository.records(namespace: context.namespaceKey)
                 guard self.context?.namespaceKey == context.namespaceKey else { return }
                 records = loaded; storageErrorCode = nil
+                resumeWaiting()
             }
             catch {
                 guard self.context?.namespaceKey == context.namespaceKey else { return }
@@ -254,6 +277,7 @@ final class DownloadCenterStore: ObservableObject {
         var resourceByID: [String: BookResource] = [:]
         for resource in resources { resourceByID[resource.id] = resource }
         var results: [DownloadManagementResult] = []
+        let batch = DownloadBatch(automatic: false)
         for resourceID in selectedResourceIDs.sorted() {
             guard context?.namespaceKey == namespace else {
                 results.append(managementResult(resourceID: resourceID, action: action, outcome: .skipped))
@@ -286,7 +310,8 @@ final class DownloadCenterStore: ObservableObject {
             results.append(await executeApplicableManagementAction(
                 action: action,
                 resourceID: resourceID,
-                expectedNamespace: namespace
+                expectedNamespace: namespace,
+                batch: batch
             ))
         }
         return results
@@ -308,7 +333,7 @@ final class DownloadCenterStore: ObservableObject {
                 namespace: context.sharedContentContext.namespace_, resourceId: resourceID
             ), let self, isCurrent(context) else { return }
             let new = ids.filter { runningTasks[$0] == nil && record(for: $0) == nil }
-            if !new.isEmpty { _ = enqueueVolumes(new, context: context) }
+            if !new.isEmpty { _ = enqueueVolumes(new, context: context, automatic: true) }
         }
     }
 
@@ -319,20 +344,21 @@ final class DownloadCenterStore: ObservableObject {
 
     func downloadMissing(_ resourceID: String, context: ContentRequestContext) async {
         guard isCurrent(context), runningTasks[resourceID] == nil, record(for: resourceID) == nil else { return }
-        await start(resourceID: resourceID)?.value
+        await start(resourceID: resourceID, batch: DownloadBatch(automatic: true))?.value
     }
 
     /// Reader bootstrap has already resolved accessible resources in reading order.
-    func enqueueVolumes(_ resourceIDs: [String], context: ContentRequestContext) -> Bool {
+    func enqueueVolumes(_ resourceIDs: [String], context: ContentRequestContext, automatic: Bool = false) -> Bool {
         guard isCurrent(context), !resourceIDs.isEmpty else { return false }
         var queued = true
+        let batch = DownloadBatch(automatic: automatic)
         for id in resourceIDs where runningTasks[id] == nil {
             if let record = record(for: id), record.namespace == context.namespaceKey {
                 let current = managementResource(for: record)
                 if current.queuedOrDownloaded { continue }
                 guard current.enqueueAction != nil else { queued = false; continue }
             }
-            if start(resourceID: id) == nil { queued = false }
+            if start(resourceID: id, batch: batch) == nil { queued = false }
         }
         return queued
     }
@@ -450,7 +476,8 @@ final class DownloadCenterStore: ObservableObject {
             // not available for an exact join. Do not attach PDFium to it.
             throw ManagedDownloadTransferError.versionChanged
         }
-        for await (records, failures) in $records.combineLatest($readerFailures).values {
+        var joined = !joinedOrStarted
+        for await (records, failures, active) in $records.combineLatest($readerFailures, $activeManagementResourceIDs).values {
             try Task.checkCancellation()
             guard isCurrent(context) else { throw CancellationError() }
 
@@ -467,11 +494,16 @@ final class DownloadCenterStore: ObservableObject {
                 throw ManagedDownloadTransferError.invalidResponse
             }
 
-            guard let record, record.state == .failedRetryable || record.state == .failedTerminal else {
+            if let code = failures[descriptor.identity.resourceId] { throw Self.transferError(for: code) }
+            if joined, DownloadRules.shared.needsReaderTransfer(
+                active: active.contains(descriptor.identity.resourceId), reason: record?.stableErrorCode
+            ) {
+                joined = false
+                _ = beginReaderDownload(resourceID: descriptor.identity.resourceId, descriptor: descriptor)
                 continue
             }
-            let code = failures[descriptor.identity.resourceId] ?? record.stableErrorCode
-            throw Self.transferError(for: code)
+            guard let record, record.state == .failedRetryable || record.state == .failedTerminal else { continue }
+            throw Self.transferError(for: record.stableErrorCode)
         }
         throw ManagedDownloadTransferError.cancelled
     }
@@ -504,12 +536,13 @@ final class DownloadCenterStore: ObservableObject {
     private func executeApplicableManagementAction(
         action: DownloadManagementAction,
         resourceID: String,
-        expectedNamespace: String
+        expectedNamespace: String,
+        batch: DownloadBatch
     ) async -> DownloadManagementResult {
         do {
             switch action {
             case .download, .resume, .retry:
-                let accepted = start(resourceID: resourceID) != nil
+                let accepted = start(resourceID: resourceID, batch: batch) != nil
                 return managementResult(
                     resourceID: resourceID,
                     action: action,
@@ -595,9 +628,7 @@ final class DownloadCenterStore: ObservableObject {
         else { return record.state == .paused }
 
         switch task.status {
-        case .paused, .waitingforwifi:
-            return true
-        case .queued, .downloading:
+        case .paused, .waitingforwifi, .queued, .downloading:
             let pausedTask = try PublicKt.pauseDownloadTask(task: task)
             let pausedRecord = try ManagedDownloadRecord.fromSharedTask(
                 pausedTask,
@@ -738,7 +769,7 @@ final class DownloadCenterStore: ObservableObject {
     func localFileURL(for record: ManagedDownloadRecord) async -> URL? { await repository.fileURL(for: record) }
 
     @discardableResult
-    private func start(resourceID: String, expectedDescriptor: DownloadDescriptor? = nil) -> Task<Void, Never>? {
+    private func start(resourceID: String, expectedDescriptor: DownloadDescriptor? = nil, batch: DownloadBatch = DownloadBatch(automatic: false)) -> Task<Void, Never>? {
         guard let context, runningTasks[resourceID] == nil else { return nil }
         readerFailures[resourceID] = nil
         let task = Task { [weak self, repository, transfer] in
@@ -751,14 +782,18 @@ final class DownloadCenterStore: ObservableObject {
                 }
             }
             do {
-                try await transfer.download(context: context, resourceID: resourceID, repository: repository, expectedDescriptor: expectedDescriptor) { [weak self] record in
+                try await transfer.download(batch: batch, context: context, resourceID: resourceID, repository: repository, expectedDescriptor: expectedDescriptor) { [weak self] record in
                     await self?.project(record)
+                }
+                if !Task.isCancelled, self.isCurrent(context),
+                   DownloadRules.shared.shouldResume(reason: self.record(for: resourceID)?.stableErrorCode) {
+                    Task { @MainActor [weak self] in self?.resumeWaiting() }
                 }
             } catch is CancellationError {
                 // The shared use case persists pause before returning cancellation.
             } catch let error as ManagedDownloadTransferError {
                 guard !Task.isCancelled, self.context?.namespaceKey == context.namespaceKey else { return }
-                self.storageErrorCode = error.stableCode
+                if error != .cancelled { self.storageErrorCode = error.stableCode }
                 self.readerFailures[resourceID] = error.stableCode
             } catch {
                 guard !Task.isCancelled, self.context?.namespaceKey == context.namespaceKey else { return }
@@ -781,6 +816,7 @@ final class DownloadCenterStore: ObservableObject {
     private static func transferError(for code: String?) -> ManagedDownloadTransferError {
         switch code {
         case "ASSET_VERSION_CHANGED": return .versionChanged
+        case "DOWNLOAD_USAGE_FAILED": return .storageReadFailed
         case "DOWNLOAD_INSUFFICIENT_SPACE": return .insufficientSpace
         case "DOWNLOAD_UNAUTHORIZED": return .unauthorized
         case "DOWNLOAD_CONTENT_UNAVAILABLE": return .inaccessible

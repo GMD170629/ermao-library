@@ -171,6 +171,7 @@ enum ManagedDownloadTransferError: Error, Equatable, Sendable {
     case unauthorized
     case inaccessible
     case insufficientSpace
+    case storageReadFailed
     case invalidResponse
     case transportUnavailable
     case cancelled
@@ -180,6 +181,7 @@ enum ManagedDownloadTransferError: Error, Equatable, Sendable {
         switch self {
         case .unauthorized: "DOWNLOAD_UNAUTHORIZED"
         case .inaccessible: "DOWNLOAD_CONTENT_UNAVAILABLE"
+        case .storageReadFailed: "DOWNLOAD_USAGE_FAILED"
         case .insufficientSpace: "DOWNLOAD_INSUFFICIENT_SPACE"
         case .invalidResponse: "DOWNLOAD_INVALID_RESPONSE"
         case .transportUnavailable: "DOWNLOAD_TRANSPORT_UNAVAILABLE"
@@ -243,7 +245,7 @@ enum ManagedReaderAccessPolicy {
 protocol ManagedDownloadTransferring: Sendable {
     func readerCoordinator(context: ContentRequestContext, repository: ManagedDownloadStore,
                            changed: @escaping @Sendable (ManagedDownloadRecord) async -> Void) async throws -> ReaderLaunchCoordinator
-    func download(context: ContentRequestContext, resourceID: String, repository: ManagedDownloadStore,
+    func download(batch: DownloadBatch, context: ContentRequestContext, resourceID: String, repository: ManagedDownloadStore,
                   expectedDescriptor: DownloadDescriptor?,
                   changed: @escaping @Sendable (ManagedDownloadRecord) async -> Void) async throws
 }
@@ -256,7 +258,7 @@ extension ManagedDownloadTransferring {
 }
 
 struct UnavailableManagedDownloadTransfer: ManagedDownloadTransferring {
-    func download(context: ContentRequestContext, resourceID: String, repository: ManagedDownloadStore,
+    func download(batch: DownloadBatch, context: ContentRequestContext, resourceID: String, repository: ManagedDownloadStore,
                   expectedDescriptor: DownloadDescriptor?,
                   changed: @escaping @Sendable (ManagedDownloadRecord) async -> Void) async throws {
         throw ManagedDownloadTransferError.transportUnavailable

@@ -105,7 +105,8 @@ private fun DownloadNamespace.toAndroid() = AndroidDownloadNamespace(serverIdent
 private fun AndroidDownloadRecord.toTask(): DownloadTask = DownloadTask(
     id = taskId,
     descriptor = descriptor(),
-    status = status.toShared(),
+    status = if (status == AndroidDownloadStatus.Paused && errorCode == "DOWNLOAD_WAITING_WIFI")
+        DownloadTaskStatus.WaitingForWifi else status.toShared(),
     transferredBytes = transferredBytes,
     failureCode = errorCode,
     artifact = takeIf(AndroidDownloadRecord::isReadable)?.toArtifact(),

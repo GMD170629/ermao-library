@@ -49,6 +49,15 @@ internal fun comicTranslationPair(source: String, target: String): Pair<String, 
     return Pair(from, to)
 }
 
+internal suspend fun needsTranslationDownload(languages: Pair<String, String>): Boolean {
+    val models = com.google.mlkit.common.model.RemoteModelManager.getInstance()
+    return languages.toList().any { language ->
+        language != "en" && !models.isModelDownloaded(
+            com.google.mlkit.nl.translate.TranslateRemoteModel.Builder(language).build(),
+        ).await()
+    }
+}
+
 internal suspend fun translateComicText(text: String, languages: Pair<String, String>): String {
     val (from, to) = languages
     val translator = Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(from).setTargetLanguage(to).build())

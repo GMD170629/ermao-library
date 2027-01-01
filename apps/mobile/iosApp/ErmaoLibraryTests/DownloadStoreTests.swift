@@ -9,6 +9,20 @@ import UIKit.UIGestureRecognizerSubclass
 
 @MainActor
 final class DownloadStoreTests: XCTestCase {
+    func testDownloadUsageIncludesStagingAndContentAcrossAccountsOnly() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ManagedDownloadStore(rootDirectory: root)
+        for (name, bytes) in [("a/content/book.epub", 20), ("a/staging/book.part", 7),
+                              ("b/content/bundle/01.jpg", 12), ("a/manifest.json", 90), ("cover.jpg", 100)] {
+            let file = root.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(count: bytes).write(to: file)
+        }
+        let used = try await store.downloadUsage()
+        XCTAssertEqual(used, 39)
+    }
+
     func testTwoGiBAdmissionDoesNotPromiseWholeArrayOpening() {
         let admission = ReaderAdmission.shared
         let limit = admission.maximumPublicationBytes
@@ -1372,7 +1386,7 @@ private final class SuspendedReaderDownloadTransfer: ManagedDownloadTransferring
     private(set) var started = 0
     private(set) var lastContext: ErmaoLibrary.ContentRequestContext?
     private(set) var cancelled = 0
-    func download(context: ErmaoLibrary.ContentRequestContext, resourceID: String, repository: ManagedDownloadStore,
+    func download(batch: DownloadBatch, context: ErmaoLibrary.ContentRequestContext, resourceID: String, repository: ManagedDownloadStore,
                   expectedDescriptor: DownloadDescriptor?, changed: @escaping @Sendable (ManagedDownloadRecord) async -> Void) async throws {
         lastContext = context
         started += 1

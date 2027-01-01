@@ -8,6 +8,8 @@ import com.ermao.library.shared.core.network.AppError
 import com.ermao.library.shared.core.network.AppErrorKind
 import com.ermao.library.shared.core.network.mapTransportError
 import com.ermao.library.shared.core.storage.PlatformStorageException
+import com.ermao.library.shared.modules.downloads.DownloadHold
+import com.ermao.library.shared.modules.downloads.DownloadRules
 import com.ermao.library.shared.modules.downloads.application.CompletedTransfer
 import com.ermao.library.shared.modules.downloads.application.DownloadBootstrap
 import com.ermao.library.shared.modules.downloads.application.DownloadBootstrapResult
@@ -85,6 +87,7 @@ class KtorDownloadsGateway(
                 DownloadArtifactKind.SingleOriginalAsset -> transferAsset(
                     source = descriptor.source,
                     resumeFromBytes = request.resumeFromBytes,
+                    automatic = request.automatic,
                     preservePartialOnCancellation = request.preservePartialOnCancellation,
                     begin = { sink.begin(DownloadSinkRequest(context.namespace, request.taskId,
                         descriptor.identity.resourceId, descriptor.identity.assetId, descriptor.totalBytes, request.resumeFromBytes)) },
@@ -146,9 +149,10 @@ class KtorDownloadsGateway(
         preservePartialOnCancellation: Boolean,
         begin: suspend () -> DownloadByteSinkSession,
         progress: (Long) -> Unit,
+        automatic: Boolean = false,
     ): CompletedTransfer = transferFile(
         source.apiPath, source.totalBytes, source.sourceModifiedAtMillis, resumeFromBytes,
-        preservePartialOnCancellation, begin, progress,
+        preservePartialOnCancellation, begin, progress, automatic,
     )
 
     // Reader assets and signed application downloads share authenticated, bounded IO.
@@ -160,6 +164,7 @@ class KtorDownloadsGateway(
         preservePartialOnCancellation: Boolean,
         begin: suspend () -> DownloadByteSinkSession,
         progress: (Long) -> Unit,
+        automatic: Boolean = false,
     ): CompletedTransfer {
         var session: DownloadByteSinkSession? = null
         val expectedVersion = sourceModifiedAtMillis?.let { "${totalBytes}:$it" }
@@ -188,7 +193,14 @@ class KtorDownloadsGateway(
                 val buffer = ByteArray(TRANSFER_BUFFER_BYTES)
                 var received = 0L
                 while (true) {
-                    val count = channel.readAvailable(buffer, 0, buffer.size)
+                    val count = try {
+                        channel.readAvailable(buffer, 0, buffer.size)
+                    } catch (error: Throwable) {
+                        if (automatic && error !is CancellationException &&
+                            DownloadRules.lostWifi(automatic, mapTransportError(error).kind)
+                        ) throw DownloadHold(DownloadRules.WIFI)
+                        throw error
+                    }
                     if (count < 0) break
                     if (count == 0) continue
                     received += count

@@ -20,6 +20,24 @@ import org.junit.Test
 
 class AtomicDownloadFileSinkTest {
     @Test
+    fun usageIncludesPartialAndPublishedBooksAcrossAccountsOnly() = runTest {
+        val root = Files.createTempDirectory("book-usage").toFile()
+        try {
+            val sink = AtomicDownloadFileSink(root)
+            root.resolve("a/artifacts").mkdirs()
+            root.resolve("b/artifacts/comic.bundle").mkdirs()
+            root.resolve("a/artifacts/book.bin").writeBytes(ByteArray(20))
+            root.resolve("a/artifacts/book.part").writeBytes(ByteArray(7))
+            root.resolve("b/artifacts/comic.bundle/01.jpg").writeBytes(ByteArray(12))
+            root.resolve("a/catalog.json").writeBytes(ByteArray(90))
+            root.resolve("cover.jpg").writeBytes(ByteArray(100))
+            kotlin.test.assertEquals(39L, sink.downloadUsage())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun originalPageSetPublishesOnlyAfterEveryOriginalPageIsVerified() = runTest {
         val root = Files.createTempDirectory("download-page-set-test").toFile()
         try {

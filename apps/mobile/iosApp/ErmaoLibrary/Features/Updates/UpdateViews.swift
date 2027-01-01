@@ -151,8 +151,6 @@ struct UpdateSettingsSection: View {
             }
             SettingsToggleRow("updates.auto.check", isOn: preference(.autoCheck))
             SettingsToggleRow("updates.auto.download", isOn: preference(.autoDownload))
-            SettingsToggleRow("updates.auto.wifi", isOn: preference(.wifiOnly))
-                .disabled(!updates.preferences.autoDownload)
             SettingsToggleRow("updates.notify", isOn: preference(.notifyReady))
             if updates.preferences.notifyReady && updates.notificationsDenied {
                 SettingsActionRow("updates.notifications.settings", systemImage: "bell") {

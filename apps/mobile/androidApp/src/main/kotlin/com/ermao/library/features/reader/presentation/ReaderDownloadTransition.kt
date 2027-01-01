@@ -35,7 +35,8 @@ internal fun ReaderDownloadTransition(
     onCancel: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    val hasFailure = failureCode != null || record?.status in setOf(DownloadStatus.FailedRetryable, DownloadStatus.FailedTerminal)
+    val declined = failureCode == "DOWNLOAD_CANCELLED"
+    val hasFailure = (failureCode != null && !declined) || record?.status in setOf(DownloadStatus.FailedRetryable, DownloadStatus.FailedTerminal)
     val received = record?.transferredBytes ?: 0L
     val total = record?.expectedBytes ?: descriptor.totalBytes
     val progress = ReaderAdmission.progress(received, total)
@@ -53,6 +54,7 @@ internal fun ReaderDownloadTransition(
         Text(descriptor.bookTitle, style = MaterialTheme.typography.titleLarge)
         if (hasFailure) Text(com.ermao.library.features.downloads.downloadFailureMessage(failureCode ?: record?.errorCode))
         Text(stringResource(when {
+            declined -> R.string.reader_download_paused
             preparing -> R.string.reader_download_preparing
             hasFailure -> R.string.reader_download_failed
             record?.status == DownloadStatus.Downloading -> R.string.reader_download_transferring
@@ -64,7 +66,7 @@ internal fun ReaderDownloadTransition(
             Text(stringResource(R.string.reader_download_bytes, NumberFormat.getIntegerInstance(locale).format(received),
                 NumberFormat.getIntegerInstance(locale).format(total), NumberFormat.getPercentInstance(locale).format(progress)))
         }
-        if (hasFailure || record?.status == DownloadStatus.Paused) {
+        if (declined || hasFailure || record?.status == DownloadStatus.Paused) {
             Button(onClick = onRetry) { Text(stringResource(R.string.reader_download_retry)) }
         }
         Button(onClick = onCancel) { Text(stringResource(R.string.reader_download_cancel)) }

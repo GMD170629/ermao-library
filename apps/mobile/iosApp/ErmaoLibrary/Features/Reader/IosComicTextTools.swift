@@ -268,8 +268,15 @@ private struct LocalComicTranslation: View {
 
     var body: some View {
         Color.clear.frame(height: 0)
-            .translationTask(source: Locale.Language(identifier: source), target: Locale.Language(identifier: target)) { @Sendable [text, completion] session in
+            .translationTask(source: Locale.Language(identifier: source), target: Locale.Language(identifier: target)) { @Sendable [text, source, target, completion] session in
                 do {
+                    let status = await LanguageAvailability().status(
+                        from: Locale.Language(identifier: source), to: Locale.Language(identifier: target))
+                    if status == .supported {
+                        let approved = await AppUpdateStore.shared.confirmMobileData()
+                        guard !Task.isCancelled else { return }
+                        guard approved else { await completion(nil); return }
+                    }
                     let response = try await session.translate(text)
                     if !Task.isCancelled { await completion(response.targetText) }
                 } catch {

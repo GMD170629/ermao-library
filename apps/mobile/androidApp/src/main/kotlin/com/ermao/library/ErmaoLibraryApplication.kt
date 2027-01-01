@@ -41,6 +41,7 @@ class ErmaoLibraryApplication : Application() {
             mobileRuntime, downloadClientFactory, com.ermao.library.features.updates.AndroidPackageInstaller(this),
         )
     }
+    internal val deviceDownloads by lazy { com.ermao.library.features.downloads.DeviceDownloads(this) }
     internal val backgroundUpdates by lazy {
         com.ermao.library.features.updates.BackgroundUpdates(this)
     }
@@ -151,7 +152,7 @@ class ErmaoLibraryApplication : Application() {
         workManagementRepository = createAndroidWorkManagementRepository(this)
         val downloadRoot = java.io.File(filesDir, "managed-downloads-v3")
         downloadCatalog = AndroidDownloadCatalog(downloadRoot)
-        downloadFiles = AtomicDownloadFileSink(downloadRoot)
+        downloadFiles = AtomicDownloadFileSink(downloadRoot, deviceDownloads::confirm)
         sharedDownloadCatalog = SharedDownloadCatalogAdapter(downloadCatalog, downloadFiles)
         readerProgressPresentationCenter = ReaderProgressPresentationCenter()
         audioTransportRegistry = AndroidAudioTransportRegistry()
@@ -166,6 +167,7 @@ class ErmaoLibraryApplication : Application() {
             profileRepository = mobileStore,
             verifiedSessionRepository = mobileStore,
         )
+        deviceDownloads.start()
         downloadsObservation = mobileRuntime.observeSession {
             lifecycleHandler.post {
                 val current = mobileRuntime.currentSession as? com.ermao.library.shared.modules.auth.domain.AppSession.Authenticated

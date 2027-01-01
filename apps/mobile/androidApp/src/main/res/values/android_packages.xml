@@ -43,7 +43,6 @@
     <string name="update_options">Update settings</string>
     <string name="update_auto_check">Check for updates on Home</string>
     <string name="update_auto_download">Download updates automatically</string>
-    <string name="update_wifi">Auto-download only on Wi-Fi</string>
     <string name="update_notify">Notify me when ready</string>
     <string name="update_notify_hint">Notifications are off. You’ll still see a prompt on Home.</string>
     <string name="update_notes">What’s new</string>

@@ -41,7 +41,7 @@ final class SharedManagedDownloadTransfer: ManagedDownloadTransferring {
         return ReaderLaunchCoordinator(catalog: catalog, gateway: gateway, versions: OfflineServices.shared.library)
     }
 
-    func download(context: ContentRequestContext, resourceID: String, repository: ManagedDownloadStore,
+    func download(batch: DownloadBatch = DownloadBatch(automatic: false), context: ContentRequestContext, resourceID: String, repository: ManagedDownloadStore,
                   expectedDescriptor: DownloadDescriptor? = nil,
                   changed: @escaping @Sendable (ManagedDownloadRecord) async -> Void) async throws {
         try await activate(context: context, repository: repository, changed: changed)
@@ -52,17 +52,19 @@ final class SharedManagedDownloadTransfer: ManagedDownloadTransferring {
             let result = try await runtime.ensure(
                 context: context.downloadRequestContext, resourceId: resourceID, taskId: UUID().uuidString,
                 sink: IosDownloadFileSink(catalog: catalog, repository: repository), observer: nil,
-                cancellation: cancellation, expectedDescriptor: expectedDescriptor
+                cancellation: cancellation, expectedDescriptor: expectedDescriptor, batch: batch
             )
             try Task.checkCancellation()
             if let failure = result as? DownloadResourceResultFailure {
                 throw Self.map(failure.error)
             }
+            if result is DownloadResourceResultHeld { return }
             guard result is DownloadResourceResultCompleted else { throw ManagedDownloadTransferError.invalidResponse }
         } onCancel: { cancellation.cancel() }
     }
 
     private static func map(_ error: ErmaoShared.AppError) -> ManagedDownloadTransferError {
+        if error.code == "DOWNLOAD_USAGE_FAILED" { return .storageReadFailed }
         if error.code == "ASSET_VERSION_CHANGED" { return .versionChanged }
         return switch error.kind {
         case .unauthorized: .unauthorized
@@ -166,7 +168,15 @@ extension ManagedDownloadState {
     }
 }
 
-private final class IosDownloadFileSink: NSObject, DownloadByteSink, DownloadBundleByteSink {
+private final class IosDownloadFileSink: NSObject, DownloadByteSink, DownloadBundleByteSink, DownloadDevice {
+    func downloadUsage() async throws -> KotlinLong {
+        KotlinLong(longLong: try await repository.downloadUsage())
+    }
+
+    func confirmData(bytes: Int64) async throws -> KotlinBoolean {
+        KotlinBoolean(bool: await AppUpdateStore.shared.confirmMobileData(bytes: bytes))
+    }
+
     private let catalog: IosDownloadCatalog
     private let repository: ManagedDownloadStore
     init(catalog: IosDownloadCatalog, repository: ManagedDownloadStore) { self.catalog = catalog; self.repository = repository }

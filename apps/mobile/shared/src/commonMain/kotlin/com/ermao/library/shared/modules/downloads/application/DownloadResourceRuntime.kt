@@ -1,6 +1,11 @@
 package com.ermao.library.shared.modules.downloads.application
 
 import com.ermao.library.shared.modules.downloads.domain.DownloadDescriptor
+import com.ermao.library.shared.modules.downloads.DownloadBatch
+import com.ermao.library.shared.modules.downloads.DownloadDevice
+import com.ermao.library.shared.modules.downloads.DownloadRules
+import com.ermao.library.shared.modules.downloads.DownloadHold
+import com.ermao.library.shared.modules.downloads.DownloadUsageFailure
 
 import com.ermao.library.shared.core.network.AppError
 import com.ermao.library.shared.core.network.AppErrorKind
@@ -17,9 +22,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.channels.Channel
@@ -60,6 +68,7 @@ fun interface DownloadResourceObserver {
 }
 
 sealed interface DownloadResourceResult {
+    data object Held : DownloadResourceResult
     data class Completed(val artifact: CompletedDownloadArtifact) : DownloadResourceResult
     data class Failure(val error: AppError) : DownloadResourceResult
 }
@@ -129,14 +138,41 @@ class DownloadResourceRuntime(
         observer: DownloadResourceObserver? = null,
         cancellation: DownloadCancellation? = null,
         expectedDescriptor: DownloadDescriptor? = null,
+        batch: DownloadBatch = DownloadBatch(automatic = false),
     ): DownloadResourceResult = coroutineScope {
         cancellation?.attach(coroutineContext.job)
-        try { queue.withLock {
+        try {
+            var result = attempt(context, resourceId, taskId, sink, observer, expectedDescriptor, batch)
+            while (result == null) {
+                DownloadRules.networkReady.first { it }
+                result = attempt(context, resourceId, taskId, sink, observer, expectedDescriptor, batch)
+            }
+            result
+        } finally {
+            cancellation?.detach()
+        }
+    }
+
+    private suspend fun attempt(
+        context: DownloadRequestContext,
+        resourceId: String,
+        taskId: String,
+        sink: DownloadByteSink,
+        observer: DownloadResourceObserver?,
+        expectedDescriptor: DownloadDescriptor?,
+        batch: DownloadBatch,
+    ): DownloadResourceResult? = queue.withLock {
+        if (batch.declined) return@withLock DownloadResourceResult.Held
         require(resourceId.isNotBlank() && taskId.isNotBlank())
         observer.emit(DownloadResourceObservation(resourceId, DownloadResourceObservationKind.Preparing))
         val descriptor = when (val result = gateway.load(context, resourceId)) {
             is DownloadBootstrapResult.Success -> result.bootstrap.descriptor
-            is DownloadBootstrapResult.Failure -> return@withLock failure(resourceId, result.error, observer)
+            is DownloadBootstrapResult.Failure -> {
+                // A LAN-only library may be unreachable before we even have a task descriptor.
+                // Wait outside the queue so another, manual transfer can still proceed.
+                if (DownloadRules.lostWifi(batch.automatic, result.error.kind)) return@withLock null
+                return@withLock failure(resourceId, result.error, observer)
+            }
         }
         require(descriptor.identity.namespace == context.namespace && descriptor.identity.resourceId == resourceId)
         if (expectedDescriptor != null && !expectedDescriptor.matchesVersion(descriptor)) {
@@ -151,6 +187,22 @@ class DownloadResourceRuntime(
         val exactTasks = resourceTasks.filter { it.matchesDescriptor(descriptor) }
         var existing = exactTasks.firstOrNull { it.artifact != null }
             ?: exactTasks.firstOrNull { it.status !in setOf(DownloadTaskStatus.Cancelled, DownloadTaskStatus.FailedTerminal) }
+        val automatic = batch.automatic
+        val device = sink as? DownloadDevice
+        if (!automatic && device != null && existing?.artifact == null) {
+            val local = existing?.let { previous ->
+                sink.inspect(DownloadSinkRequest(
+                    context.namespace, previous.id, resourceId, descriptor.identity.assetId,
+                    descriptor.totalBytes, previous.transferredBytes, descriptor.artifactKind,
+                ))
+            }
+            val remaining = descriptor.totalBytes - (local?.partialBytes ?: 0L)
+            if (local?.completedReference == null && !device.confirmData(remaining)) {
+                batch.declined = true
+                return@withLock failure(resourceId, AppError(AppErrorKind.Cancelled, "DOWNLOAD_CANCELLED"), observer)
+            }
+        }
+        currentCoroutineContext().ensureActive()
         for (obsolete in resourceTasks.filter { it !== existing }) {
             discard(obsolete, sink)
         }
@@ -173,6 +225,12 @@ class DownloadResourceRuntime(
         require(stored.partialBytes <= descriptor.totalBytes)
         if (task.status == DownloadTaskStatus.Downloading) task = task.transition(DownloadTaskEvent.Pause)
         task = task.copy(transferredBytes = if (stored.partialBytes < descriptor.totalBytes) stored.partialBytes else 0)
+        if (automatic && stored.completedReference == null && DownloadRules.waitingForWifi && device != null) {
+            val waiting = task.transition(DownloadTaskEvent.WaitForWifi).copy(failureCode = DownloadRules.WIFI)
+            catalog.saveTask(waiting)
+            observer.emit(waiting.observation(DownloadResourceObservationKind.Paused))
+            return@withLock DownloadResourceResult.Held
+        }
         task = task.transition(if (task.status == DownloadTaskStatus.Queued) DownloadTaskEvent.Start else DownloadTaskEvent.Resume)
         catalog.saveTask(task)
         observer.emit(task.observation(DownloadResourceObservationKind.Downloading))
@@ -182,6 +240,7 @@ class DownloadResourceRuntime(
             observer.emit(task.observation(DownloadResourceObservationKind.Completed, artifact = artifact))
             return@withLock DownloadResourceResult.Completed(artifact)
         }
+        batch.automatic = true
         var received = task.transferredBytes
         try {
             val result = coroutineScope {
@@ -194,17 +253,22 @@ class DownloadResourceRuntime(
                     }
                 }
                 try {
-                    gateway.transfer(
+                    suspend fun transfer(check: (Long) -> Unit): DownloadTransferResult = gateway.transfer(
                         context, DownloadTransferRequest(
                             task.id, descriptor,
                             resumeFromBytes = if (descriptor.artifactKind == DownloadArtifactKind.SingleOriginalAsset) task.transferredBytes else 0,
                             preservePartialOnCancellation = true,
+                            automatic = automatic,
                         ), sink, DownloadProgressObserver { bytes, total ->
                             received = bytes
+                            if (bytes < total) check(bytes)
                             updates.trySend(bytes)
                             observer.emit(task.observation(DownloadResourceObservationKind.Progress, bytes, total))
                         },
                     )
+                    if (batch.stoppedAtLimit) throw DownloadHold(DownloadRules.LIMIT)
+                    if (automatic && device != null) DownloadRules.automatic(device, received, ::transfer)
+                    else transfer {}
                 } finally {
                     updates.close()
                     persist.join()
@@ -218,23 +282,35 @@ class DownloadResourceRuntime(
                     DownloadResourceResult.Completed(artifact)
                 }
                 is DownloadTransferResult.Failure -> {
+                    // The socket can report disconnection before the network observer cancels the job.
+                    if (DownloadRules.lostWifi(automatic, result.error.kind)) throw DownloadHold(DownloadRules.WIFI)
                     // A failed transfer aborts its temporary file. Retry starts at zero.
                     task = task.copy(transferredBytes = 0).transition(DownloadTaskEvent.Fail(result.error.code, result.error.kind.isRetryableDownloadFailure()))
                     catalog.saveTask(task)
                     failure(resourceId, result.error, observer, task)
                 }
             }
+        } catch (error: DownloadUsageFailure) {
+            val problem = AppError(AppErrorKind.StorageFailure, "DOWNLOAD_USAGE_FAILED", cause = error)
+            task = task.transition(DownloadTaskEvent.Fail(problem.code, retryable = true))
+            catalog.saveTask(task)
+            failure(resourceId, problem, observer, task)
         } catch (cancelled: CancellationException) {
             withContext(NonCancellable) {
                 // Persist the final acknowledged write, even if the conflated progress worker was cancelled.
                 task = task.copy(transferredBytes = if (descriptor.artifactKind == DownloadArtifactKind.SingleOriginalAsset) received else 0)
                     .transition(DownloadTaskEvent.Pause)
+                if (cancelled is DownloadHold) {
+                    if (cancelled.reason == DownloadRules.WIFI) task = task.transition(DownloadTaskEvent.WaitForWifi)
+                    if (cancelled.reason == DownloadRules.LIMIT) batch.stoppedAtLimit = true
+                    task = task.copy(failureCode = cancelled.reason)
+                }
                 catalog.saveTask(task)
             }
             observer.emit(task.observation(DownloadResourceObservationKind.Paused))
+            if (cancelled is DownloadHold) return@withLock DownloadResourceResult.Held
             throw cancelled
         }
-        } } finally { cancellation?.detach() }
     }
 
     private suspend fun discard(task: DownloadTask, sink: DownloadByteSink) {

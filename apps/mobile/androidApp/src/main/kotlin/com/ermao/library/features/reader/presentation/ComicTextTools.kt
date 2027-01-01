@@ -151,7 +151,14 @@ internal fun ReaderTranslationTools(
                             component = AndroidPart.Translate
                             return@LaunchedEffect
                         }
-                        else -> translateComicText(text.orEmpty(), languages)
+                        else -> {
+                            val downloads = (context.applicationContext as ErmaoLibraryApplication).deviceDownloads
+                            if (downloads.cellular &&
+                                com.ermao.library.features.reader.infrastructure.needsTranslationDownload(languages) &&
+                                !downloads.confirm()
+                            ) return@LaunchedEffect
+                            translateComicText(text.orEmpty(), languages)
+                        }
                     }
                     fallback = translation.isNullOrBlank()
                 }

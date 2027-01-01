@@ -1380,8 +1380,9 @@ struct IosReaderBootstrapView: View {
                     } else {
                         let received = host.downloadRecord?.receivedBytes ?? 0
                         let total = host.downloadRecord?.expectedBytes ?? descriptor.totalBytes
-                        Text(LocalizedStringKey(host.downloadFailed ? "reader.download.failed" : host.downloadRecord?.state == .downloading ? "reader.download.transferring" : host.downloadRecord?.state == .paused ? "reader.download.paused" : "reader.download.queued"))
-                        if host.downloadFailed { Text(downloadFailureMessage(host.downloadFailureCode)) }
+                        let declined = host.downloadFailureCode == "DOWNLOAD_CANCELLED"
+                        Text(LocalizedStringKey(declined ? "reader.download.paused" : host.downloadFailed ? "reader.download.failed" : host.downloadRecord?.state == .downloading ? "reader.download.transferring" : host.downloadRecord?.state == .paused ? "reader.download.paused" : "reader.download.queued"))
+                        if host.downloadFailed && !declined { Text(downloadFailureMessage(host.downloadFailureCode)) }
                         if total > 0, received >= 0, received <= total {
                             let progress = ReaderAdmission.shared.progress(received: received, total: total)
                             ProgressView(value: progress)
