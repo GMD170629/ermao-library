@@ -46,7 +46,7 @@ data class AndroidRelease(
     }
 }
 
-/** Only a signed-in library server is contacted. No URL is taken from a release document. */
+/** The signed-in library provides release metadata. No URL is taken from a release document. */
 class AndroidPackageClient(private val api: ApiClient) {
     private val transfers = KtorDownloadsGateway(api)
 
@@ -71,6 +71,9 @@ class AndroidPackageClient(private val api: ApiClient) {
         begin: suspend () -> DownloadByteSinkSession,
         progress: (Long) -> Unit,
     ) {
+        if (part != AndroidPart.Base) {
+            return downloadPinnedComponent(release.artifact(part), begin, progress)
+        }
         download(androidFullTransfer(release.version, part.key, release.artifact(part)), 0, begin, progress)
     }
 
