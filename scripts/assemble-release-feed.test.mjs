@@ -117,22 +117,27 @@ test('quick Release without installer assets requires both verified OCI referenc
   assert.throws(() => build(references), /published/);
 });
 
-test('Android release feed binds both components to one stable APK and build', () => {
-  const { release, build } = fixture();
-  const add = suffix => release.assets.push({
-    name: `ermao-library-v1.0.5-android${suffix}.apk`, state: 'uploaded', size: 123, digest: `sha256:${'a'.repeat(64)}`,
-  });
-  add('');
-  assert.equal(build().releases[0].android, undefined);
-  add('-ocr-29');
-  assert.throws(build, /Incomplete/);
-  add('-translate-30');
-  assert.throws(build, /Incomplete/);
-  release.assets.pop();
-  add('-translate-29');
-  const { android } = build().releases[0];
-  assert.equal(android.code, 29);
-  for (const key of ['base', 'ocr', 'translate']) assert.deepEqual(android[key], { size: 123, sha256: 'a'.repeat(64) });
-  release.assets.at(-1).digest = 'sha256:invalid';
-  assert.throws(build, /Invalid published/);
+test('Android releases require a matching GHCR pair and reject split attachments', () => {
+  const tag = 'v1.10.0';
+  const index = { releases: [{ version: '1.10.0', tag }] };
+  const base = { size: 123, sha256: 'a'.repeat(64) };
+  const release = { tagName: tag, isDraft: false, isPrerelease: false, assets: [
+    { name: `ermao-library-${tag}-android.apk`, state: 'uploaded', size: 123, digest: `sha256:${base.sha256}` },
+  ] };
+  const components = new Map();
+  const build = () => assembleFeed(index, () => release, assert.fail, new Map(), components).releases[0];
+  assert.throws(build, /GHCR/);
+  const android = { base, ocr: base, translate: base, code: 29 };
+  const oci_digest = 'sha256:' + 'c'.repeat(64);
+  components.set('1.10.0', { ...android, oci_digest });
+  assert.deepEqual(build().android, android);
+  assert.equal(build().androidManifest, oci_digest);
+  release.assets[0].size++;
+  assert.throws(build, /mismatched/);
+  release.assets[0].size--;
+  for (const suffix of ['-ocr-29.apk', '-translate-29.apk.sha256']) {
+    release.assets.push({ name: `ermao-library-${tag}-android${suffix}` });
+    assert.throws(build, /belong in GHCR/);
+    release.assets.pop();
+  }
 });

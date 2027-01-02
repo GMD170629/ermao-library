@@ -55,13 +55,14 @@ def blob_url(digest: str) -> str:
     return f"{REGISTRY}/blobs/sha256:{digest}"
 
 
-def registry_chunks(url: str, limit: int, seconds: int) -> Iterator[bytes]:
+def registry_access(
+    url: str, seconds: int, deadline: float
+) -> tuple[urllib.request.OpenerDirector, dict[str, str]]:
     if not re.fullmatch(
         re.escape(REGISTRY) + r"/(blobs|manifests)/sha256:[a-f0-9]{64}", url
     ):
         raise UpdateError("UNTRUSTED_SOURCE")
     opener = outbound_opener(RegistryRedirects())
-    deadline = time.monotonic() + seconds
     try:
         # Fixed anonymous pull scope; never follow an untrusted auth challenge URL.
         with opener.open(TOKEN_URL, timeout=min(10, seconds)) as response:
@@ -69,20 +70,27 @@ def registry_chunks(url: str, limit: int, seconds: int) -> Iterator[bytes]:
         token = json.loads(token_bytes)["token"]
         if not isinstance(token, str) or not token or "\n" in token or "\r" in token:
             raise UpdateError("INVALID_MANIFEST")
-        request = urllib.request.Request(
-            url,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Accept": OCI_TYPE,
-                "Accept-Encoding": "identity",
-                "User-Agent": "Shuku-Updater/1",
-            },
-        )
-        with opener.open(request, timeout=min(10, seconds)) as response:
-            yield from download_chunks(response, limit, deadline)
+        return opener, {
+            "Authorization": f"Bearer {token}",
+            "Accept": OCI_TYPE,
+            "Accept-Encoding": "identity",
+            "User-Agent": "Shuku-Updater/1",
+        }
     except (OSError, http.client.HTTPException) as error:
         capture_exception(error, persist=False)
         raise download_failure(error) from error
     except (ValueError, KeyError, TypeError) as error:
         capture_exception(error, persist=False)
         raise UpdateError("INVALID_MANIFEST") from error
+
+
+def registry_chunks(url: str, limit: int, seconds: int) -> Iterator[bytes]:
+    deadline = time.monotonic() + seconds
+    opener, headers = registry_access(url, seconds, deadline)
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with opener.open(request, timeout=min(10, seconds)) as response:
+            yield from download_chunks(response, limit, deadline)
+    except (OSError, http.client.HTTPException) as error:
+        capture_exception(error, persist=False)
+        raise download_failure(error) from error

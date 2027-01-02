@@ -10,6 +10,8 @@ from app.core.auth import hash_password
 from app.models.auth import User
 from app.modules.updates.application.mobile import MobileUpdates
 from app.modules.updates.application.models import REPOSITORY, UpdateError
+from app.modules.updates.infrastructure import ghcr_source
+from app.modules.updates.infrastructure.ghcr_source import blob_url
 from app.modules.updates.infrastructure.official_source import (
     ASSET_ROOT,
     FEED_ROOT,
@@ -67,7 +69,9 @@ class MobileAssets:
                     "releases": self.releases,
                 }
             ).encode()
-        elif url.startswith(ASSET_ROOT):
+        elif url.startswith(ASSET_ROOT) or url == blob_url(
+            self.releases[0]["android"]["ocr"]["sha256"]
+        ):
             for i in range(0, len(self.body), 5003):
                 yield self.body[i : i + 5003]
         else:
@@ -227,3 +231,25 @@ def test_range_request_to_official_source_and_origin_fallback(
             list(chunks)
     else:
         assert list(chunks) == ([(0, b"abcde")] if code == 200 else [(1, b"bcd")])
+
+
+def test_component_range_keeps_offset_but_strips_registry_token(monkeypatch):
+    url = blob_url("a" * 64)
+
+    class Opener:
+        def open(self, request, timeout):
+            if request == ghcr_source.TOKEN_URL:
+                return BytesIO(b'{"token":"anonymous"}')
+            assert request.full_url == url
+            assert request.get_header("Authorization") == "Bearer anonymous"
+            target = "https://pkg-containers.githubusercontent.com/component"
+            redirected = ghcr_source.RegistryRedirects().redirect_request(
+                request, None, 307, "Temporary Redirect", {}, target
+            )
+            assert redirected.get_header("Authorization") is None
+            assert redirected.get_header("Range") == "bytes=1-3"
+            headers = {"Content-Range": "bytes 1-3/5"}
+            return addinfourl(BytesIO(b"bcd"), headers, target, 206)
+
+    monkeypatch.setattr(ghcr_source, "outbound_opener", lambda *_: Opener())
+    assert list(OfficialHTTP().ranged_chunks(url, 5, iter([(1, 4)]))) == [(1, b"bcd")]

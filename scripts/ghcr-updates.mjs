@@ -44,7 +44,7 @@ export function parseManifest(bytes, expected, version, platform) {
   return { reference: { ...reference, oci_digest: expected }, files };
 }
 
-async function anonymousRead(path, limit, expected) {
+export async function anonymousRead(path, limit, expected) {
   const auth = await fetch('https://ghcr.io/token?service=ghcr.io&scope=repository%3Agmd170629%2Fermao-library-updates%3Apull', { redirect: 'error', signal: AbortSignal.timeout(30000) });
   if (!auth.ok) throw Error(`GHCR anonymous access failed: ${auth.status}`);
   const { token } = await auth.json();
@@ -90,35 +90,37 @@ export async function readPublishedDependencies(version, { verifyBlobs = false, 
   return references;
 }
 
-async function publish(root, version) {
-  const references = validateDependencyPackages(root, version);
+export function pushManifest(tag, bytes, files) {
+  const target = `${repository}:${tag}`;
   const scratch = mkdtempSync(join(tmpdir(), 'ghcr-updates-'));
   const run = args => execFileSync('oras', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  const expectedDigests = [];
   try {
     writeFileSync(join(scratch, 'config.json'), '{}');
-    for (const reference of references) {
-      const read = name => readFileSync(join(root, name));
-      const bytes = buildManifest(reference, read);
-      const target = `${repository}:${tagFor(version, reference.environment.platform)}`;
-      let existing;
-      try { existing = run(['manifest', 'fetch', '--descriptor', target]); }
-      catch (error) {
-        // Auth/network errors are not evidence that a tag is absent.
-        if (!/MANIFEST_UNKNOWN|manifest unknown|not found/i.test(String(error.stderr))) throw error;
-      }
-      if (existing && JSON.parse(existing).digest !== digest(bytes)) throw Error(`Refusing to overwrite ${target}`);
-      if (!existing) {
-        run(['blob', 'push', repository, join(scratch, 'config.json')]);
-        for (const file of dependencyAssets(reference, read(reference.filename))) run(['blob', 'push', repository, join(root, file.filename)]);
-        writeFileSync(join(scratch, 'manifest.json'), bytes);
-        run(['manifest', 'push', target, join(scratch, 'manifest.json')]);
-      }
-      expectedDigests.push(digest(bytes));
+    let existing;
+    try { existing = run(['manifest', 'fetch', '--descriptor', target]); }
+    catch (error) {
+      // Auth/network errors are not evidence that a tag is absent.
+      if (!/MANIFEST_UNKNOWN|manifest unknown|not found/i.test(String(error.stderr))) throw error;
     }
-    await readPublishedDependencies(version, { verifyBlobs: true, expectedDigests });
-    console.log('GHCR manifests and all blobs verified anonymously.');
+    if (existing && JSON.parse(existing).digest !== digest(bytes)) throw Error(`Refusing to overwrite ${target}`);
+    if (!existing) {
+      run(['blob', 'push', repository, join(scratch, 'config.json')]);
+      for (const file of files) run(['blob', 'push', repository, file]);
+      writeFileSync(join(scratch, 'manifest.json'), bytes);
+      run(['manifest', 'push', target, join(scratch, 'manifest.json')]);
+    }
+    return digest(bytes);
   } finally { rmSync(scratch, { recursive: true, force: true }); }
+}
+async function publish(root, version) {
+  const references = validateDependencyPackages(root, version);
+  const expectedDigests = references.map(reference => {
+    const read = name => readFileSync(join(root, name));
+    return pushManifest(tagFor(version, reference.environment.platform), buildManifest(reference, read),
+      dependencyAssets(reference, read(reference.filename)).map(file => join(root, file.filename)));
+  });
+  await readPublishedDependencies(version, { verifyBlobs: true, expectedDigests });
+  console.log('GHCR manifests and all blobs verified anonymously.');
 }
 export async function downloadPublished(version, output) {
   const references = await readPublishedDependencies(version, { verifyBlobs: true });

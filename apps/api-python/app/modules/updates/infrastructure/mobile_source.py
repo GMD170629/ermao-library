@@ -27,13 +27,11 @@ def published_files(
             if "ios" not in entry:
                 continue
             artifact = AndroidArtifact.model_validate(entry["ios"])
-            filename = f"ermao-library-{summary.tag}-ios-unsigned.ipa"
         else:
             if "android" not in entry:
                 continue
             release = AndroidRelease(version=summary.version, **entry["android"])
             artifact = release.artifact(part)
-            filename = release.filename(part)
         maps = entry.get("mobileMaps", {})
         if not isinstance(maps, dict):
             raise TypeError("block map reference")
@@ -42,7 +40,7 @@ def published_files(
             not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
         ):
             raise ValueError("block map digest")
-        package = PackageFile(summary.version, filename, artifact, digest)
+        package = PackageFile(summary.version, part, artifact, digest)
         if version in ("latest", summary.version) and target is None:
             target = package
         if source == artifact.sha256:

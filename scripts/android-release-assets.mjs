@@ -17,17 +17,28 @@ export function androidPackages(tag, names) {
   return { code: +code, files };
 }
 
-export function androidFeedEntry(release) {
-  const bundles = androidPackages(release.tagName, release.assets.map(item => item.name));
-  if (!bundles) return {};
-  const android = { code: bundles.code };
-  for (const [kind, name] of Object.entries(bundles.files)) {
-    const asset = release.assets.find(item => item.name === name);
-    if (asset.state !== 'uploaded' || !Number.isSafeInteger(asset.size) || asset.size <= 0 ||
-        asset.size > 512 * 1024 * 1024 || !/^sha256:[a-f0-9]{64}$/.test(asset.digest)) {
-      throw Error('Invalid published Android package');
-    }
-    android[kind] = { size: asset.size, sha256: asset.digest.slice(7) };
-  }
-  return { android };
+export function publishedBase(release) {
+  const name = `ermao-library-${release.tagName}-android.apk`;
+  const [major, minor] = release.tagName.slice(1).split('.').map(Number);
+  if (major < 1 || (major === 1 && minor < 10)) return null; // Historical monolithic APKs.
+  const assets = release.assets.filter(item => /\.apk(?:\.sha256)?$/.test(item.name));
+  if (!assets.length) return null;
+  if (assets.some(item => item.name !== name && item.name !== name + '.sha256'))
+    throw Error('Android components belong in GHCR');
+  const bases = assets.filter(item => item.name === name);
+  const [base] = bases;
+  if (bases.length !== 1 || base.state !== 'uploaded' || !/^sha256:[a-f0-9]{64}$/.test(base.digest))
+    throw Error('Invalid published Android base');
+  return base;
+}
+
+export function androidFeedEntry(release, components) {
+  const base = publishedBase(release);
+  if (!base && !components) return {};
+  if (!base || !components || base.size !== components.base.size ||
+      base.digest !== `sha256:${components.base.sha256}` || !/^sha256:[a-f0-9]{64}$/.test(components.oci_digest))
+    throw Error('Missing or mismatched GHCR components for Android base');
+  // Keep the public Android DTO unchanged for installed servers.
+  const { oci_digest: androidManifest, ...android } = components;
+  return { android, androidManifest };
 }

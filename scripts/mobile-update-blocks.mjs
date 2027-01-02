@@ -38,7 +38,7 @@ export function iosFeedEntry(release) {
 
 // Both the normal publication and notes-only rebuild produce the same immutable
 // maps. A cached map can be reused only for exactly the same signed artifact.
-export function publishMobileMaps(entry, previous, readPackage, readExisting, write) {
+export async function publishMobileMaps(entry, previous, readPackage, readExisting, write) {
   const files = entry.android ? androidFiles(entry.tag, entry.android.code) : {};
   if (entry.ios) files.ipa = `ermao-library-${entry.tag}-ios-unsigned.ipa`;
   const maps = {};
@@ -52,7 +52,7 @@ export function publishMobileMaps(entry, previous, readPackage, readExisting, wr
       bytes = readExisting(name);
       if (hash(bytes) !== known) throw Error(`Corrupt published block map: ${name}`);
     } else {
-      const body = readPackage(filename);
+      const body = await readPackage(filename, part);
       if (body.length !== artifact.size || hash(body) !== artifact.sha256) {
         throw Error(`Release artifact does not match its digest: ${filename}`);
       }

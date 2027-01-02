@@ -33,7 +33,7 @@ from ..application.models import (
     version_parts,
 )
 from .download_stream import download_chunks, download_failure
-from .ghcr_source import blob_url, registry_chunks
+from .ghcr_source import REGISTRY, blob_url, registry_access, registry_chunks
 from .mobile_source import (
     MAX_MAP,
     parse_blocks,
@@ -89,7 +89,7 @@ class OfficialHTTP:
         self.opener = opener
 
     def chunks(self, url: str, limit: int, seconds: int) -> Iterator[bytes]:
-        if url.startswith("https://ghcr.io/v2/gmd170629/ermao-library-updates/"):
+        if url.startswith(REGISTRY + "/"):
             yield from registry_chunks(url, limit, seconds)
             return
         if (
@@ -117,18 +117,18 @@ class OfficialHTTP:
     def ranged_chunks(
         self, url: str, size: int, windows: Iterator[tuple[int, int]]
     ) -> Iterator[tuple[int, bytes]]:
-        if not url.startswith(ASSET_ROOT):
-            raise UpdateError("UNTRUSTED_SOURCE")
-        opener = self.opener or outbound_opener(OfficialRedirects())
         deadline = time.monotonic() + 1800
+        if url.startswith(REGISTRY + "/blobs/"):
+            opener, headers = registry_access(url, 1800, deadline)
+        elif url.startswith(ASSET_ROOT):
+            opener = self.opener or outbound_opener(OfficialRedirects())
+            headers = {"Accept-Encoding": "identity", "User-Agent": "Shuku-Updater/1"}
+        else:
+            raise UpdateError("UNTRUSTED_SOURCE")
         for start, end in windows:
             request = urllib.request.Request(
                 url,
-                headers={
-                    "Accept-Encoding": "identity",
-                    "User-Agent": "Shuku-Updater/1",
-                    "Range": f"bytes={start}-{end - 1}",
-                },
+                headers={**headers, "Range": f"bytes={start}-{end - 1}"},
             )
             try:
                 with opener.open(request, timeout=10) as response:
@@ -200,11 +200,9 @@ class OfficialReleases:
     def android_chunks(
         self, release: AndroidRelease, part: AndroidPart
     ) -> Iterator[bytes]:
-        return self.transport.chunks(
-            artifact_url(release.version, release.filename(part)),
-            release.artifact(part).size,
-            1800,
-        )
+        artifact = release.artifact(part)
+        url = mobile_url(release.version, part, artifact.sha256)
+        return self.transport.chunks(url, artifact.size, 1800)
 
     def mobile_files(
         self, version: str, part: MobilePart, source: str
@@ -228,7 +226,7 @@ class OfficialReleases:
     def mobile_chunks(
         self, package: PackageFile, blocks: list[Block]
     ) -> Iterator[bytes]:
-        url = artifact_url(package.version, package.filename)
+        url = mobile_url(package.version, package.part, package.artifact.sha256)
         size = package.artifact.size
         if not blocks:
             yield from self.transport.chunks(url, size, 1800)
@@ -295,6 +293,13 @@ def package_url(package: Package | ReleaseReference) -> str:
     if isinstance(package, GHCRReleaseReference):
         return blob_url(package.sha256)
     return f"{ASSET_ROOT}v{package.version}/{package.filename}"
+
+
+def mobile_url(version: str, part: MobilePart, digest: str) -> str:
+    if part in ("ocr", "translate"):
+        return blob_url(digest)
+    suffix = "ios-unsigned.ipa" if part == "ipa" else "android.apk"
+    return artifact_url(version, f"ermao-library-v{version}-{suffix}")
 
 
 def artifact_url(version: str, filename: str) -> str:

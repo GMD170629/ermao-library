@@ -22,6 +22,10 @@ test('publication requires both intact packages locally and remotely', t => {
     }
   }
   addApplications(root, '1.0.1', remote.assets);
+  const splits = remote.assets.splice(2, 4);
+  for (const asset of splits) {
+    assert.throws(() => validateReleaseAssets(root, 'v1.0.1', { assets: [...remote.assets, asset] }, 'full', true), /belong in GHCR/);
+  }
   validateReleaseAssets(root, 'v1.0.1', remote, 'full', true);
   assert.throws(() => validateReleaseAssets(root, 'v1.0.1', { assets: remote.assets.slice(0, 2) }, 'full', true), /Remote/);
   const apk = join(root, 'android', 'ermao-library-v1.0.1-android.apk');

@@ -443,6 +443,10 @@ jobs:
           APP_VERSION: ${{ needs.prepare.outputs.app_version }}
         run: node scripts/ghcr-updates.mjs dist/application "$APP_VERSION"
 
+      - name: Publish signed Android components to GHCR and verify anonymous downloads
+        if: needs.prepare.outputs.build_android == 'true'
+        run: node scripts/android-components.mjs dist/android "$GITHUB_REF_NAME"
+
       - name: Prepare strict bilingual Draft Release
         if: github.ref_type == 'tag'
         env:
@@ -488,7 +492,8 @@ jobs:
           node scripts/validate-release-assets.mjs dist "$RELEASE_TAG"
           assets=(dist/fnos/*.fpk dist/fnos/*.sha256)
           if [[ "$BUILD_ANDROID" == 'true' ]]; then
-            assets+=(dist/android/*.apk dist/android/*.sha256)
+            base="dist/android/ermao-library-${RELEASE_TAG}-android.apk"
+            assets+=("$base" "$base.sha256")
           fi
           gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
           gh release view "$RELEASE_TAG" --json assets > "$RUNNER_TEMP/release-assets.json"

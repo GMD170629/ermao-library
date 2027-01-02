@@ -10,6 +10,7 @@ from app.models.auth import User
 from app.modules.system.domain.network_proxy import NetworkProxy, ProxyConnection
 from app.modules.updates.application.android import AndroidUpdates
 from app.modules.updates.application.models import REPOSITORY, UpdateError
+from app.modules.updates.infrastructure.ghcr_source import blob_url
 from app.modules.updates.infrastructure.official_source import (
     ASSET_ROOT,
     FEED_URL,
@@ -80,21 +81,19 @@ def test_member_downloads_only_published_parts_via_update_transport(
     assert release["version"] == "2.1.0" and release["code"] == 32
     assert client.get(f"{root}/2.0.0").json()["data"]["code"] == 31
     assert client.get(f"{root}/2.2.0/ocr").status_code == 400
-    for part, suffix in (
-        ("base", ""),
-        ("ocr", "-ocr-31"),
-        ("translate", "-translate-31"),
-    ):
+    for part in ("base", "ocr", "translate"):
         result = client.get(f"{root}/2.0.0/{part}")
         assert result.content == b"abcdef"
         assert (
             result.headers["content-type"] == "application/vnd.android.package-archive"
         )
         assert result.headers["content-length"] == "6"
-        assert packages.calls[-1] == (
-            f"{ASSET_ROOT}v2.0.0/ermao-library-v2.0.0-android{suffix}.apk",
-            6,
+        expected = (
+            f"{ASSET_ROOT}v2.0.0/ermao-library-v2.0.0-android.apk"
+            if part == "base"
+            else blob_url(packages.artifact["sha256"])
         )
+        assert packages.calls[-1] == (expected, 6)
     assert client.get("/api/updates/check").status_code == 403
     packages.body = [b"broken"]
     response = client.get(f"{root}/2.0.0/ocr")
@@ -158,10 +157,10 @@ def test_update_proxy_is_used_for_catalog_asset_and_redirect(monkeypatch):
     monkeypatch.setattr(httpx, "Client", proxy_client)
     opener = outbound_opener(OfficialRedirects(), snapshot=snapshot)
     updates = AndroidUpdates(OfficialReleases(OfficialHTTP(opener)))
-    size, stream = updates.download("reader", "2.1.0", "translate")
+    size, stream = updates.download("reader", "2.1.0", "base")
     assert size == 6 and b"".join(stream) == b"abcdef"
     assert urls == [
         FEED_URL,
-        f"{ASSET_ROOT}v2.1.0/ermao-library-v2.1.0-android-translate-32.apk",
+        f"{ASSET_ROOT}v2.1.0/ermao-library-v2.1.0-android.apk",
         "https://release-assets.githubusercontent.com/official",
     ]

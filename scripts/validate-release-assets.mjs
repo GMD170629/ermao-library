@@ -23,6 +23,10 @@ export function validateReleaseAssets(root, tag, remote, mode = 'full', buildAnd
   const androidFiles = buildAndroid ? readdirSync(join(root, 'android')) : [];
   const packages = androidPackages(tag, androidFiles);
   if (buildAndroid && !packages) throw Error('Incomplete android components');
+  if (remote?.assets.some(({ name }) => /\.apk(?:\.sha256)?$/.test(name) &&
+      name !== packages?.files.base && name !== `${packages?.files.base}.sha256`)) {
+    throw Error('Only the base APK and its checksum may be attached; components belong in GHCR');
+  }
   const expected = [
     ...Object.values(packages?.files ?? {}).map(name => ['android', name]),
     ['fnos', `ermao-books-${tag.slice(1)}-all.fpk`],
@@ -37,7 +41,7 @@ export function validateReleaseAssets(root, tag, remote, mode = 'full', buildAnd
     if (!bytes.length || readFileSync(join(root, directory, `${name}.sha256`), 'utf8').trim() !== `${digest}  ${name}`) {
       throw Error(`SHA-256 mismatch: ${name}`);
     }
-    if (remote) {
+    if (remote && (directory !== 'android' || name === packages.files.base)) {
       for (const filename of [name, `${name}.sha256`]) {
         const local = readFileSync(join(root, directory, filename));
         const asset = remote.assets.find(item => item.name === filename);
@@ -49,7 +53,7 @@ export function validateReleaseAssets(root, tag, remote, mode = 'full', buildAnd
     }
   }
   const ghcr = Number(tag.slice(1).split('.')[0]) > 1 || (Number(tag.slice(1).split('.')[0]) === 1 && Number(tag.slice(1).split('.')[1]) >= 1);
-  if (ghcr && remote && remote.assets.length !== expected.length * 2) throw Error('Unexpected Release attachments; update dependencies belong in GHCR');
+  if (ghcr && remote && remote.assets.length !== (buildAndroid ? 4 : 2)) throw Error('Unexpected Release attachments; update dependencies belong in GHCR');
   validateAppPackages(join(root, 'application'), tag.slice(1), ghcr ? undefined : remote);
 }
 

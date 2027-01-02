@@ -19,7 +19,7 @@ class IosRelease(UpdateModel):
 @dataclass(frozen=True)
 class PackageFile:
     version: str
-    filename: str
+    part: MobilePart
     artifact: AndroidArtifact
     map_digest: str | None
 

@@ -62,7 +62,7 @@ KMP `:shared` 通过 ErmaoShared 共享领域、契约、网络、会话和用�
 
 正式版的 Gradle 输出是未签名的构建中间产物。稳定版签名步骤从同一个 APK 提取 OCR 原生库、识别模型和翻译原生库，生成同包名、同版本、同证书的 `ocr` 和 `translate` 功能分包。主包内的 `assets/components.properties` 在签名前写入两个已签名分包的 SHA-256。Debug、Showcase 与独立签名的 Beta 继续内置组件，不使用正式版更新源。
 
-有 Android 产物的正式发布同时上传主包、两个分包和各自的摘要。发布脚本按已发布附件生成 `release-feed` 的 `android` 字段。历史单包和纯服务端版本不参与客户端升级选择。配套服务端的 `/api/updates/android/latest` 返回最新可安装版本，`/api/updates/android/{version}` 返回精确版本。已登录用户通过 `/api/updates/android/{version}/{part}` 下载，part 限定为 `base`、`ocr` 或 `translate`。服务端更新的管理权限与安装流程保持独立。部署顺序为先升级服务端，再通过原渠道安装首个支持分包的正式客户端。
+[正式分发规则](architecture-decisions.md#android-安装包与组件分发)要求 GitHub Release 只附 Android 主包和主包校验文件。OCR 和翻译分包只存 GHCR。发布脚本用主包和经过匿名回读验证的 OCI 清单生成 `release-feed` 的 `android` 字段，在 `androidManifest` 保存清单摘要。历史单包和纯服务端版本不参与客户端升级选择。配套服务端的 `/api/updates/android/latest` 返回最新可安装版本，`/api/updates/android/{version}` 返回精确版本。已登录用户通过 `/api/updates/android/{version}/{part}` 下载，part 限定为 `base`、`ocr` 或 `translate`。服务端更新的管理权限与安装流程保持独立。部署顺序为先升级服务端，再通过原渠道安装首个支持分包的正式客户端。
 
 真机使用相同签名的两个版本检查首次安装、取消、重试、组件移除、重新安装和保留已有组件的增量升级。核对拒绝安装权限、切换账户、服务端代理不可用、包损坏时的提示及清理。安装完成后冷启动，断网验证漫画和扫描 PDF 的文字识别，翻译离线验证须先备好 Google 语言模型。
 
@@ -70,7 +70,7 @@ KMP `:shared` 通过 ErmaoShared 共享领域、契约、网络、会话和用�
 
 登录后进入首页会自动检查更新。默认在 Wi-Fi 下自动下载，完成后在首页提示。系统通知取决于设备授权。“我的 → 关于”可以手动检查和调整自动检查、自动下载及通知选项。自动更新与图书共用下载设置中的 Wi-Fi 开关。手动下载更新、组件或缺少的翻译模型时，在移动网络下提示流量消耗。安卓安装前核对主程序签名、版本和组件摘要，只更新已安装的组件。用户确认后才交给系统安装器，取消后可以再次安装。
 
-发布脚本从最终 APK 和未签名 IPA 生成分块清单，将摘要写入 `release-feed/index.json` 的 `mobileMaps`。iOS 附件名为 `ermao-library-vX.Y.Z-ios-unsigned.ipa`。若在发布后补传 IPA，运行仓库现有的 `sync-release-notes.yml` 更新发布索引。客户端通过已登录的图书服务器查询 `/api/updates/ios/latest` 或安卓版本接口。服务端根据同一组件的新旧清单返回本地复用位置和缺失内容，无需生成所有版本组合的补丁。老版本没有清单、原包缺失或不匹配时下载完整包。客户端对合成结果做完整 SHA-256 校验。
+发布脚本从 GitHub 的主 APK、未签名 IPA 和 GHCR 的签名分包生成分块清单，将摘要写入 `release-feed/index.json` 的 `mobileMaps`。iOS 附件名为 `ermao-library-vX.Y.Z-ios-unsigned.ipa`。若在发布后补传 IPA，运行仓库现有的 `sync-release-notes.yml` 更新发布索引。客户端通过已登录的图书服务器查询 `/api/updates/ios/latest` 或安卓版本接口。服务端根据同一组件的新旧清单返回本地复用位置和缺失内容，无需生成所有版本组合的补丁。老版本没有清单、原包缺失或不匹配时下载完整包。客户端对合成结果做完整 SHA-256 校验。
 
 iPhone 自测可使用以下步骤。
 

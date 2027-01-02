@@ -23,25 +23,30 @@ test('content-defined package blocks survive insertions and verify the original 
   assert.ok(reused > 0.85 * bytes.length);
 });
 
-test('rebuilds maps for published APKs and unsigned IPA, reuses only matching verified maps', () => {
-  const tag = 'v1.2.3';
+test('rebuilds maps for published APKs and unsigned IPA, reuses only matching verified maps', async () => {
+  const tag = 'v1.10.0';
   const names = [...Object.values(androidFiles(tag, 23)), `ermao-library-${tag}-ios-unsigned.ipa`];
   const release = {
     isDraft: false, isPrerelease: false, tagName: tag,
-    assets: names.map(name => ({ name, size: name.length, digest: 'sha256:' + digest(name), state: 'uploaded' })),
+    assets: [names[0], names[3]].map(name => ({ name, size: name.length, digest: 'sha256:' + digest(name), state: 'uploaded' })),
   };
-  const index = { releases: [{ tag, version: '1.2.3' }] };
-  const build = () => assembleFeed(index, () => release).releases[0];
+  const index = { releases: [{ tag, version: '1.10.0' }] };
+  const components = new Map([['1.10.0', {
+    code: 23, oci_digest: 'sha256:' + 'f'.repeat(64),
+    ...Object.fromEntries(Object.entries(androidFiles(tag, 23)).map(([part, name]) =>
+      [part, { size: name.length, sha256: digest(name) }])),
+  }]]);
+  const build = () => assembleFeed(index, () => release, assert.fail, new Map(), components).releases[0];
   const files = new Map();
   const first = build();
-  publishMobileMaps(first, null, name => Buffer.from(name), assert.fail, (name, data) => files.set(name, data));
+  await publishMobileMaps(first, null, name => Buffer.from(name), assert.fail, (name, data) => files.set(name, data));
   assert.equal(files.size, 4);
   assert.deepEqual(Object.keys(first.mobileMaps), ['base', 'ocr', 'translate', 'ipa']);
   const rebuilt = build();
-  publishMobileMaps(rebuilt, first, assert.fail, name => files.get(name), (name, bytes) => assert.deepEqual(files.get(name), bytes));
+  await publishMobileMaps(rebuilt, first, assert.fail, name => files.get(name), (name, bytes) => assert.deepEqual(files.get(name), bytes));
   assert.deepEqual(first, rebuilt);
-  assert.throws(() => publishMobileMaps(build(), first, assert.fail, () => Buffer.of(0), assert.fail), /Corrupt/);
-  assert.throws(() => publishMobileMaps(build(), null, () => Buffer.of(0), assert.fail, assert.fail), /digest/);
+  await assert.rejects(() => publishMobileMaps(build(), first, assert.fail, () => Buffer.of(0), assert.fail), /Corrupt/);
+  await assert.rejects(() => publishMobileMaps(build(), null, () => Buffer.of(0), assert.fail, assert.fail), /digest/);
   release.assets.at(-1).digest = 'fake';
   assert.throws(build, /Invalid published iOS package/);
 });

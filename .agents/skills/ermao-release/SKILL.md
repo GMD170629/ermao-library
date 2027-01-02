@@ -29,6 +29,8 @@ description: 发布二毛书库版本，处理正式发布、快速应用更新�
 
 开始前给出简短范围摘要：服务端模式 full／code-only、Docker 与 fnOS 是否交付、Android 不构建（用户未选择）或明确包含。明确选择 Android 后，按 [发布选择、并行与缓存](../../../docs/architecture-decisions.md#发布选择并行与缓存) 写入本次版本对应的已接纳 `release-request.targets`，或使用无请求的手动 tag Boolean 输入；不能混用。各 job 自动继续，不重复索要授权。
 
+选中 Android 时，遵守[Android 安装包与组件分发](../../../docs/architecture-decisions.md#android-安装包与组件分发)。先验证 GHCR 中的两个签名分包，再核对 GitHub Release 的 Android 附件只有主 APK 和主包校验文件。不得将分包或其校验文件附到 Release，恢复发布时同样适用。
+
 GitHub 并行构建服务端候选和本次选择的 Android；只在全部本次必要结果成功后汇总和发布。已选 Android 失败／取消／异常跳过不得降级。Stable 不额外构建 Beta；Beta 只在 develop 手动明确选择时运行。
 
 ## 快速应用更新

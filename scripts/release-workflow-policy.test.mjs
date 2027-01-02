@@ -28,7 +28,10 @@ test('Draft Release publication and release-feed updates have a strict order', (
   const upload = releaseWorkflow.indexOf('Upload complete APK and fnOS bundle to Draft Release');
   const publish = releaseWorkflow.indexOf('Verify and publish strict bilingual Release');
   const feed = releaseWorkflow.indexOf('Publish verified release feed');
-  assert.ok(draft >= 0 && draft < upload);
+  const components = releaseWorkflow.indexOf('node scripts/android-components.mjs dist/android');
+  assert.ok(components >= 0 && components < draft && draft < upload);
+  assert.ok(releaseWorkflow.includes('assets+=("$base" "$base.sha256")'));
+  assert.doesNotMatch(job('publish'), /dist\/android\/\*/);
   assert.ok(upload < publish);
   assert.ok(publish < feed);
   assert.match(releaseWorkflow, /gh release edit "\$RELEASE_TAG" --draft=false/u);

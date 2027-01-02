@@ -26,10 +26,6 @@ class AndroidRelease(UpdateModel):
     def artifact(self, part: AndroidPart) -> AndroidArtifact:
         return {"base": self.base, "ocr": self.ocr, "translate": self.translate}[part]
 
-    def filename(self, part: AndroidPart) -> str:
-        suffix = "" if part == "base" else f"-{part}-{self.code}"
-        return f"ermao-library-v{self.version}-android{suffix}.apk"
-
 
 class AndroidSource(Protocol):
     def android_release(self, version: str) -> AndroidRelease | None: ...
