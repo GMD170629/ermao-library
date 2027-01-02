@@ -441,7 +441,6 @@
     <string name="reader_advanced_settings">高级设置</string>
     <string name="reader_done">完成</string>
     <string name="reader_contents_title">目录</string>
-    <string name="reader_chapter_heading">章节</string>
     <string name="reader_comic_toc_detail">第 %1$d 页 / 共 %2$d 页</string>
     <plurals name="reader_pdf_page_count_detail">
         <item quantity="other">第 %1$d 页 / 共 %2$d 页</item>

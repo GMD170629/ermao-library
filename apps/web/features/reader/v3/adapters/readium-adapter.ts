@@ -650,6 +650,11 @@ export class ReadiumWebReaderAdapter extends ReaderAdapterBase implements Reader
     let selectionTimer: number | undefined;
     const updateSelection = () => {
       window.clearTimeout(selectionTimer);
+      // A dismissed selection must stop blocking the next page tap immediately.
+      if (!hasActiveTextSelection(document.getSelection())) {
+        if (document === this.currentContentDocument()) this.onSelection?.(null);
+        return;
+      }
       selectionTimer = window.setTimeout(() => this.captureSelection(document), 110);
     };
     controller.signal.addEventListener('abort', () => window.clearTimeout(selectionTimer), { once: true });

@@ -181,7 +181,10 @@ def lookup_task_is_active(db: Session, task_id: str) -> bool:
 
 
 def lock_active_lookup_task(
-    db: Session, task_id: str, *, owner_id: str | None = None,
+    db: Session,
+    task_id: str,
+    *,
+    owner_id: str | None = None,
 ) -> bool:
     statement = update(MetadataLookupTask).where(
         MetadataLookupTask.id == task_id,
@@ -337,7 +340,11 @@ def mark_organize_job_running(
     # startedAt exists on the v14 OrganizeJob model; COALESCE preserves an
     # existing stamp.
     values["started_at"] = func.coalesce(OrganizeJob.started_at, started_at)
-    db.execute(update(OrganizeJob).where(OrganizeJob.id == job_id, active_book(OrganizeJob.book_id)).values(**values))
+    db.execute(
+        update(OrganizeJob)
+        .where(OrganizeJob.id == job_id, active_book(OrganizeJob.book_id))
+        .values(**values)
+    )
 
 
 def prepare_provider_execution_start(
@@ -377,13 +384,18 @@ def prepare_provider_execution_finish(
         update(MetadataProviderExecution)
         .where(
             MetadataProviderExecution.id == execution_id,
-            exists(select(MetadataLookupTask.id).where(
-                MetadataLookupTask.id == MetadataProviderExecution.lookup_task_id,
-                active_book(MetadataLookupTask.book_id),
-            )) | exists(select(OrganizeJob.id).where(
-                OrganizeJob.id == MetadataProviderExecution.job_id,
-                active_book(OrganizeJob.book_id),
-            )),
+            exists(
+                select(MetadataLookupTask.id).where(
+                    MetadataLookupTask.id == MetadataProviderExecution.lookup_task_id,
+                    active_book(MetadataLookupTask.book_id),
+                )
+            )
+            | exists(
+                select(OrganizeJob.id).where(
+                    OrganizeJob.id == MetadataProviderExecution.job_id,
+                    active_book(OrganizeJob.book_id),
+                )
+            ),
         )
         .values(
             status=status,
@@ -474,7 +486,9 @@ def get_resource(db: Session, resource_id: str | None) -> dict[str, Any] | None:
         "id": resource.id,
         "format": resource.format,
         "coverPath": metadata.cover_path if metadata else None,
-        "publishedAt": (metadata.published_partial or metadata.published_at) if metadata else None,
+        "publishedAt": (metadata.published_partial or metadata.published_at)
+        if metadata
+        else None,
         "language": metadata.language if metadata else None,
         "isbn": metadata.isbn if metadata else None,
     }
@@ -584,7 +598,10 @@ def finish_organize_job(
     if only_if_not_cancelled:
         clause = and_(clause, OrganizeJob.status != "CANCELLED")
     book_id = db.scalar(
-        update(OrganizeJob).where(clause).values(**values).returning(OrganizeJob.book_id)
+        update(OrganizeJob)
+        .where(clause)
+        .values(**values)
+        .returning(OrganizeJob.book_id)
     )
     if book_id:
         db.execute(
@@ -631,7 +648,10 @@ def book_metadata_guard(db: Session, book_id: str) -> BookMetadataGuard | None:
             LibraryBookMetadata.protected_fields,
             LibraryBookMetadata.external_entries,
             LibraryBookMetadata.metadata_pending,
-        ).where(LibraryBookMetadata.book_id == book_id, active_book(LibraryBookMetadata.book_id))
+        ).where(
+            LibraryBookMetadata.book_id == book_id,
+            active_book(LibraryBookMetadata.book_id),
+        )
     ).one_or_none()
     if row is None:
         return None
@@ -641,16 +661,27 @@ def book_metadata_guard(db: Session, book_id: str) -> BookMetadataGuard | None:
         )
     )
     return BookMetadataGuard(
-        row.import_revision, row.updated_at, row.protected_fields, str(priority or ""),
-        row.external_entries, row.metadata_pending,
+        row.import_revision,
+        row.updated_at,
+        row.protected_fields,
+        str(priority or ""),
+        row.external_entries,
+        row.metadata_pending,
     )
 
 
 def lock_book_metadata_write(db: Session, book_id: str) -> bool:
-    result = db.execute(update(LibraryBookMetadata).where(
-        LibraryBookMetadata.book_id == book_id,
-        active_book(LibraryBookMetadata.book_id),
-    ).values(import_revision=LibraryBookMetadata.import_revision, updated_at=LibraryBookMetadata.updated_at))
+    result = db.execute(
+        update(LibraryBookMetadata)
+        .where(
+            LibraryBookMetadata.book_id == book_id,
+            active_book(LibraryBookMetadata.book_id),
+        )
+        .values(
+            import_revision=LibraryBookMetadata.import_revision,
+            updated_at=LibraryBookMetadata.updated_at,
+        )
+    )
     return bool(cast(CursorResult[Any], result).rowcount)
 
 

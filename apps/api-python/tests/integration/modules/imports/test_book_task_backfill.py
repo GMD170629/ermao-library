@@ -111,13 +111,27 @@ def test_upgrade_merges_old_resource_and_identification_tasks_and_is_reentrant(
                     processed_source_version="old-version",
                 )
             )
-            legacy_metadata = sa.Table("LibraryBookMetadata", sa.MetaData(), autoload_with=db.get_bind())
-            db.execute(legacy_metadata.insert(), [
-                {"bookId": book_id, "title": title, "normalizedTitle": title.lower(),
-                 "metadataPending": True, "createdAt": int(_NOW.timestamp() * 1000),
-                 "updatedAt": int(_NOW.timestamp() * 1000)}
-                for book_id, title in (("book-one", "One"), ("book-two", "Two"), ("book-three", "Three"))
-            ])
+            legacy_metadata = sa.Table(
+                "LibraryBookMetadata", sa.MetaData(), autoload_with=db.get_bind()
+            )
+            db.execute(
+                legacy_metadata.insert(),
+                [
+                    {
+                        "bookId": book_id,
+                        "title": title,
+                        "normalizedTitle": title.lower(),
+                        "metadataPending": True,
+                        "createdAt": int(_NOW.timestamp() * 1000),
+                        "updatedAt": int(_NOW.timestamp() * 1000),
+                    }
+                    for book_id, title in (
+                        ("book-one", "One"),
+                        ("book-two", "Two"),
+                        ("book-three", "Three"),
+                    )
+                ],
+            )
             db.add_all(
                 (
                     LibraryReadableResource(
@@ -141,15 +155,68 @@ def test_upgrade_merges_old_resource_and_identification_tasks_and_is_reentrant(
                 )
             )
             db.flush()
-            legacy_tasks = sa.Table("LibraryImportTask", sa.MetaData(), autoload_with=db.get_bind())
+            legacy_tasks = sa.Table(
+                "LibraryImportTask", sa.MetaData(), autoload_with=db.get_bind()
+            )
             timestamp = int(_NOW.timestamp() * 1000)
             for values in [
-                {"id": "old-resource", "kind": "IMPORT_RESOURCE", "libraryId": "library", "sourceNodeId": "one", "resourceId": "resource-one", "resourceAnchorNodeId": "one", "state": "QUEUED", "createdAt": timestamp},
-                {"id": "old-asset", "kind": "IMPORT_ASSET", "libraryId": "library", "sourceNodeId": "one", "resourceId": "resource-one", "role": "PAGE", "state": "FAILED", "errorSummary": "OLD_ASSET_FAILED", "createdAt": timestamp},
-                {"id": "old-identify", "kind": "IDENTIFY_BOOK", "libraryId": "library", "sourceNodeId": "one", "state": "FAILED", "errorSummary": "OLD_IDENTIFY_FAILED", "createdAt": timestamp},
-                {"id": "old-orphan", "kind": "IDENTIFY_BOOK", "libraryId": "library", "sourceNodeId": "orphan", "state": "QUEUED", "createdAt": timestamp},
-                {"id": "old-failed-only", "kind": "IMPORT_RESOURCE", "libraryId": "library", "sourceNodeId": "three", "resourceId": "resource-three", "resourceAnchorNodeId": "three", "state": "FAILED", "errorSummary": "OLD_RESOURCE_FAILED", "createdAt": timestamp},
-                {"id": "old-scan", "kind": "SCAN_LIBRARY", "libraryId": "library", "state": "FAILED", "errorSummary": "OLD_SCAN_FAILED", "createdAt": timestamp},
+                {
+                    "id": "old-resource",
+                    "kind": "IMPORT_RESOURCE",
+                    "libraryId": "library",
+                    "sourceNodeId": "one",
+                    "resourceId": "resource-one",
+                    "resourceAnchorNodeId": "one",
+                    "state": "QUEUED",
+                    "createdAt": timestamp,
+                },
+                {
+                    "id": "old-asset",
+                    "kind": "IMPORT_ASSET",
+                    "libraryId": "library",
+                    "sourceNodeId": "one",
+                    "resourceId": "resource-one",
+                    "role": "PAGE",
+                    "state": "FAILED",
+                    "errorSummary": "OLD_ASSET_FAILED",
+                    "createdAt": timestamp,
+                },
+                {
+                    "id": "old-identify",
+                    "kind": "IDENTIFY_BOOK",
+                    "libraryId": "library",
+                    "sourceNodeId": "one",
+                    "state": "FAILED",
+                    "errorSummary": "OLD_IDENTIFY_FAILED",
+                    "createdAt": timestamp,
+                },
+                {
+                    "id": "old-orphan",
+                    "kind": "IDENTIFY_BOOK",
+                    "libraryId": "library",
+                    "sourceNodeId": "orphan",
+                    "state": "QUEUED",
+                    "createdAt": timestamp,
+                },
+                {
+                    "id": "old-failed-only",
+                    "kind": "IMPORT_RESOURCE",
+                    "libraryId": "library",
+                    "sourceNodeId": "three",
+                    "resourceId": "resource-three",
+                    "resourceAnchorNodeId": "three",
+                    "state": "FAILED",
+                    "errorSummary": "OLD_RESOURCE_FAILED",
+                    "createdAt": timestamp,
+                },
+                {
+                    "id": "old-scan",
+                    "kind": "SCAN_LIBRARY",
+                    "libraryId": "library",
+                    "state": "FAILED",
+                    "errorSummary": "OLD_SCAN_FAILED",
+                    "createdAt": timestamp,
+                },
             ]:
                 db.execute(legacy_tasks.insert().values(values))
             db.add(
@@ -236,7 +303,9 @@ def test_upgrade_merges_old_resource_and_identification_tasks_and_is_reentrant(
             assert continued.task_id != third.id
             assert continued.enqueued is True
             assert db.get(LibraryImportTask, third.id).state == "FAILED"  # type: ignore[union-attr]
-            original_version = db.get(LibraryResourceAsset, "asset-one").processed_source_version
+            original_version = db.get(
+                LibraryResourceAsset, "asset-one"
+            ).processed_source_version
             forced = pipeline.continue_import.execute(
                 ContinueImportTask("old-resource", force=True)
             )
@@ -276,9 +345,7 @@ def test_upgrade_pages_more_than_one_batch_of_pending_books(tmp_path: Path) -> N
         command.upgrade(config, _REVISION)
         with Session(engine) as db:
             insert_historical_library(db, root_path=tmp_path / "books")
-            _insert_legacy_nodes(
-                db, tuple(f"node-{index:03d}" for index in range(205))
-            )
+            _insert_legacy_nodes(db, tuple(f"node-{index:03d}" for index in range(205)))
             db.flush()
             db.add_all(
                 LibraryBook(
@@ -289,11 +356,23 @@ def test_upgrade_pages_more_than_one_batch_of_pending_books(tmp_path: Path) -> N
                 for index in range(205)
             )
             db.flush()
-            legacy_tasks = sa.Table("LibraryImportTask", sa.MetaData(), autoload_with=db.get_bind())
-            db.execute(legacy_tasks.insert(), [
-                {"id": f"old-{index:03d}", "kind": "IDENTIFY_BOOK", "libraryId": "library", "sourceNodeId": f"node-{index:03d}", "state": "QUEUED", "createdAt": int(_NOW.timestamp() * 1000)}
-                for index in range(205)
-            ])
+            legacy_tasks = sa.Table(
+                "LibraryImportTask", sa.MetaData(), autoload_with=db.get_bind()
+            )
+            db.execute(
+                legacy_tasks.insert(),
+                [
+                    {
+                        "id": f"old-{index:03d}",
+                        "kind": "IDENTIFY_BOOK",
+                        "libraryId": "library",
+                        "sourceNodeId": f"node-{index:03d}",
+                        "state": "QUEUED",
+                        "createdAt": int(_NOW.timestamp() * 1000),
+                    }
+                    for index in range(205)
+                ],
+            )
             db.commit()
         command.upgrade(config, "head")
         with Session(engine) as db:

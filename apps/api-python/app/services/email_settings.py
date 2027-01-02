@@ -299,5 +299,9 @@ def test_smtp_connection(values: dict[str, Any], *, timeout: int = 30) -> None:
                 client.quit()
             except (OSError, smtplib.SMTPException) as error:
                 capture_exception(error, persist=False)
-                record_exception(logging.getLogger(__name__), "services.email_settings.test_smtp_connection.failed", error)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "services.email_settings.test_smtp_connection.failed",
+                    error,
+                )
                 client.close()

@@ -220,7 +220,6 @@ def _read_archive_resource(
 ) -> bytes:
     """Read one entry and classify checksum/decoder failures by role."""
 
-
     if integrity_failed:
         if required:
             raise publication_integrity_failure(
@@ -374,9 +373,17 @@ def _chapter_xml_projection(
                 posixpath.dirname(document_path),
                 posixpath.basename(document_path) + raw if raw.startswith("#") else raw,
             )
-        except (PublicationCorruptError, PublicationResourceNotFoundError, ValueError) as error:
+        except (
+            PublicationCorruptError,
+            PublicationResourceNotFoundError,
+            ValueError,
+        ) as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.publications.infrastructure.epub_adapter.target.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.publications.infrastructure.epub_adapter.target.failed",
+                error,
+            )
             return None
         return href if _entry_key(href) in known_hrefs else None
 
@@ -466,7 +473,11 @@ def _index_epub(
                     # that requires it is reported as a missing required item
                     # below.
                     capture_exception(error, persist=False)
-                    record_exception(logging.getLogger(__name__), "modules.publications.infrastructure.epub_adapter._index_epub.failed", error)
+                    record_exception(
+                        logging.getLogger(__name__),
+                        "modules.publications.infrastructure.epub_adapter._index_epub.failed",
+                        error,
+                    )
                     continue
                 if key not in entries:
                     continue
@@ -557,7 +568,11 @@ def _index_epub(
                 PublicationResourceBlockedError,
             ) as error:
                 capture_exception(error, persist=False)
-                record_exception(logging.getLogger(__name__), "modules.publications.infrastructure.epub_adapter._index_epub.failed", error)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "modules.publications.infrastructure.epub_adapter._index_epub.failed",
+                    error,
+                )
                 toc = ()
             if not toc:
                 try:
@@ -570,7 +585,11 @@ def _index_epub(
                     PublicationResourceBlockedError,
                 ) as error:
                     capture_exception(error, persist=False)
-                    record_exception(logging.getLogger(__name__), "modules.publications.infrastructure.epub_adapter._index_epub.failed", error)
+                    record_exception(
+                        logging.getLogger(__name__),
+                        "modules.publications.infrastructure.epub_adapter._index_epub.failed",
+                        error,
+                    )
                     toc = ()
             publication = NormalizedPublication(
                 identifier=f"urn:shuku:volume:{source_path.name}",
@@ -703,7 +722,9 @@ class EpubPublicationAdapter(PublicationAdapter):
             source.author,
         )
         return self._cache.get(
-            key, lambda: _index_epub(*key), publication_snapshot_weight(stat_result.st_size)
+            key,
+            lambda: _index_epub(*key),
+            publication_snapshot_weight(stat_result.st_size),
         )
 
     def close(self) -> None:

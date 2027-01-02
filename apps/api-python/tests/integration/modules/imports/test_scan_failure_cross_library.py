@@ -139,8 +139,13 @@ def test_cross_library_move_with_source_and_target_scan_failures(
                 )
             }
             assert scans["lib-a"].state == "FAILED"
-            assert "SourceScanIncompleteError: SOURCE_SCAN_INCOMPLETE" in scans["lib-a"].error_summary
-            assert scans["lib-a"].error_summary.endswith("PermissionError: injected enumeration failure")
+            assert (
+                "SourceScanIncompleteError: SOURCE_SCAN_INCOMPLETE"
+                in scans["lib-a"].error_summary
+            )
+            assert scans["lib-a"].error_summary.endswith(
+                "PermissionError: injected enumeration failure"
+            )
             assert scans["lib-b"].state == "FAILED"
             # The unrelated library's changed resource is fully imported.
             c_tasks = db.scalars(

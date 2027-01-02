@@ -1,5 +1,7 @@
 package com.ermao.library.features.downloads
 
+import androidx.core.content.edit
+
 import android.app.Activity
 import android.app.Application
 import android.net.ConnectivityManager
@@ -38,7 +40,7 @@ internal class DeviceDownloads(private val app: ErmaoLibraryApplication) : Appli
     }
 
     fun setLimit(value: Long) {
-        preferences.edit().putLong("limitGB", value).apply()
+        preferences.edit { putLong("limitGB", value) }
         limit.value = value
         refresh()
     }

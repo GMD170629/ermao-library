@@ -67,14 +67,18 @@ class FilesystemResourceCoverPublication(ResourceCoverPublicationPort):
         except OSError as error:
             capture_exception(error, persist=False)
             record_exception(
-                logging.getLogger(__name__), "library.resource_cover.stage_failed", error,
+                logging.getLogger(__name__),
+                "library.resource_cover.stage_failed",
+                error,
             )
             try:
                 temporary_path.unlink(missing_ok=True)
             except OSError as cleanup_error:
                 capture_exception(cleanup_error, persist=False)
                 record_exception(
-                    logging.getLogger(__name__), "library.resource_cover.cleanup_failed", cleanup_error,
+                    logging.getLogger(__name__),
+                    "library.resource_cover.cleanup_failed",
+                    cleanup_error,
                 )
             raise
         try:
@@ -87,17 +91,30 @@ class FilesystemResourceCoverPublication(ResourceCoverPublicationPort):
         except Exception as exc:
             capture_exception(exc, persist=False)
             record_exception(
-                logging.getLogger(__name__), "library.resource_cover.validation_failed", exc,
+                logging.getLogger(__name__),
+                "library.resource_cover.validation_failed",
+                exc,
             )
             try:
                 temporary_path.unlink(missing_ok=True)
             except OSError as cleanup_error:
                 capture_exception(cleanup_error, persist=False)
                 record_exception(
-                    logging.getLogger(__name__), "library.resource_cover.cleanup_failed", cleanup_error,
+                    logging.getLogger(__name__),
+                    "library.resource_cover.cleanup_failed",
+                    cleanup_error,
                 )
-            if isinstance(exc, (UnidentifiedImageError, Image.DecompressionBombError, InvalidResourceCover)):
-                raise InvalidResourceCover("resource cover could not be validated") from exc
+            if isinstance(
+                exc,
+                (
+                    UnidentifiedImageError,
+                    Image.DecompressionBombError,
+                    InvalidResourceCover,
+                ),
+            ):
+                raise InvalidResourceCover(
+                    "resource cover could not be validated"
+                ) from exc
             raise
         final_path = self._cover_root / f"{resource_id}{suffix}"
         return PreparedResourceCover(

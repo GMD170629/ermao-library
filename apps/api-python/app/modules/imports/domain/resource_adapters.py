@@ -71,8 +71,11 @@ _MOBI_FAMILY_FORMATS = _format_mapping(
     ReaderSafetyFormat.PRC,
 )
 _COMIC_ARCHIVE_FORMATS = _format_mapping(
-    *(entry.id for entry in READER_SAFETY_FORMATS.values()
-      if entry.morphology == ReaderSafetyMorphology.COMIC and entry.extension)
+    *(
+        entry.id
+        for entry in READER_SAFETY_FORMATS.values()
+        if entry.morphology == ReaderSafetyMorphology.COMIC and entry.extension
+    )
 )
 
 

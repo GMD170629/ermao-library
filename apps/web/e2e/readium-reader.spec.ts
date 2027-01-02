@@ -524,7 +524,6 @@ test('Readium applies block margins to every page viewport without special-casin
 
   await page.goto('/reader/epub-resource');
   let frame = await visibleReadiumFrame(page);
-  let bounds: Awaited<ReturnType<typeof frame.boundingBox>>;
   await expect(frame.contentFrame().locator('#cover-art')).toHaveCount(1);
   const coverLayout = await frame.contentFrame().locator('body').evaluate((body) => {
     const documentElement = body.ownerDocument.documentElement;
@@ -548,22 +547,19 @@ test('Readium applies block margins to every page viewport without special-casin
   expect(coverLayout.coverX).toBeGreaterThanOrEqual(0);
   expect(coverLayout.coverX).toBeLessThan(coverLayout.clientWidth);
   const readerViewport = page.locator('[data-reader-viewport="stable"]');
-  const viewportBounds = await readerViewport.boundingBox();
-  bounds = await frame.boundingBox();
-  if (!viewportBounds || !bounds) throw new Error('READIUM_VIEWPORT_BOUNDS_MISSING');
-  // The established compact layout uses clamp(16px, 2.5vh, 32px);
-  // desktop uses clamp(32px, 5vh, 64px). Keep the same subpixel tolerance.
-  const compact = viewportBounds.width <= 640;
-  const expectedMargin = compact
-    ? Math.max(16, Math.min(32, viewportBounds.height * 0.025))
-    : Math.max(32, Math.min(64, viewportBounds.height * 0.05));
-  expect(bounds.y - viewportBounds.y).toBeCloseTo(expectedMargin, 0);
-  expect(viewportBounds.y + viewportBounds.height - (bounds.y + bounds.height)).toBeCloseTo(
-    expectedMargin,
-    0
-  );
+  // The iframe is attached before Readium applies the publication's layout.
+  // Measure both margins in the same frame once the viewport has settled.
+  await expect(async () => {
+    const [viewportBounds, pageBounds] = await Promise.all([readerViewport.boundingBox(), frame.boundingBox()]);
+    if (!viewportBounds || !pageBounds) throw new Error('READIUM_VIEWPORT_BOUNDS_MISSING');
+    const expectedMargin = viewportBounds.width <= 640
+      ? Math.max(16, Math.min(32, viewportBounds.height * 0.025))
+      : Math.max(32, Math.min(64, viewportBounds.height * 0.05));
+    expect(pageBounds.y - viewportBounds.y).toBeCloseTo(expectedMargin, 0);
+    expect(viewportBounds.y + viewportBounds.height - (pageBounds.y + pageBounds.height)).toBeCloseTo(expectedMargin, 0);
+  }).toPass({ timeout: 15_000 });
 
-  bounds = await frame.boundingBox();
+  const bounds = await frame.boundingBox();
   if (!bounds) throw new Error('READIUM_FRAME_BOUNDS_MISSING');
   await page.mouse.click(bounds.x + bounds.width - 20, bounds.y + bounds.height / 2);
   frame = await visibleReadiumFrame(page);
@@ -1036,7 +1032,7 @@ test('Readium centers a constrained paginated surface instead of pinning it to t
     clientY: 420
   });
   await page.getByRole('button', { name: '外观' }).click();
-  await page.getByRole('button', { name: '文字外观' }).click();
+  await page.getByRole('button', { name: '页边距与行宽' }).click();
   await page.getByRole('slider', { name: '页宽' }).fill('600');
 
   await expect.poll(async () => page.locator('[aria-label="Readium E2E 阅读内容"]').evaluate((container) => {
@@ -1709,9 +1705,11 @@ test('fixed EPUB keeps its authored pages and ignores reflow-only settings', asy
   await page.mouse.click((left + right) / 2, viewport.height / 2);
   await expect(page.getByRole('button', { name: '外观', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '外观', exact: true }).click();
-  await page.getByRole('button', { name: '高级设置', exact: true }).click();
+  for (const name of ['字号', '字体', '文字外观', '高级设置', '段首缩进', '段间距']) {
+    await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+  }
   await expect(page.getByText('显示注音', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('自定义', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: '页边距' }).getByText('自定义', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '单词间距增加' })).toHaveCount(0);
 });
 
@@ -1735,7 +1733,7 @@ test('typography changes render on the same page without moving the bookmark', a
   await page.getByRole('button', { name: '键盘', exact: true }).click();
   const keyboard = page.getByRole('checkbox', { name: '使用默认翻页键' });
   await expect(keyboard).toBeChecked();
-  await page.getByText('使用默认翻页键', { exact: true }).click();
+  await keyboard.locator('xpath=ancestor::label').click();
   await expect(keyboard).not.toBeChecked();
   await page.getByRole('button', { name: '返回操作设置' }).click();
   await page.getByRole('button', { name: '返回阅读设置' }).click();
@@ -1848,6 +1846,9 @@ async function verifyStandaloneReader(context: BrowserContext, page: Page, testI
   await page.getByRole('button', { name: '阅读设置', exact: true }).tap();
   await page.screenshot({ path: testInfo.outputPath('pwa-settings.png'), scale: 'css', animations: 'disabled' });
   await page.getByRole('button', { name: '外观', exact: true }).tap();
+  // The shorter settings list only needs to scroll on a compact screen.
+  const originalViewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  await page.setViewportSize({ width: 360, height: 540 });
   const trigger = page.getByRole('button', { name: '高级设置', exact: true });
   await trigger.tap();
   const advanced = page.getByRole('dialog', { name: '高级设置', exact: true });
@@ -1863,10 +1864,11 @@ async function verifyStandaloneReader(context: BrowserContext, page: Page, testI
   await advanced.getByRole('button', { name: '返回外观' }).tap();
   await expect(advanced).toHaveCount(0);
   await expect(trigger).toBeFocused();
-  expect(Math.abs((await box(footer)).y - bottom)).toBeLessThan(2);
+  await page.setViewportSize(originalViewport);
+  await expect.poll(async () => Math.abs((await box(footer)).y - bottom)).toBeLessThan(2);
   await page.getByRole('button', { name: '目录', exact: true }).click();
   await expect(page.locator('[data-reader-panel="toc"]')).toBeVisible();
-  expect((await box(panel)).y).toBeLessThan(40);
+  await expect.poll(async () => (await box(panel)).y).toBeLessThan(40);
   await swipe(page.locator('[data-reader-handle]'), 140);
   await expect.poll(async () => Math.abs((await box(panel)).y - top)).toBeLessThan(2);
   await page.reload();
@@ -3003,7 +3005,9 @@ test('reading comfort copies selected device categories and uploads local change
   await expect(page.getByText('阅读设置已应用', { exact: true })).toBeVisible();
   await expect.poll(() => uploads.at(-1)).toEqual({ ...original, 'epub.fontSize': 24 });
   await button('外观').click();
-  await expect(page.getByText('24px', { exact: true })).toBeVisible();
+  await expect(button('字号')).toHaveAccessibleDescription('24 px');
+  await button('字号').click();
+  await expect(page.getByRole('slider', { name: '字号' })).toHaveValue('24');
 });
 
 test('reading comfort saves and resets device settings without pulling other devices', async ({ page }) => {
@@ -3309,14 +3313,19 @@ test('English reading settings fit a narrow screen and return focus after a dark
   await page.screenshot({ path: testInfo.outputPath('appearance-en-night.png'), scale: 'css', animations: 'disabled' });
   await button('Text Appearance').tap();
   const typography = page.getByRole('dialog', { name: 'Text Appearance' });
-  await expect(typography.getByRole('group', { name: 'Letter Spacing' })).toBeVisible();
-  const brokenLabels = await typography.getByRole('group').evaluateAll(groups =>
+  const spacing = typography.getByRole('button', { name: 'Letter Spacing' });
+  await spacing.tap();
+  const choices = page.getByRole('dialog', { name: 'Letter Spacing', exact: true });
+  await expect(choices.getByRole('slider', { name: 'Letter Spacing' })).toBeVisible();
+  const brokenLabels = await choices.getByRole('group', { name: 'Letter Spacing' }).evaluateAll(groups =>
     groups.flatMap(group => [...group.querySelectorAll('button')].filter(button => {
-      const label = button.querySelector('span > span');
+      const label = button.querySelector('span[data-i18n-skip]');
       return button.scrollWidth > button.clientWidth || button.clientWidth < 44 || button.clientHeight < 44
         || !label || label.clientHeight > Math.ceil(parseFloat(getComputedStyle(label).lineHeight));
     }).map(button => button.textContent)));
   expect(brokenLabels).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(spacing).toBeFocused();
   await typography.screenshot({ path: testInfo.outputPath('text-en.png'), scale: 'css', animations: 'disabled' });
   await page.keyboard.press('Escape');
 

@@ -206,10 +206,23 @@ class ChapterCore:
                 except OSError as error:
                     # diagnostics-control-flow: Probe native-library candidates; the final loader cause is raised if all candidates fail.
                     capture_exception(error, persist=False)
-                    if candidate == configured or not candidate.startswith("/") or Path(candidate).exists():
-                        record_exception(logging.getLogger(__name__), "modules.publications.infrastructure.chapter_core.load.failed", error)
+                    if (
+                        candidate == configured
+                        or not candidate.startswith("/")
+                        or Path(candidate).exists()
+                    ):
+                        record_exception(
+                            logging.getLogger(__name__),
+                            "modules.publications.infrastructure.chapter_core.load.failed",
+                            error,
+                        )
                     else:
-                        record_exception(logging.getLogger(__name__), "modules.publications.infrastructure.chapter_core.load.probe", error, level="debug")
+                        record_exception(
+                            logging.getLogger(__name__),
+                            "modules.publications.infrastructure.chapter_core.load.probe",
+                            error,
+                            level="debug",
+                        )
                     last_error = error
         raise PublicationReadError("Chapter engine is unavailable") from last_error
 

@@ -70,7 +70,9 @@ class ShelfBookQuery:
 
 class ShelfBooksPort(Protocol):
     def shelf_books(
-        self, context: AuthorizationContext, query: ShelfBookQuery,
+        self,
+        context: AuthorizationContext,
+        query: ShelfBookQuery,
     ) -> tuple[list[str], int]: ...
 
 
@@ -79,7 +81,9 @@ class ListShelfBooks:
     books: ShelfBooksPort
 
     def execute(
-        self, context: AuthorizationContext, query: ShelfBookQuery,
+        self,
+        context: AuthorizationContext,
+        query: ShelfBookQuery,
     ) -> tuple[list[str], int]:
         return self.books.shelf_books(context, query)
 
@@ -93,8 +97,12 @@ class SmartShelfQueryPort(Protocol):
     ) -> list[str]: ...
 
     def matching_book_page(
-        self, criteria: SmartShelfCriteria, *, user_id: str | None,
-        page: int, page_size: int,
+        self,
+        criteria: SmartShelfCriteria,
+        *,
+        user_id: str | None,
+        page: int,
+        page_size: int,
     ) -> tuple[list[str], int]: ...
 
 
@@ -116,9 +124,16 @@ class GetSmartShelfBookPage:
     query: SmartShelfQueryPort
 
     def execute(
-        self, criteria: SmartShelfCriteria, *, user_id: str | None,
-        page: int, page_size: int,
+        self,
+        criteria: SmartShelfCriteria,
+        *,
+        user_id: str | None,
+        page: int,
+        page_size: int,
     ) -> tuple[list[str], int]:
         return self.query.matching_book_page(
-            criteria, user_id=user_id, page=page, page_size=page_size,
+            criteria,
+            user_id=user_id,
+            page=page,
+            page_size=page_size,
         )

@@ -33,17 +33,34 @@ class DailyFileHandler(logging.Handler):
                 append_runtime_log_event,
             )
 
-            level = "error" if record.levelno >= logging.ERROR else "warning" if record.levelno >= logging.WARNING else "info" if record.levelno >= logging.INFO else "debug"
+            level = (
+                "error"
+                if record.levelno >= logging.ERROR
+                else "warning"
+                if record.levelno >= logging.WARNING
+                else "info"
+                if record.levelno >= logging.INFO
+                else "debug"
+            )
 
             def render() -> dict[str, object]:
                 metadata = {}
                 if record.exc_info and record.exc_info[1] is not None:
-                    metadata["diagnostics"] = format_exception_diagnostics(record.exc_info[1])
+                    metadata["diagnostics"] = format_exception_diagnostics(
+                        record.exc_info[1]
+                    )
                 return {
-                    "id": f"log_{uuid4().hex}", "level": level, "source": record.name,
-                    "actorType": "system", "actorId": None, "action": "runtime.message",
-                    "message": record.getMessage(), "metadata": metadata,
-                    "createdAt": datetime.fromtimestamp(record.created, UTC).isoformat(),
+                    "id": f"log_{uuid4().hex}",
+                    "level": level,
+                    "source": record.name,
+                    "actorType": "system",
+                    "actorId": None,
+                    "action": "runtime.message",
+                    "message": record.getMessage(),
+                    "metadata": metadata,
+                    "createdAt": datetime.fromtimestamp(
+                        record.created, UTC
+                    ).isoformat(),
                 }
 
             append_runtime_log_event(level, render)

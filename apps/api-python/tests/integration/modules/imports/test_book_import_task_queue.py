@@ -107,7 +107,9 @@ def db(tmp_path: Path):
         engine.dispose()
 
 
-def test_worker_reads_only_queue_inputs_and_returns_transitions_without_refresh(db: Session) -> None:
+def test_worker_reads_only_queue_inputs_and_returns_transitions_without_refresh(
+    db: Session,
+) -> None:
     queue = SqlAlchemyLibraryImportTaskQueue(db)
     request = queue.request_book_work(
         book_id="book-one", work=BookWork(identify=True), requested_at=_NOW
@@ -151,17 +153,23 @@ def test_deleted_library_rejects_book_completion(db: Session) -> None:
         assert library is not None
         library.deletion_requested_at = _NOW
         other.commit()
-    assert queue.finish_book_run(request.id, execution_version=1, finished_at=_NOW) is None
+    assert (
+        queue.finish_book_run(request.id, execution_version=1, finished_at=_NOW) is None
+    )
     assert db.get(LibraryImportTask, request.id).state == "RUNNING"
 
 
 def test_book_requests_keep_independent_tasks_and_running_scope(db: Session) -> None:
     queue = SqlAlchemyLibraryImportTaskQueue(db)
     first = queue.request_book_work(
-        book_id="book-one", work=BookWork(resource_ids=("resource-one",)), requested_at=_NOW
+        book_id="book-one",
+        work=BookWork(resource_ids=("resource-one",)),
+        requested_at=_NOW,
     )
     duplicate = queue.request_book_work(
-        book_id="book-one", work=BookWork(resource_ids=("resource-one",)), requested_at=_NOW
+        book_id="book-one",
+        work=BookWork(resource_ids=("resource-one",)),
+        requested_at=_NOW,
     )
     assert duplicate.id != first.id
     assert duplicate.request_version == 1
@@ -192,9 +200,12 @@ def test_book_requests_keep_independent_tasks_and_running_scope(db: Session) -> 
     assert finished is not None
     assert finished.state == "SUCCEEDED"
     assert finished.work.resource_ids == ("resource-one",)
-    assert queue.finish_book_run(
-        first.id, execution_version=1, finished_at=_NOW + timedelta(seconds=2)
-    ) is None
+    assert (
+        queue.finish_book_run(
+            first.id, execution_version=1, finished_at=_NOW + timedelta(seconds=2)
+        )
+        is None
+    )
     db.commit()
 
     next_run = queue.claim_next_book(started_at=_NOW + timedelta(seconds=2))
@@ -202,18 +213,22 @@ def test_book_requests_keep_independent_tasks_and_running_scope(db: Session) -> 
     assert next_run.execution_version == 1
     assert next_run.work == (
         BookWork(resource_ids=("resource-one",))
-        if next_run.id == duplicate.id else BookWork(identify=True)
+        if next_run.id == duplicate.id
+        else BookWork(identify=True)
     )
     done = queue.finish_book_run(
         next_run.id, execution_version=1, finished_at=_NOW + timedelta(seconds=3)
     )
     assert done is not None and done.state == "SUCCEEDED"
     db.commit()
-    assert db.scalar(
-        select(func.count()).select_from(LibraryImportTask).where(
-            LibraryImportTask.kind == "IMPORT_BOOK"
+    assert (
+        db.scalar(
+            select(func.count())
+            .select_from(LibraryImportTask)
+            .where(LibraryImportTask.kind == "IMPORT_BOOK")
         )
-    ) == 3
+        == 3
+    )
 
 
 def test_new_request_does_not_change_running_scan_phase(db: Session) -> None:
@@ -252,7 +267,7 @@ def test_book_claim_survives_process_termination(db: Session) -> None:
     db.commit()
     database_path = db.get_bind().url.database
     assert database_path is not None
-    child = r'''
+    child = r"""
 import os
 import sys
 from datetime import datetime, timezone
@@ -269,7 +284,7 @@ with Session(engine) as session:
     assert claimed is not None and claimed.id == sys.argv[2]
     session.commit()
 os._exit(23)
-'''
+"""
     finished = subprocess.run(
         [
             sys.executable,
@@ -288,9 +303,10 @@ os._exit(23)
     db.expire_all()
     running = db.get(LibraryImportTask, requested.id)
     assert running is not None and running.state == "RUNNING"
-    assert queue.fail_interrupted_tasks_on_startup(
-        finished_at=_NOW + timedelta(seconds=1)
-    ) == 1
+    assert (
+        queue.fail_interrupted_tasks_on_startup(finished_at=_NOW + timedelta(seconds=1))
+        == 1
+    )
     db.commit()
     assert queue.claim_next_book(started_at=_NOW + timedelta(seconds=1)) is None
     interrupted = db.get(LibraryImportTask, requested.id)
@@ -329,7 +345,9 @@ def test_book_request_marks_only_its_metadata_revision_pending(db: Session) -> N
     two = db.get(LibraryBookMetadata, "book-two")
     assert one is not None and two is not None
     assert (one.import_revision, one.metadata_pending, one.metadata_state) == (
-        4, False, "COMPLETED",
+        4,
+        False,
+        "COMPLETED",
     )
     assert (two.import_revision, two.metadata_pending, two.metadata_state) == (
         7,
@@ -363,7 +381,9 @@ def test_book_request_marks_only_its_metadata_revision_pending(db: Session) -> N
     assert db.get(LibraryBookMetadata, "book-one").metadata_state == "FAILED"
 
 
-def test_failed_book_run_does_not_consume_request_arriving_during_execution(db: Session) -> None:
+def test_failed_book_run_does_not_consume_request_arriving_during_execution(
+    db: Session,
+) -> None:
     queue = SqlAlchemyLibraryImportTaskQueue(db)
     requested = queue.request_book_work(
         book_id="book-one",
@@ -444,7 +464,9 @@ def test_book_resource_cursor_is_ordered_and_rejects_stale_run(db: Session) -> N
     assert not queue.book_run_is_current(requested.id, execution_version=1)
 
 
-def test_book_failure_is_terminal_and_continue_creates_new_execution(db: Session) -> None:
+def test_book_failure_is_terminal_and_continue_creates_new_execution(
+    db: Session,
+) -> None:
     queue = SqlAlchemyLibraryImportTaskQueue(db)
     requested = queue.request_book_work(
         book_id="book-one", work=BookWork(identify=True), requested_at=_NOW
@@ -473,19 +495,25 @@ def test_book_failure_is_terminal_and_continue_creates_new_execution(db: Session
 def test_failed_book_is_terminal_and_new_request_has_fresh_work(db: Session) -> None:
     queue = SqlAlchemyLibraryImportTaskQueue(db)
     first = queue.request_book_work(
-        book_id="book-one", work=BookWork(identify=True), requested_at=_NOW,
+        book_id="book-one",
+        work=BookWork(identify=True),
+        requested_at=_NOW,
     )
     running = queue.claim_next_book(started_at=_NOW)
     assert running is not None and running.id == first.id
     failed = queue.fail_book_run(
-        first.id, execution_version=running.execution_version,
-        error_summary="IDENTIFICATION_FAILED", failed_at=_NOW,
+        first.id,
+        execution_version=running.execution_version,
+        error_summary="IDENTIFICATION_FAILED",
+        failed_at=_NOW,
     )
     assert failed is not None and failed.state == "FAILED"
     db.commit()
     assert queue.claim_next_book(started_at=_NOW + timedelta(days=1)) is None
     again = queue.request_book_work(
-        book_id="book-one", work=BookWork(identify=True), requested_at=_NOW,
+        book_id="book-one",
+        work=BookWork(identify=True),
+        requested_at=_NOW,
     )
     assert again.id != first.id
     claimed = queue.claim_next_book(started_at=_NOW)
@@ -498,12 +526,16 @@ def test_failed_book_is_terminal_and_new_request_has_fresh_work(db: Session) -> 
 def test_startup_fails_only_started_book_and_keeps_fresh_queued(db: Session) -> None:
     queue = SqlAlchemyLibraryImportTaskQueue(db)
     started = queue.request_book_work(
-        book_id="book-one", work=BookWork(identify=True), requested_at=_NOW,
+        book_id="book-one",
+        work=BookWork(identify=True),
+        requested_at=_NOW,
     )
     running = queue.claim_next_book(started_at=_NOW)
     assert running is not None and running.id == started.id
     fresh = queue.request_book_work(
-        book_id="book-one", work=BookWork(identify=True), requested_at=_NOW,
+        book_id="book-one",
+        work=BookWork(identify=True),
+        requested_at=_NOW,
     )
     db.commit()
     assert queue.fail_interrupted_tasks_on_startup(finished_at=_NOW) == 1
@@ -519,7 +551,9 @@ def test_startup_fails_only_started_book_and_keeps_fresh_queued(db: Session) -> 
 def test_interrupted_book_stays_failed_after_restart(db: Session) -> None:
     queue = SqlAlchemyLibraryImportTaskQueue(db)
     requested = queue.request_book_work(
-        book_id="book-one", work=BookWork(resource_ids=("resource-one",)), requested_at=_NOW
+        book_id="book-one",
+        work=BookWork(resource_ids=("resource-one",)),
+        requested_at=_NOW,
     )
     first_claim = queue.claim_next_book(started_at=_NOW)
     assert first_claim is not None and first_claim.execution_version == 1

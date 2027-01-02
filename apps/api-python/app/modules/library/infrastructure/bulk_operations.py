@@ -897,7 +897,11 @@ class SqlAlchemyBulkBookOperations(BulkBookOperationPort):
                 with Image.open(BytesIO(command.cover_content)) as image:
                     image.load()
                     uploaded_image = image.copy()
-            except (OSError, UnidentifiedImageError, Image.DecompressionBombError) as error:
+            except (
+                OSError,
+                UnidentifiedImageError,
+                Image.DecompressionBombError,
+            ) as error:
                 capture_exception(error, persist=False)
                 raise InvalidBulkBookOperationError("INVALID_COVER_IMAGE") from error
 
@@ -972,8 +976,14 @@ class SqlAlchemyBulkBookOperations(BulkBookOperationPort):
                         Image.DecompressionBombError,
                     ) as error:
                         capture_exception(error, persist=False)
-                        record_exception(logging.getLogger(__name__), "modules.library.infrastructure.bulk_operations.prepare_covers.failed", error)
-                        skipped.append(BulkCoverSkipped(book_id, "BOOK_COVER_UNREADABLE"))
+                        record_exception(
+                            logging.getLogger(__name__),
+                            "modules.library.infrastructure.bulk_operations.prepare_covers.failed",
+                            error,
+                        )
+                        skipped.append(
+                            BulkCoverSkipped(book_id, "BOOK_COVER_UNREADABLE")
+                        )
                         continue
                 cover_content = self._prepare_cover_image(
                     source_image,
@@ -1068,7 +1078,9 @@ class SqlAlchemyBulkBookOperations(BulkBookOperationPort):
                     LibraryBookMetadata.title,
                     LibraryBookMetadata.description,
                 )
-                .join(LibraryBookMetadata, LibraryBookMetadata.book_id == LibraryBook.id)
+                .join(
+                    LibraryBookMetadata, LibraryBookMetadata.book_id == LibraryBook.id
+                )
                 .where(LibraryBook.id == snapshot.book_id)
             ).one_or_none()
             if current != (
@@ -1083,7 +1095,9 @@ class SqlAlchemyBulkBookOperations(BulkBookOperationPort):
                     LibrarySourceNodeMetadata.title,
                     LibrarySourceNodeMetadata.description,
                     LibrarySourceNodeMetadata.cover_path,
-                ).where(LibrarySourceNodeMetadata.source_node_id == snapshot.source_node_id)
+                ).where(
+                    LibrarySourceNodeMetadata.source_node_id == snapshot.source_node_id
+                )
             ).one_or_none()
             if (source is None) != (snapshot.inverse_source is None) or (
                 source is not None

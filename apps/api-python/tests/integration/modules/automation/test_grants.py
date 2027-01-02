@@ -38,7 +38,10 @@ class Identities:
 def test_credential_storage_reopen_revoke_and_current_permissions(db_session, tmp_path):
     db_session.add(
         User(
-            id="owner", account="owner@test.invalid", name="Owner", password_hash="unused"
+            id="owner",
+            account="owner@test.invalid",
+            name="Owner",
+            password_hash="unused",
         )
     )
     db_session.commit()
@@ -109,7 +112,10 @@ def test_expiry_exact_boundary_and_cannot_revoke_another_users_grant(
 ):
     db_session.add(
         User(
-            id="owner", account="owner@test.invalid", name="Owner", password_hash="unused"
+            id="owner",
+            account="owner@test.invalid",
+            name="Owner",
+            password_hash="unused",
         )
     )
     db_session.commit()
@@ -197,7 +203,10 @@ def test_real_identity_rechecks_admin_downgrade_and_library_scope(db_session, tm
 def test_audit_failure_rolls_back_grant_and_event_together(db_session, tmp_path):
     db_session.add(
         User(
-            id="owner", account="owner@test.invalid", name="Owner", password_hash="unused"
+            id="owner",
+            account="owner@test.invalid",
+            name="Owner",
+            password_hash="unused",
         )
     )
     db_session.commit()
@@ -228,4 +237,6 @@ def test_audit_failure_rolls_back_grant_and_event_together(db_session, tmp_path)
         )
     assert list(db_session.scalars(select(AutomationGrantRow))) == []
     assert not any(row.action == "automation.grant.created" for row in log_records())
-    assert any("injected audit persistence failure" in row.message for row in log_records())
+    assert any(
+        "injected audit persistence failure" in row.message for row in log_records()
+    )

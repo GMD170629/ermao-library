@@ -43,15 +43,25 @@ from .infrastructure import (
 router = APIRouter(tags=["feedback"], route_class=TypedContractRoute)
 LOGGER = logging.getLogger(__name__)
 EXTENSIONS = {
-    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-    ".webp": "image/webp", ".gif": "image/gif", ".pdf": "application/pdf",
-    ".txt": "text/plain", ".log": "text/plain", ".zip": "application/zip",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".pdf": "application/pdf",
+    ".txt": "text/plain",
+    ".log": "text/plain",
+    ".zip": "application/zip",
 }
 
 
-def _preview(db: Session, actor: User, settings: Settings, draft: FeedbackDraft) -> FeedbackPreview | Response:
+def _preview(
+    db: Session, actor: User, settings: Settings, draft: FeedbackDraft
+) -> FeedbackPreview | Response:
     try:
-        context = FeedbackContext(actor.role, actor.can_manage_system, settings.app_version)
+        context = FeedbackContext(
+            actor.role, actor.can_manage_system, settings.app_version
+        )
         if not draft.event_id:
             release_read_transaction(db)
         return prepare_preview(context, build_feedback_diagnostics(db), draft)
@@ -81,12 +91,16 @@ def preview_feedback(
     if error is not None or actor is None:
         return error or fail("UNAUTHORIZED", 401)
     preview = _preview(db, actor, settings, draft)
-    return preview if isinstance(preview, Response) else ok(
-        preview.model_dump(mode="json", by_alias=True, exclude_none=True)
+    return (
+        preview
+        if isinstance(preview, Response)
+        else ok(preview.model_dump(mode="json", by_alias=True, exclude_none=True))
     )
 
 
-@router.get("/feedback/environment", response_model=SuccessEnvelope[FeedbackEnvironment])
+@router.get(
+    "/feedback/environment", response_model=SuccessEnvelope[FeedbackEnvironment]
+)
 def feedback_environment(
     request: Request,
     db: Session = Depends(get_db),
@@ -132,10 +146,19 @@ def submit_feedback(
         if len(content) > 10 * 1024 * 1024 or total > 15 * 1024 * 1024:
             return fail("附件大小超限", 413, code="FEEDBACK_FILES_TOO_LARGE")
         attachments.append(Attachment(name, media_type, content))
-    manifest = [FileDescriptor(name=item.name, size=len(item.content), sha256=sha256(item.content).hexdigest()) for item in attachments]
+    manifest = [
+        FileDescriptor(
+            name=item.name,
+            size=len(item.content),
+            sha256=sha256(item.content).hexdigest(),
+        )
+        for item in attachments
+    ]
     if manifest != submitted.files:
         return fail("附件已变化，请重新核对", 409, code="FEEDBACK_PREVIEW_CHANGED")
-    base_draft = FeedbackDraft.model_validate(submitted.model_dump(exclude={"submission_key", "preview_hash"}))
+    base_draft = FeedbackDraft.model_validate(
+        submitted.model_dump(exclude={"submission_key", "preview_hash"})
+    )
     preview = _preview(db, actor, settings, base_draft)
     if isinstance(preview, Response):
         return preview
@@ -146,7 +169,9 @@ def submit_feedback(
         "kind": submitted.kind,
         "markdown": submitted.markdown,
         "contact": submitted.contact.model_dump(by_alias=True),
-        "diagnostics": preview.diagnostics.model_dump(mode="json", by_alias=True, exclude_none=True),
+        "diagnostics": preview.diagnostics.model_dump(
+            mode="json", by_alias=True, exclude_none=True
+        ),
     }
     release_read_transaction(db)
     try:
@@ -154,10 +179,14 @@ def submit_feedback(
     except FeedbackDeliveryError as failure:
         capture_exception(failure, persist=False)
         record_exception(
-            LOGGER, "feedback.forward_failed", failure,
-             source="feedback",
+            LOGGER,
+            "feedback.forward_failed",
+            failure,
+            source="feedback",
         )
-        response = fail("反馈暂时无法发送，请稍后重试", 503, code="FEEDBACK_DELIVERY_FAILED")
+        response = fail(
+            "反馈暂时无法发送，请稍后重试", 503, code="FEEDBACK_DELIVERY_FAILED"
+        )
 
         return response
     return ok(receipt)

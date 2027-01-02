@@ -224,16 +224,16 @@ def test_maintenance_blocks_writes_and_preserves_safe_methods(
 
     asyncio.run(exercise())
     # File diagnostics must not open another database session.
-    assert [phase for phase, _, _ in harness.lifecycle] == [
-        "create", "query", "close"
-    ]
+    assert [phase for phase, _, _ in harness.lifecycle] == ["create", "query", "close"]
     for lifecycle in (harness.lifecycle,):
         assert len({session_id for _, session_id, _ in lifecycle}) == 1
         thread_ids = {thread_id for _, _, thread_id in lifecycle}
         assert len(thread_ids) == 1
         assert get_ident() not in thread_ids
     with Session(harness.engine) as db:
-        failure = one_log([row for row in log_records() if 'DATABASE_MAINTENANCE' in row.message])
+        failure = one_log(
+            [row for row in log_records() if "DATABASE_MAINTENANCE" in row.message]
+        )
         assert failure is not None
         assert "DATABASE_MAINTENANCE" in failure.metadata_json["diagnostics"]["message"]
 

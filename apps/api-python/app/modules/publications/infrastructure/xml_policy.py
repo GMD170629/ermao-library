@@ -412,7 +412,11 @@ def _reference_operations(
             )
         except ValueError as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.publications.infrastructure.xml_policy.numeric_value.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.publications.infrastructure.xml_policy.numeric_value.failed",
+                error,
+            )
             return None
         if (
             codepoint in {0x9, 0xA, 0xD}

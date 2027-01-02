@@ -43,14 +43,18 @@ class FilesystemSourceNodeCoverPublication(SourceNodeCoverPublicationPort):
         except OSError as error:
             capture_exception(error, persist=False)
             record_exception(
-                logging.getLogger(__name__), "library.source_node_cover.stage_failed", error,
+                logging.getLogger(__name__),
+                "library.source_node_cover.stage_failed",
+                error,
             )
             try:
                 temporary_path.unlink(missing_ok=True)
             except OSError as cleanup_error:
                 capture_exception(cleanup_error, persist=False)
                 record_exception(
-                    logging.getLogger(__name__), "library.source_node_cover.cleanup_failed", cleanup_error,
+                    logging.getLogger(__name__),
+                    "library.source_node_cover.cleanup_failed",
+                    cleanup_error,
                 )
             raise
         try:
@@ -59,21 +63,36 @@ class FilesystemSourceNodeCoverPublication(SourceNodeCoverPublicationPort):
                 image.verify()
             suffix = _IMAGE_SUFFIXES.get(image_format)
             if suffix is None:
-                raise InvalidSourceNodeCover("source node cover is not a supported image")
+                raise InvalidSourceNodeCover(
+                    "source node cover is not a supported image"
+                )
         except Exception as exc:
             capture_exception(exc, persist=False)
             record_exception(
-                logging.getLogger(__name__), "library.source_node_cover.validation_failed", exc,
+                logging.getLogger(__name__),
+                "library.source_node_cover.validation_failed",
+                exc,
             )
             try:
                 temporary_path.unlink(missing_ok=True)
             except OSError as cleanup_error:
                 capture_exception(cleanup_error, persist=False)
                 record_exception(
-                    logging.getLogger(__name__), "library.source_node_cover.cleanup_failed", cleanup_error,
+                    logging.getLogger(__name__),
+                    "library.source_node_cover.cleanup_failed",
+                    cleanup_error,
                 )
-            if isinstance(exc, (UnidentifiedImageError, Image.DecompressionBombError, InvalidSourceNodeCover)):
-                raise InvalidSourceNodeCover("source node cover could not be validated") from exc
+            if isinstance(
+                exc,
+                (
+                    UnidentifiedImageError,
+                    Image.DecompressionBombError,
+                    InvalidSourceNodeCover,
+                ),
+            ):
+                raise InvalidSourceNodeCover(
+                    "source node cover could not be validated"
+                ) from exc
             raise
         final_path = self._cover_root / f"{source_node_id}{suffix}"
         return PreparedSourceNodeCover(

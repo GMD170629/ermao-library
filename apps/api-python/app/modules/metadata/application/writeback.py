@@ -140,7 +140,8 @@ def prepare_metadata_writeback_intents(
                     "language": resource.language,
                     "publisher": resource.publisher,
                     "subtitle": resource.subtitle,
-                    "publishedAt": resource.published_partial or (
+                    "publishedAt": resource.published_partial
+                    or (
                         resource.published_at.isoformat()
                         if resource.published_at
                         else None

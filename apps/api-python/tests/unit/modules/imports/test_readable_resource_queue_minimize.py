@@ -46,7 +46,9 @@ class RecordingUoW:
 
     @contextmanager
     def transaction(
-        self, *, before_rollback: Callable[[Exception], None] | None = None,
+        self,
+        *,
+        before_rollback: Callable[[Exception], None] | None = None,
     ) -> Iterator[None]:
         del before_rollback
         self.in_transaction = True
@@ -108,7 +110,9 @@ class FakeQueue:
     def end_discovery(self) -> None:
         pass
 
-    def next_queued(self, *, started_at: datetime | None = None) -> LibraryImportTaskRecord | None:
+    def next_queued(
+        self, *, started_at: datetime | None = None
+    ) -> LibraryImportTaskRecord | None:
         del started_at
         return self._snapshot()
 
@@ -150,6 +154,7 @@ class FakeQueue:
         del finished_at
         return 0
 
+
 class FakeBookQueue:
     def __init__(self, legacy_queue: FakeQueue) -> None:
         self._legacy_queue = legacy_queue
@@ -174,7 +179,9 @@ class FakeBookQueue:
         del started_at
         return None if self.cancelled else self._task
 
-    def claim_book_task(self, task_id: str, *, started_at: datetime) -> BookImportTaskRecord | None:
+    def claim_book_task(
+        self, task_id: str, *, started_at: datetime
+    ) -> BookImportTaskRecord | None:
         del started_at
         return self._task if task_id == self._task.id and not self.cancelled else None
 
@@ -349,14 +356,23 @@ class FakeBooks:
         self, *, resource_id: str, source_node_id: str
     ) -> ResourceImportInputs:
         return ResourceImportInputs(
-            id=resource_id, library_id="lib-1", book_id="book-1",
-            source_node_id="node-1", adapter_id="epub", format="EPUB",
-            node_id=source_node_id, physical_kind=SourceNodePhysicalKind.REGULAR_FILE,
-            relative_path="book.epub", resource_relative_path="book.epub",
-            root_path=Path("/tmp/lib"), version=ResourceImportVersion("1", 1, 1, None),
+            id=resource_id,
+            library_id="lib-1",
+            book_id="book-1",
+            source_node_id="node-1",
+            adapter_id="epub",
+            format="EPUB",
+            node_id=source_node_id,
+            physical_kind=SourceNodePhysicalKind.REGULAR_FILE,
+            relative_path="book.epub",
+            resource_relative_path="book.epub",
+            root_path=Path("/tmp/lib"),
+            version=ResourceImportVersion("1", 1, 1, None),
         )
 
-    def regular_file_import_version(self, inputs: ResourceImportInputs) -> ResourceImportVersion:
+    def regular_file_import_version(
+        self, inputs: ResourceImportInputs
+    ) -> ResourceImportVersion:
         return inputs.version
 
     def get_resource(self, resource_id: str) -> FakeResource:
@@ -605,15 +621,15 @@ def test_modeled_book_resource_failure_is_not_rewritten_as_worker_error() -> Non
     assert book_queue.failures == [("task-1", "PARSE_FAILED")]
 
 
-def test_book_work_cancelled_during_resource_processing_does_not_commit_failure() -> None:
+def test_book_work_cancelled_during_resource_processing_does_not_commit_failure() -> (
+    None
+):
     queue = FakeQueue(_book_task())
     book_queue = FakeBookQueue(queue)
     worker = _book_worker(
         queue=queue,
         book_queue=book_queue,
-        resources=FakeBookResources(
-            outcome="cancelled", on_execute=book_queue.cancel
-        ),
+        resources=FakeBookResources(outcome="cancelled", on_execute=book_queue.cancel),
     )
 
     assert worker.process_once() == "cancelled"

@@ -196,11 +196,21 @@ def test_smart_shelf_update_delete_and_dynamic_result(db_session):
 
     access = setup_access(db_session)
     commands = build_automation_writes(db_session)
-    created = commands.create_shelf(access, "smart-create", "Dynamic", None, "SMART", {"search": "二毛"})
+    created = commands.create_shelf(
+        access, "smart-create", "Dynamic", None, "SMART", {"search": "二毛"}
+    )
     shelf_id = created["shelf_id"]
     catalog = build_automation_catalog(db_session)
     assert catalog.get_shelf(access, shelf_id, 1, 20)["total"] == 1
-    updated = commands.update_shelf(access, "smart-update", shelf_id, "Empty", None, "SMART", {"search": "does-not-match"})
+    updated = commands.update_shelf(
+        access,
+        "smart-update",
+        shelf_id,
+        "Empty",
+        None,
+        "SMART",
+        {"search": "does-not-match"},
+    )
     assert updated["kind"] == "SMART"
     assert catalog.get_shelf(access, shelf_id, 1, 20)["total"] == 0
     deleted = commands.delete_shelf(access, "smart-delete", shelf_id)

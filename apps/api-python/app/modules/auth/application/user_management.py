@@ -145,9 +145,7 @@ class UserAdministrationGateway(Protocol):
         self, *, user_id: str, password_hash: str, updated_at: datetime, actor_id: str
     ) -> None: ...
 
-    def delete_user(
-        self, *, user_id: str, actor_id: str
-    ) -> None: ...
+    def delete_user(self, *, user_id: str, actor_id: str) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,7 +268,9 @@ class UpdateUser:
         if "account" in command.changed_fields and command.account is not None:
             next_account = normalize_login_account(command.account)
             if next_account != user.account and len(next_account) > MAX_ACCOUNT_LENGTH:
-                raise UserAdministrationError("INVALID_ACCOUNT", "账号长度不能超过 16 个字符")
+                raise UserAdministrationError(
+                    "INVALID_ACCOUNT", "账号长度不能超过 16 个字符"
+                )
             if self._gateway.account_in_use(next_account, user.id):
                 raise UserAdministrationError("ACCOUNT_IN_USE", "该账号已被使用")
         next_name = (

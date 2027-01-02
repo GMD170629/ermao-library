@@ -31,14 +31,19 @@ def database(tmp_path):
         engine.dispose()
 
 
-def test_real_business_write_is_released_before_file_append(database, caplog, monkeypatch):
+def test_real_business_write_is_released_before_file_append(
+    database, caplog, monkeypatch
+):
     engine, recorder = database
     sequence = []
     from app.modules.system.infrastructure import log_files
+
     append = log_files.append_log_event
+
     def capture_append(row):
         sequence.append("append_file")
         return append(row)
+
     monkeypatch.setattr(log_files, "append_log_event", capture_append)
     with DiagnosticSession(engine) as session:
         event.listen(session, "after_rollback", lambda _: sequence.append("rollback"))
@@ -138,7 +143,9 @@ def test_broken_diagnostics_cannot_prevent_cleanup(database, monkeypatch, capsys
     def broken(*args, **kwargs):
         raise TypeError("diagnostic adapter broken")
 
-    monkeypatch.setattr("app.db.diagnostic_session.prepare_exception_diagnostic", broken)
+    monkeypatch.setattr(
+        "app.db.diagnostic_session.prepare_exception_diagnostic", broken
+    )
     try:
         raise RuntimeError("original task failure")
     except RuntimeError:
@@ -164,7 +171,6 @@ def test_each_busy_attempt_has_runtime_and_event(database, caplog):
                         logging.getLogger(__name__),
                         "retry",
                         error,
-
                     )
                     session.rollback()
     with recorder() as _check:

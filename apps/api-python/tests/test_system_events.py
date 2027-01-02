@@ -35,9 +35,15 @@ from app.modules.system.infrastructure.events import (
 
 def test_default_records_only_error_without_database_statements(db_session):
     statements = []
-    sqlalchemy_event.listen(db_session.bind, "before_cursor_execute", lambda *args: statements.append(args[2]))
+    sqlalchemy_event.listen(
+        db_session.bind,
+        "before_cursor_execute",
+        lambda *args: statements.append(args[2]),
+    )
     for level in ("debug", "info", "warning", "error"):
-        record_system_event(db_session, level=level, source="system", action=level, message=level)
+        record_system_event(
+            db_session, level=level, source="system", action=level, message=level
+        )
     assert not list(log_files.read_log_events())
     db_session.commit()
     assert [event["level"] for event in log_files.read_log_events()] == ["error"]
@@ -49,11 +55,25 @@ def test_default_records_only_error_without_database_statements(db_session):
 def test_configured_levels_and_full_unicode_messages(db_session):
     log_files.save_log_settings(3, "debug")
     message = "秘密-test-token=/private/path\n" * 30_000
-    ids = [record_system_event(db_session, level=level, source="system", action=level,
-        message=message, metadata={"payload": message}) for level in ("debug", "info", "warn", "error")]
+    ids = [
+        record_system_event(
+            db_session,
+            level=level,
+            source="system",
+            action=level,
+            message=message,
+            metadata={"payload": message},
+        )
+        for level in ("debug", "info", "warn", "error")
+    ]
     db_session.commit()
     assert len(list(log_files.log_directory().glob("api/*.jsonl"))) == 1
-    assert [get_system_event(db_session, item)["level"] for item in ids] == ["debug", "info", "warning", "error"]
+    assert [get_system_event(db_session, item)["level"] for item in ids] == [
+        "debug",
+        "info",
+        "warning",
+        "error",
+    ]
     for item in ids:
         assert get_system_event(db_session, item)["message"] == message
         assert get_system_event(db_session, item)["metadata"]["payload"] == message
@@ -64,8 +84,12 @@ def test_configured_levels_and_full_unicode_messages(db_session):
 
 def test_audit_commit_rollback_and_savepoint_semantics(db_session):
     log_files.save_log_settings(3, "info")
+
     def write(message):
-        return record_system_event(db_session, source="system", action="audit", message=message)
+        return record_system_event(
+            db_session, source="system", action="audit", message=message
+        )
+
     root_id = write("root")
     nested = db_session.begin_nested()
     rolled_back_id = write("nested rollback")
@@ -91,7 +115,9 @@ def test_retention_counts_calendar_days_including_today(db_session):
         directory = log_files.log_directory() / runtime
         directory.mkdir(parents=True)
         for age in range(5):
-            (directory / f"{today - timedelta(days=age)}.jsonl").write_text("", encoding="utf-8")
+            (directory / f"{today - timedelta(days=age)}.jsonl").write_text(
+                "", encoding="utf-8"
+            )
         (directory / "unrelated.txt").write_text("keep", encoding="utf-8")
     result = maintain_system_events(db_session)
     assert result["deleted"] == 4
@@ -111,15 +137,22 @@ def test_invalid_retention_does_not_replace_settings(days):
 def test_errors_persist_without_opening_database_and_deduplicate():
     def forbidden_factory():
         raise AssertionError("A log must not open a database session")
+
     message = "raw-secret-test" * 20_000
     logger = logging.getLogger("test.daily")
-    with exception_diagnostic_boundary(logger, "test.failed", session_factory=forbidden_factory):
+    with exception_diagnostic_boundary(
+        logger, "test.failed", session_factory=forbidden_factory
+    ):
         try:
             raise ValueError(message)
         except ValueError as error:
             capture_exception(error)
-            record_exception(logger, "test.failed", error, session_factory=forbidden_factory)
-            record_exception(logger, "test.failed", error, session_factory=forbidden_factory)
+            record_exception(
+                logger, "test.failed", error, session_factory=forbidden_factory
+            )
+            record_exception(
+                logger, "test.failed", error, session_factory=forbidden_factory
+            )
         assert list(log_files.read_log_events()) == []
     rows = list(log_files.read_log_events())
     assert len(rows) == 1
@@ -130,18 +163,27 @@ def test_errors_persist_without_opening_database_and_deduplicate():
 def test_required_missing_file_is_an_error_and_optional_probe_is_explicit_debug():
     capture_exception(FileNotFoundError("required source missing"))
     capture_exception(FileNotFoundError("optional sidecar missing"), level="debug")
-    assert [row["message"] for row in log_files.read_log_events()] == ["required source missing"]
+    assert [row["message"] for row in log_files.read_log_events()] == [
+        "required source missing"
+    ]
     log_files.save_log_settings(3, "debug")
     capture_exception(FileNotFoundError("optional sidecar missing"), level="debug")
     assert {row["level"] for row in log_files.read_log_events()} == {"debug", "error"}
 
 
-def test_file_outlet_failure_cannot_change_business_commit(db_session, monkeypatch, capsys):
+def test_file_outlet_failure_cannot_change_business_commit(
+    db_session, monkeypatch, capsys
+):
     def broken_lock():
         raise OSError("test disk full")
+
     monkeypatch.setattr(log_files, "log_file_lock", broken_lock)
-    prepared = prepare_system_event(source="system", action="audit", message="original raw error", level="error")
-    persist_system_settings_update(db_session, setting_values={"committed": True}, clear_keys=(), event=prepared)
+    prepared = prepare_system_event(
+        source="system", action="audit", message="original raw error", level="error"
+    )
+    persist_system_settings_update(
+        db_session, setting_values={"committed": True}, clear_keys=(), event=prepared
+    )
     assert get_setting(db_session, "committed") is True
     stderr = capsys.readouterr().err
     assert "test disk full" in stderr and "original raw error" in stderr
@@ -149,9 +191,19 @@ def test_file_outlet_failure_cannot_change_business_commit(db_session, monkeypat
 
 def test_parallel_append_preserves_complete_records(db_session):
     from app.modules.system.infrastructure.events import event_record
+
     def write(index):
-        return log_files.append_log_event(event_record(prepare_system_event(
-            source="system", action="parallel", level="error", message=f"{index}:" + "长堆栈\n" * 20_000)))
+        return log_files.append_log_event(
+            event_record(
+                prepare_system_event(
+                    source="system",
+                    action="parallel",
+                    level="error",
+                    message=f"{index}:" + "长堆栈\n" * 20_000,
+                )
+            )
+        )
+
     with ThreadPoolExecutor(max_workers=4) as workers:
         assert all(workers.map(write, range(12)))
     rows = list(log_files.read_log_events())
@@ -164,10 +216,16 @@ def _append_from_process(storage_root: str, index: int) -> bool:
     from app.modules.system.infrastructure.events import event_record
 
     log_files.configure_log_directory(Path(storage_root))
-    return log_files.append_log_event(event_record(prepare_system_event(
-        source="worker" if index % 2 else "api", action="process", level="error",
-        message=f"{index}:" + "完整堆栈\n" * 20_000,
-    )))
+    return log_files.append_log_event(
+        event_record(
+            prepare_system_event(
+                source="worker" if index % 2 else "api",
+                action="process",
+                level="error",
+                message=f"{index}:" + "完整堆栈\n" * 20_000,
+            )
+        )
+    )
 
 
 def test_api_worker_processes_share_one_complete_daily_file():
@@ -191,7 +249,9 @@ def test_midnight_switches_file_and_first_write_prunes_expired_days(monkeypatch)
 
     monkeypatch.setattr(log_files, "datetime", Clock)
     for index in range(4):
-        assert log_files.append_log_event({"id": str(index), "level": "error", "message": "full"})
+        assert log_files.append_log_event(
+            {"id": str(index), "level": "error", "message": "full"}
+        )
         current += timedelta(days=1)
     files = sorted(path.name for path in log_files.log_directory().glob("api/*.jsonl"))
     assert files == ["2026-10-11.jsonl", "2026-10-12.jsonl", "2026-10-13.jsonl"]
@@ -200,15 +260,29 @@ def test_midnight_switches_file_and_first_write_prunes_expired_days(monkeypatch)
 def test_file_query_filters_paginates_and_reads_web_records(db_session):
     log_files.save_log_settings(3, "debug")
     for number in range(7):
-        record_system_event(db_session, source="system", action="test", level="error", message=f"failure {number}")
+        record_system_event(
+            db_session,
+            source="system",
+            action="test",
+            level="error",
+            message=f"failure {number}",
+        )
     db_session.commit()
-    page = list_system_events_page(db_session, page=2, page_size=3, search="failure", level="error")
+    page = list_system_events_page(
+        db_session, page=2, page_size=3, search="failure", level="error"
+    )
     assert page.total == 7 and len(page.events) == 3 and page.page == 2
     assert len(list_system_events_page(db_session, page=99, page_size=3).events) == 1
-    latest = page.events[0] | {"id": "web-only", "source": "web", "createdAt": datetime.now().astimezone().isoformat()}
+    latest = page.events[0] | {
+        "id": "web-only",
+        "source": "web",
+        "createdAt": datetime.now().astimezone().isoformat(),
+    }
     web = log_files.log_directory() / "web"
     web.mkdir()
-    (web / f"{datetime.now().astimezone().date()}.jsonl").write_text(json.dumps(latest) + "\n", encoding="utf-8")
+    (web / f"{datetime.now().astimezone().date()}.jsonl").write_text(
+        json.dumps(latest) + "\n", encoding="utf-8"
+    )
     assert get_system_event(db_session, "web-only")["source"] == "web"
 
 
@@ -328,7 +402,15 @@ def test_diagnostic_metadata_retains_complete_causes_without_correlation():
             "causeStatus": "PROVIDED",
             "contextProvided": True,
             "contextsTruncated": False,
-            "contexts": [{"type": "ValueError", "message": "earlier failure", "relationship": "context", "chainIndex": 2, "parentIndex": 0}],
+            "contexts": [
+                {
+                    "type": "ValueError",
+                    "message": "earlier failure",
+                    "relationship": "context",
+                    "chainIndex": 2,
+                    "parentIndex": 0,
+                }
+            ],
             "traceback": "long trace" * 20000,
         },
     }

@@ -15,7 +15,8 @@ def read_epub_package(archive: ZipFile) -> tuple[str, bytes]:
     if b"<!DOCTYPE" in container.upper() or b"<!ENTITY" in container.upper():
         raise ValueError("unsafe container XML")
     root = etree.fromstring(
-        container, parser=etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True)
+        container,
+        parser=etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True),
     )
     rootfiles = root.xpath("//*[local-name()='rootfile']/@full-path")
     if len(rootfiles) != 1:

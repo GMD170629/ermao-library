@@ -55,7 +55,9 @@ _read_only_page_index = ReadOnlyResourcePageIndex(FilesystemComicArchivePageRead
 
 def resolve_read_only_resource_page_index(
     projection: ResourcePageIndexProjection,
-    *, password: str | None = None, verify_password: bool = False,
+    *,
+    password: str | None = None,
+    verify_password: bool = False,
 ) -> ResolvedResourcePageIndex:
     return _read_only_page_index.execute(
         projection, password=password, verify_password=verify_password
@@ -97,7 +99,10 @@ def pdf_page_text(db: Session) -> GetPdfPageText:
 def resource_preview(db: Session, settings: Settings) -> GetResourcePreview:
     return GetResourcePreview(
         FilesystemResourcePreview(
-            db, settings, resource_preview_render_coordinator, resource_page_index_query(db)
+            db,
+            settings,
+            resource_preview_render_coordinator,
+            resource_page_index_query(db),
         )
     )
 

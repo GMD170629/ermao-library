@@ -444,9 +444,9 @@ def test_navigation_replacement_batches_large_input_and_rolls_back_on_failure(
             assert max(statement_parameters) <= 900
 
             rows = db.scalars(
-                select(ReadableResourceNavigationUnit).where(
-                    ReadableResourceNavigationUnit.asset_id == "asset-track"
-                ).order_by(ReadableResourceNavigationUnit.sort_order)
+                select(ReadableResourceNavigationUnit)
+                .where(ReadableResourceNavigationUnit.asset_id == "asset-track")
+                .order_by(ReadableResourceNavigationUnit.sort_order)
             ).all()
             assert len(rows) == 125
             assert [row.title for row in rows] == [unit.title for unit in units]
@@ -463,7 +463,9 @@ def test_navigation_replacement_batches_large_input_and_rolls_back_on_failure(
                 _executemany: bool,
             ) -> None:
                 nonlocal insert_count
-                if not statement.startswith('INSERT INTO "ReadableResourceNavigationUnit"'):
+                if not statement.startswith(
+                    'INSERT INTO "ReadableResourceNavigationUnit"'
+                ):
                     return
                 insert_count += 1
                 if insert_count == 2:

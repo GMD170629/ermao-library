@@ -143,9 +143,17 @@ def test_scan_index_upgrade_and_restart(tmp_path, interrupted):
         config = alembic_config_for_engine(engine)
         command.upgrade(config, "0044_library_background_deletion")
         with Session(engine) as db:
-            db.execute(sa.insert(Library), [
-                dict(id="kept", name="kept", root_path="/kept", organization_mode="FLAT")
-            ])
+            db.execute(
+                sa.insert(Library),
+                [
+                    {
+                        "id": "kept",
+                        "name": "kept",
+                        "root_path": "/kept",
+                        "organization_mode": "FLAT",
+                    }
+                ],
+            )
             db.execute(
                 sa.insert(LibrarySourceNode), [node("kept-node", library="kept")]
             )

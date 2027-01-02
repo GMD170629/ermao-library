@@ -601,7 +601,16 @@ def test_restart_claims_queued_siblings_without_replaying_failed_move(
     if interrupted:
         assert worker.process_once()  # Quarantine interrupted target before new claims.
 
-        event = next(iter([row for row in log_records() if row.action == 'file_move.previous_result_unavailable']), None)
+        event = next(
+            iter(
+                [
+                    row
+                    for row in log_records()
+                    if row.action == "file_move.previous_result_unavailable"
+                ]
+            ),
+            None,
+        )
         assert event is not None
         assert "operationId" not in event.metadata_json
         assert "targetOrdinal" not in event.metadata_json

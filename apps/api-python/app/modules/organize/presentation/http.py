@@ -171,7 +171,11 @@ def _organize_job_view(
         provider_order = []
     metadata_sources = organize_job_queries.metadata_sources(
         lookup,
-        [str(item["providerId"]) for item in executions if item.get("providerId") and item.get("status") != "SKIPPED"],
+        [
+            str(item["providerId"])
+            for item in executions
+            if item.get("providerId") and item.get("status") != "SKIPPED"
+        ],
     )
     return {
         "id": job.get("id"),

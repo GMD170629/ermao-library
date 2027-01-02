@@ -338,15 +338,7 @@ def test_metadata_worker_records_each_database_busy_failure(
         if "database is locked" in record.getMessage()
     ]
     assert len(deferred) == 2
-    assert (
-        len(
-            {
-                id(record)
-                for record in deferred
-            }
-        )
-        == 2
-    )
+    assert len({id(record) for record in deferred}) == 2
     assert all(
         "OperationalError" in record.getMessage()
         and "database is locked" in record.getMessage()
@@ -462,15 +454,7 @@ def test_organizer_scheduler_records_each_database_busy_failure(
         if "database is locked" in record.getMessage()
     ]
     assert len(deferred) == 2
-    assert (
-        len(
-            {
-                id(record)
-                for record in deferred
-            }
-        )
-        == 2
-    )
+    assert len({id(record) for record in deferred}) == 2
     assert all(
         "OperationalError" in record.getMessage()
         and "database is locked" in record.getMessage()
@@ -510,7 +494,9 @@ def test_organizer_scheduler_preserves_pending_state_under_real_writer_lock(
             seed.commit()
 
         with Session(blocker_engine) as blocker:
-            blocker.add(SystemSetting(key="writer-lock", value=encode_setting_value("held")))
+            blocker.add(
+                SystemSetting(key="writer-lock", value=encode_setting_value("held"))
+            )
             blocker.flush()
             with pytest.raises(OperationalError) as captured:
                 scheduler._process_iteration()

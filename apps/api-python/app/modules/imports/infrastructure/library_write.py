@@ -27,7 +27,10 @@ class SqlAlchemyLibraryWriteStore:
     def update(self, prepared: PreparedLibraryUpdate) -> None:
         self._db.execute(
             update(Library)
-            .where(Library.id == prepared.library_id, Library.deletion_requested_at.is_(None))
+            .where(
+                Library.id == prepared.library_id,
+                Library.deletion_requested_at.is_(None),
+            )
             .values(**prepared.values)
         )
         write_prepared_system_events(self._db, (prepared.event,))
@@ -36,7 +39,9 @@ class SqlAlchemyLibraryWriteStore:
         for index, library_id in enumerate(prepared.library_ids, start=1):
             self._db.execute(
                 update(Library)
-                .where(Library.id == library_id, Library.deletion_requested_at.is_(None))
+                .where(
+                    Library.id == library_id, Library.deletion_requested_at.is_(None)
+                )
                 .values(sort_order=index, updated_at=prepared.updated_at)
             )
         write_prepared_system_events(self._db, (prepared.event,))

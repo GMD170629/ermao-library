@@ -33,7 +33,7 @@ def test_cleanup_page_work_stays_bounded_as_library_grows(db_session):
                         "relative_path": f"folder/{i}.txt",
                         "path_key": "v1:" + hashlib.sha256(str(i).encode()).hexdigest(),
                         "physical_kind": "REGULAR_FILE",
-                            "observed_size_bytes": 1,
+                        "observed_size_bytes": 1,
                         "observed_mtime_ns": 1,
                         "observed_at": now,
                     }

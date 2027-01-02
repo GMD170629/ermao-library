@@ -161,10 +161,10 @@ from app.modules.library.presentation.schemas import (
     BookImportStatusSummary,
     BookPayload,
     BookResponse,
+    BookshelfBookSummary,
     BookShelfChangesPayload,
     BookShelfChangesRequest,
     BookShelfChangesResponse,
-    BookshelfBookSummary,
     BooksPayload,
     BooksResponse,
     BookView,
@@ -921,7 +921,9 @@ def undo_operation(
     )
 
 
-FacetLibrary = Annotated[str | None, Query(alias="libraryId", min_length=1, max_length=191)]
+FacetLibrary = Annotated[
+    str | None, Query(alias="libraryId", min_length=1, max_length=191)
+]
 FacetVersions = Annotated[list[str] | None, Query(alias="version", max_length=100)]
 
 
@@ -1050,17 +1052,26 @@ def list_library_groupings(
     )
 
 
-@router.get("/library/navigation-sources", response_model=LibraryNavigationSourcesResponse)
+@router.get(
+    "/library/navigation-sources", response_model=LibraryNavigationSourcesResponse
+)
 def get_library_navigation_sources(
-    request: Request, db: DatabaseSession, settings: ApplicationSettings,
+    request: Request,
+    db: DatabaseSession,
+    settings: ApplicationSettings,
 ) -> LibraryNavigationSourcesResponse:
     user, auth_error = _auth(db, request, settings)
     if auth_error:
         return cast(LibraryNavigationSourcesResponse, auth_error)
     sources = library_navigation_sources(db).execute(authorization_context(db, user))
-    return LibraryNavigationSourcesResponse(data=LibraryNavigationSourcesPayload(
-        sources=[LibraryNavigationSourcePayload(id=source.id, name=source.name) for source in sources]
-    ))
+    return LibraryNavigationSourcesResponse(
+        data=LibraryNavigationSourcesPayload(
+            sources=[
+                LibraryNavigationSourcePayload(id=source.id, name=source.name)
+                for source in sources
+            ]
+        )
+    )
 
 
 @router.get("/library/filter-schema", response_model=FilterSchemaResponse)
@@ -1153,7 +1164,11 @@ def rename_facet(
         return _facet_rename_response(manager_error)
     try:
         result = rename_library_facet(db).execute(
-            facet_id, payload.name, authorization_context(db, user), library_id, tuple(versions or ())
+            facet_id,
+            payload.name,
+            authorization_context(db, user),
+            library_id,
+            tuple(versions or ()),
         )
     except InvalidLibraryFacetRequest as error:
         capture_exception(error)
@@ -1209,8 +1224,12 @@ def list_library_books(
     facetKind: str | None = None,
     facetId: str | None = None,
     filters: str | None = None,
-    view: Literal["full", "bookshelf", "management", "admin", "search", "import-status"] = "full",
-    library_id: str | None = Query(default=None, alias="libraryId", min_length=1, max_length=191),
+    view: Literal[
+        "full", "bookshelf", "management", "admin", "search", "import-status"
+    ] = "full",
+    library_id: str | None = Query(
+        default=None, alias="libraryId", min_length=1, max_length=191
+    ),
 ) -> BooksResponse:
     user, auth_error = _auth(db, request, settings)
     if auth_error:
@@ -1221,7 +1240,9 @@ def list_library_books(
             return _books_response(denied)
         if visibility != "active" or not 1 <= pageSize <= 100:
             return _books_response(
-                fail("管理列表参数无效", status_code=422, code="INVALID_ADMIN_BOOK_PAGE")
+                fail(
+                    "管理列表参数无效", status_code=422, code="INVALID_ADMIN_BOOK_PAGE"
+                )
             )
     filter_expression = None
     if filters:
@@ -1257,7 +1278,12 @@ def list_library_books(
             library_id=library_id,
         ),
     )
-    books: list[BookView | BookshelfBookSummary | ManagementBookListSummary | BookImportStatusSummary] = []
+    books: list[
+        BookView
+        | BookshelfBookSummary
+        | ManagementBookListSummary
+        | BookImportStatusSummary
+    ] = []
     if view in {"bookshelf", "search"}:
         for item in result.books:
             books.append(
@@ -1268,18 +1294,24 @@ def list_library_books(
                 )
             )
     elif view == "import-status":
-        books.extend(BookImportStatusSummary.model_validate(item) for item in result.books)
+        books.extend(
+            BookImportStatusSummary.model_validate(item) for item in result.books
+        )
     elif view in {"management", "admin"}:
         resolver = build_cover_url_resolver(settings)
         for item in result.books:
             summary = management_book_list_view(item, cover_url_resolver=resolver)
             if view == "admin":
-                books.append(LibraryAdminBook.model_validate({
-                    **summary,
-                    "libraryName": item["libraryName"],
-                    "seriesIndex": item["seriesIndex"],
-                    "formats": item["formats"],
-                }))
+                books.append(
+                    LibraryAdminBook.model_validate(
+                        {
+                            **summary,
+                            "libraryName": item["libraryName"],
+                            "seriesIndex": item["seriesIndex"],
+                            "formats": item["formats"],
+                        }
+                    )
+                )
             else:
                 books.append(_management_book_contract(summary))
     else:
@@ -1489,7 +1521,11 @@ async def update_book_source_node_presentation(
     except InvalidSourceNodeTitle as _caught_error:
         capture_exception(_caught_error)
         return _source_node_updated_response(
-            fail("来源目录标题不能为空", status_code=400, code="INVALID_SOURCE_NODE_TITLE")
+            fail(
+                "来源目录标题不能为空",
+                status_code=400,
+                code="INVALID_SOURCE_NODE_TITLE",
+            )
         )
     except InvalidSourceNodeCover as _caught_error:
         capture_exception(_caught_error)
@@ -1543,7 +1579,11 @@ def search_book_source_node_metadata(
             scope=payload.scope,
             resource_id=payload.resource_id,
             manual_query=payload.manual_query,
-            selected_candidate=payload.selected_candidate.model_dump(by_alias=True, mode="json") if payload.selected_candidate else None,
+            selected_candidate=payload.selected_candidate.model_dump(
+                by_alias=True, mode="json"
+            )
+            if payload.selected_candidate
+            else None,
             is_active=lambda: not from_thread.run(request.is_disconnected),
         )
     except MetadataProviderSearchError as error:
@@ -1564,10 +1604,16 @@ def search_book_source_node_metadata(
         return _source_node_search_response(
             fail("来源节点不存在", status_code=404, code="SOURCE_NODE_NOT_FOUND")
         )
-    def candidate_view(candidate: SourceNodeMetadataCandidate) -> SourceNodeMetadataCandidateView:
+
+    def candidate_view(
+        candidate: SourceNodeMetadataCandidate,
+    ) -> SourceNodeMetadataCandidateView:
         return SourceNodeMetadataCandidateView(
             id=candidate.id,
-            externalEntries=[ExternalEntryRef.model_validate(entry.payload()) for entry in candidate.external_entries],
+            externalEntries=[
+                ExternalEntryRef.model_validate(entry.payload())
+                for entry in candidate.external_entries
+            ],
             source=candidate.source,
             title=candidate.title,
             author=candidate.author,
@@ -1585,9 +1631,14 @@ def search_book_source_node_metadata(
             resourceIndex=candidate.resource_index,
             coverUrl=candidate.cover_url,
             confidence=candidate.confidence,
-            generatedFields=cast(list[Literal["description", "tags"]], list(candidate.generated_fields)), generationSource="AI_GENERATED" if candidate.generated_fields else None,
-            generationNeedsReview=candidate.generation_needs_review, generationReason=candidate.generation_reason,
-            generationRevision=candidate.generation_revision, sourceIssues=list(candidate.source_issues),
+            generatedFields=cast(
+                list[Literal["description", "tags"]], list(candidate.generated_fields)
+            ),
+            generationSource="AI_GENERATED" if candidate.generated_fields else None,
+            generationNeedsReview=candidate.generation_needs_review,
+            generationReason=candidate.generation_reason,
+            generationRevision=candidate.generation_revision,
+            sourceIssues=list(candidate.source_issues),
         )
 
     return SourceNodeMetadataSearchResponse(
@@ -1596,14 +1647,20 @@ def search_book_source_node_metadata(
             providerId=result.provider_id,
             query=result.query,
             identity=MetadataIdentityView(
-                title=result.identity.title, author=result.identity.author,
-                needsReview=result.identity.needs_review, reason=result.identity.reason,
-            ) if result.identity else None,
+                title=result.identity.title,
+                author=result.identity.author,
+                needsReview=result.identity.needs_review,
+                reason=result.identity.reason,
+            )
+            if result.identity
+            else None,
             selectedId=result.selected_id,
             preferLocalMetadata=result.prefer_local_metadata,
             message=result.message,
             candidates=[candidate_view(candidate) for candidate in result.candidates],
-            selectedMetadata=candidate_view(result.selected_metadata) if result.selected_metadata else None,
+            selectedMetadata=candidate_view(result.selected_metadata)
+            if result.selected_metadata
+            else None,
         )
     )
 
@@ -1636,10 +1693,15 @@ def apply_book_recognized_metadata(
                 candidate=RecognizedMetadataCandidate(
                     id=candidate.id,
                     external_entries=selected_provider_entries(
-                        candidate.source, candidate.id,
-                        ((entry.provider_id, entry.external_id) for entry in candidate.external_entries),
+                        candidate.source,
+                        candidate.id,
+                        (
+                            (entry.provider_id, entry.external_id)
+                            for entry in candidate.external_entries
+                        ),
                     ),
-                    generated_fields=tuple(candidate.generated_fields), generation_revision=candidate.generation_revision,
+                    generated_fields=tuple(candidate.generated_fields),
+                    generation_revision=candidate.generation_revision,
                     source=candidate.source,
                     title=candidate.title,
                     author=candidate.author,

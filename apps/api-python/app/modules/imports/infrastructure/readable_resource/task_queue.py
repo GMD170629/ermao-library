@@ -85,9 +85,15 @@ class ImportTaskInterrupted(RuntimeError):
 def _claimable_library() -> ColumnElement[bool]:
     # Reuse the SQL expression, never a lease timestamp or a query result.
     # Both queue selection and the conditional UPDATE check current conflicts.
-    now = bindparam("lease_check_at", callable_=lambda: datetime.now(UTC), type_=TimestampMilliseconds())
+    now = bindparam(
+        "lease_check_at",
+        callable_=lambda: datetime.now(UTC),
+        type_=TimestampMilliseconds(),
+    )
     library_id = LibraryImportTask.library_id
-    return active_library(library_id.expression) & ~file_operation_blocks_library(library_id, now)
+    return active_library(library_id.expression) & ~file_operation_blocks_library(
+        library_id, now
+    )
 
 
 @cache
@@ -95,15 +101,28 @@ def _next_queued() -> Select[tuple[LibraryImportTask]]:
     task = LibraryImportTask
     return (
         select(task)
-        .options(load_only(
-            task.id, task.kind, task.library_id, task.state, task.resource_id,
-            task.source_node_id, task.role, task.error_summary, task.missing_entry_policy, task.scan_scopes,
-        ))
+        .options(
+            load_only(
+                task.id,
+                task.kind,
+                task.library_id,
+                task.state,
+                task.resource_id,
+                task.source_node_id,
+                task.role,
+                task.error_summary,
+                task.missing_entry_policy,
+                task.scan_scopes,
+            )
+        )
         .where(
             task.kind.in_(("SCAN_LIBRARY", "CONTINUE_SOURCE", "IMPORT_BOOK")),
-            task.state == "QUEUED", task.superseded_by_task_id.is_(None), _claimable_library(),
+            task.state == "QUEUED",
+            task.superseded_by_task_id.is_(None),
+            _claimable_library(),
         )
-        .order_by(task.created_at, task.id).limit(1)
+        .order_by(task.created_at, task.id)
+        .limit(1)
         .execution_options(populate_existing=True)
     )
 
@@ -111,16 +130,27 @@ def _next_queued() -> Select[tuple[LibraryImportTask]]:
 # Keep the primary key first and label projected expressions. Otherwise the
 # ORM may reorder supplemental RETURNING columns by table position and then
 # read them in request order after an interrupted first execution.
-_BOOK_FIELDS = (LibraryImportTask.id, *(
-    field.label(field.key) for field in (
-        LibraryImportTask.book_id, LibraryImportTask.library_id,
-        LibraryImportTask.source_node_id, LibraryImportTask.state, LibraryImportTask.phase,
-        LibraryImportTask.request_version, LibraryImportTask.execution_version, LibraryImportTask.book_work,
-        LibraryImportTask.resource_cursor, LibraryImportTask.directory_resource_id,
-        LibraryImportTask.directory_member_cursor, LibraryImportTask.directory_cover_cursor,
-        LibraryImportTask.error_summary,
-    )
-))
+_BOOK_FIELDS = (
+    LibraryImportTask.id,
+    *(
+        field.label(field.key)
+        for field in (
+            LibraryImportTask.book_id,
+            LibraryImportTask.library_id,
+            LibraryImportTask.source_node_id,
+            LibraryImportTask.state,
+            LibraryImportTask.phase,
+            LibraryImportTask.request_version,
+            LibraryImportTask.execution_version,
+            LibraryImportTask.book_work,
+            LibraryImportTask.resource_cursor,
+            LibraryImportTask.directory_resource_id,
+            LibraryImportTask.directory_member_cursor,
+            LibraryImportTask.directory_cover_cursor,
+            LibraryImportTask.error_summary,
+        )
+    ),
+)
 
 
 @cache
@@ -129,12 +159,18 @@ def _claim_book() -> ReturningUpdate[tuple[object, ...]]:
     return (
         update(task)
         .where(
-            task.id == bindparam("claimed_id"), task.kind == "IMPORT_BOOK", task.state == "QUEUED",
-            task.started_at.is_(None), task.execution_version.is_(None), _claimable_library(),
+            task.id == bindparam("claimed_id"),
+            task.kind == "IMPORT_BOOK",
+            task.state == "QUEUED",
+            task.started_at.is_(None),
+            task.execution_version.is_(None),
+            _claimable_library(),
         )
         .values(
-            state="RUNNING", phase=bindparam("claimed_phase"),
-            execution_version=task.request_version, started_at=bindparam("claimed_at"),
+            state="RUNNING",
+            phase=bindparam("claimed_phase"),
+            execution_version=task.request_version,
+            started_at=bindparam("claimed_at"),
         )
         .returning(*_BOOK_FIELDS)
     )
@@ -163,21 +199,32 @@ def _check_book_run(
     if not for_update:
         return select(task.id).where(current)
     return (
-        update(task).where(current).values(execution_version=task.execution_version)
-        .returning(task.id).execution_options(synchronize_session=False)
+        update(task)
+        .where(current)
+        .values(execution_version=task.execution_version)
+        .returning(task.id)
+        .execution_options(synchronize_session=False)
     )
 
 
 @cache
 def _finish_book() -> ReturningUpdate[tuple[object, ...]]:
     task = LibraryImportTask
-    pending = exists(select(LibraryBookMetadata.book_id).where(
-        LibraryBookMetadata.book_id == task.book_id,
-        LibraryBookMetadata.metadata_pending.is_(True),
-    ))
+    pending = exists(
+        select(LibraryBookMetadata.book_id).where(
+            LibraryBookMetadata.book_id == task.book_id,
+            LibraryBookMetadata.metadata_pending.is_(True),
+        )
+    )
     return (
-        update(task).where(_running_book(), ~pending)
-        .values(state="SUCCEEDED", phase="FINALIZE", finished_at=bindparam("completed_at"), error_summary=None)
+        update(task)
+        .where(_running_book(), ~pending)
+        .values(
+            state="SUCCEEDED",
+            phase="FINALIZE",
+            finished_at=bindparam("completed_at"),
+            error_summary=None,
+        )
         .returning(*_BOOK_FIELDS)
     )
 
@@ -185,7 +232,6 @@ def _finish_book() -> ReturningUpdate[tuple[object, ...]]:
 class SqlAlchemyLibraryImportTaskQueue(
     LibraryImportTaskQueuePort, BookImportTaskQueuePort
 ):
-
     def __init__(self, session: Session) -> None:
         self._session = session
         self._completion = BookImportCompletion(session)
@@ -221,7 +267,9 @@ class SqlAlchemyLibraryImportTaskQueue(
         return "IDENTIFY"
 
     @staticmethod
-    def _book_record(row: LibraryImportTask | Row[tuple[object, ...]]) -> BookImportTaskRecord:
+    def _book_record(
+        row: LibraryImportTask | Row[tuple[object, ...]],
+    ) -> BookImportTaskRecord:
         if (
             row.book_id is None
             or row.source_node_id is None
@@ -299,7 +347,8 @@ class SqlAlchemyLibraryImportTaskQueue(
         task_id = self._session.scalar(
             select(LibraryImportTask.id)
             .where(
-                LibraryImportTask.kind == "IMPORT_BOOK", LibraryImportTask.state == "QUEUED",
+                LibraryImportTask.kind == "IMPORT_BOOK",
+                LibraryImportTask.state == "QUEUED",
                 active_library(LibraryImportTask.library_id.expression),
             )
             .order_by(LibraryImportTask.created_at, LibraryImportTask.id)
@@ -312,17 +361,26 @@ class SqlAlchemyLibraryImportTaskQueue(
     ) -> BookImportTaskRecord | None:
         task = LibraryImportTask
         inputs = self._session.execute(
-            select(task.book_work, task.started_at, task.execution_version)
-            .where(task.id == task_id, task.kind == "IMPORT_BOOK", task.state == "QUEUED")
+            select(task.book_work, task.started_at, task.execution_version).where(
+                task.id == task_id, task.kind == "IMPORT_BOOK", task.state == "QUEUED"
+            )
         ).one_or_none()
         if inputs is None:
             return None
         work = decode_book_work(inputs.book_work or "")
-        if work.is_empty or inputs.started_at is not None or inputs.execution_version is not None:
+        if (
+            work.is_empty
+            or inputs.started_at is not None
+            or inputs.execution_version is not None
+        ):
             raise ValueError("BOOK_TASK_ALREADY_ATTEMPTED")
         row = self._session.execute(
             _claim_book(),
-            {"claimed_id": task_id, "claimed_phase": self._book_phase(work), "claimed_at": started_at},
+            {
+                "claimed_id": task_id,
+                "claimed_phase": self._book_phase(work),
+                "claimed_at": started_at,
+            },
         ).one_or_none()
         if row is None:
             return None
@@ -332,7 +390,9 @@ class SqlAlchemyLibraryImportTaskQueue(
 
     def get_book_task(self, task_id: str) -> BookImportTaskRecord | None:
         row = self._session.execute(
-            select(*_BOOK_FIELDS).where(LibraryImportTask.id == task_id, LibraryImportTask.kind == "IMPORT_BOOK")
+            select(*_BOOK_FIELDS).where(
+                LibraryImportTask.id == task_id, LibraryImportTask.kind == "IMPORT_BOOK"
+            )
         ).one_or_none()
         return self._book_record(row) if row is not None else None
 
@@ -341,26 +401,36 @@ class SqlAlchemyLibraryImportTaskQueue(
             select(LibrarySourceNode.relative_path, LibraryImportScanGap.scopes)
             .select_from(LibraryBook)
             .join(LibrarySourceNode, LibrarySourceNode.id == LibraryBook.source_node_id)
-            .outerjoin(LibraryImportScanGap, LibraryImportScanGap.library_id == LibraryBook.library_id)
-            .where(LibraryBook.id == book_id, active_library(LibraryBook.library_id.expression))
+            .outerjoin(
+                LibraryImportScanGap,
+                LibraryImportScanGap.library_id == LibraryBook.library_id,
+            )
+            .where(
+                LibraryBook.id == book_id,
+                active_library(LibraryBook.library_id.expression),
+            )
         ).one_or_none()
         if row is None:
             return True
         path, scopes = row
         return any(
-            scope_covers_path(scope, path) for scope in (decode_scan_scopes(scopes) or ())
+            scope_covers_path(scope, path)
+            for scope in (decode_scan_scopes(scopes) or ())
         )
 
     def book_identification_complete(self, book_id: str) -> bool:
-        return self._session.scalar(
-            select(LibraryBookMetadata.book_id).where(
-                LibraryBookMetadata.book_id == book_id,
-                LibraryBookMetadata.metadata_pending.is_(False),
-                LibraryBookMetadata.metadata_state == "COMPLETED",
-                LibraryBookMetadata.processed_revision
-                == LibraryBookMetadata.import_revision,
+        return (
+            self._session.scalar(
+                select(LibraryBookMetadata.book_id).where(
+                    LibraryBookMetadata.book_id == book_id,
+                    LibraryBookMetadata.metadata_pending.is_(False),
+                    LibraryBookMetadata.metadata_state == "COMPLETED",
+                    LibraryBookMetadata.processed_revision
+                    == LibraryBookMetadata.import_revision,
+                )
             )
-        ) is not None
+            is not None
+        )
 
     def book_run_is_current(
         self,
@@ -370,10 +440,13 @@ class SqlAlchemyLibraryImportTaskQueue(
         require_latest_request: bool = False,
         for_update: bool = True,
     ) -> bool:
-        return self._session.scalar(
-            _check_book_run(require_latest_request, for_update),
-            {"task_id": task_id, "expected_version": execution_version},
-        ) is not None
+        return (
+            self._session.scalar(
+                _check_book_run(require_latest_request, for_update),
+                {"task_id": task_id, "expected_version": execution_version},
+            )
+            is not None
+        )
 
     def advance_book_resource_cursor(
         self, task_id: str, *, execution_version: int, resource_id: str
@@ -429,15 +502,25 @@ class SqlAlchemyLibraryImportTaskQueue(
         return advanced is not None
 
     def advance_directory_member_cursor(
-        self, task_id: str, *, execution_version: int,
-        resource_id: str, member_id: str,
+        self,
+        task_id: str,
+        *,
+        execution_version: int,
+        resource_id: str,
+        member_id: str,
     ) -> bool:
         row = self._session.get(LibraryImportTask, task_id, populate_existing=True)
         if (
-            row is None or row.kind != "IMPORT_BOOK" or row.state != "RUNNING"
-            or row.phase != "RESOURCES" or row.execution_version != execution_version
+            row is None
+            or row.kind != "IMPORT_BOOK"
+            or row.state != "RUNNING"
+            or row.phase != "RESOURCES"
+            or row.execution_version != execution_version
             or (row.directory_resource_id not in (None, resource_id))
-            or (row.directory_member_cursor is not None and member_id <= row.directory_member_cursor)
+            or (
+                row.directory_member_cursor is not None
+                and member_id <= row.directory_member_cursor
+            )
         ):
             return False
         advanced = self._session.scalar(
@@ -446,21 +529,31 @@ class SqlAlchemyLibraryImportTaskQueue(
                 LibraryImportTask.id == task_id,
                 LibraryImportTask.state == "RUNNING",
                 LibraryImportTask.execution_version == execution_version,
-                LibraryImportTask.directory_member_cursor == row.directory_member_cursor,
+                LibraryImportTask.directory_member_cursor
+                == row.directory_member_cursor,
             )
-            .values(directory_resource_id=resource_id, directory_member_cursor=member_id)
+            .values(
+                directory_resource_id=resource_id, directory_member_cursor=member_id
+            )
             .returning(LibraryImportTask.id)
         )
         return advanced is not None
 
     def advance_directory_cover_cursor(
-        self, task_id: str, *, execution_version: int,
-        resource_id: str, asset_id: str,
+        self,
+        task_id: str,
+        *,
+        execution_version: int,
+        resource_id: str,
+        asset_id: str,
     ) -> bool:
         row = self._session.get(LibraryImportTask, task_id, populate_existing=True)
         if (
-            row is None or row.kind != "IMPORT_BOOK" or row.state != "RUNNING"
-            or row.phase != "RESOURCES" or row.execution_version != execution_version
+            row is None
+            or row.kind != "IMPORT_BOOK"
+            or row.state != "RUNNING"
+            or row.phase != "RESOURCES"
+            or row.execution_version != execution_version
             or row.directory_resource_id != resource_id
         ):
             return False
@@ -504,14 +597,20 @@ class SqlAlchemyLibraryImportTaskQueue(
         self, task_id: str, *, execution_version: int, finished_at: datetime
     ) -> BookImportTaskRecord | None:
         params = {"task_id": task_id, "expected_version": execution_version}
-        row = self._session.execute(_finish_book(), {**params, "completed_at": finished_at}).one_or_none()
+        row = self._session.execute(
+            _finish_book(), {**params, "completed_at": finished_at}
+        ).one_or_none()
         if row is not None:
             return self._book_record(row)
         # Only a rejected transition needs to distinguish stale work from a
         # current task whose metadata is still pending.
         if self._session.scalar(
-            select(LibraryBookMetadata.metadata_pending).select_from(LibraryImportTask)
-            .join(LibraryBookMetadata, LibraryBookMetadata.book_id == LibraryImportTask.book_id)
+            select(LibraryBookMetadata.metadata_pending)
+            .select_from(LibraryImportTask)
+            .join(
+                LibraryBookMetadata,
+                LibraryBookMetadata.book_id == LibraryImportTask.book_id,
+            )
             .where(_running_book()),
             params,
         ):
@@ -531,7 +630,9 @@ class SqlAlchemyLibraryImportTaskQueue(
             raise ValueError("EMPTY_BOOK_FAILURE")
         row = self._session.get(LibraryImportTask, task_id)
         if (
-            row is None or row.kind != "IMPORT_BOOK" or row.state != "RUNNING"
+            row is None
+            or row.kind != "IMPORT_BOOK"
+            or row.state != "RUNNING"
             or row.execution_version != execution_version
         ):
             return None
@@ -551,8 +652,7 @@ class SqlAlchemyLibraryImportTaskQueue(
                 LibraryImportTask.state == "RUNNING",
                 LibraryImportTask.execution_version == execution_version,
             )
-            .values(state="FAILED", finished_at=failed_at,
-                    error_summary=error_summary)
+            .values(state="FAILED", finished_at=failed_at, error_summary=error_summary)
             .returning(LibraryImportTask.id)
         )
         if failed is None:
@@ -579,7 +679,9 @@ class SqlAlchemyLibraryImportTaskQueue(
                 raise LookupError(task_id)
             book_id = resource.book_id
         if book_id is None and previous.superseded_by_task_id is not None:
-            historical = self._session.get(LibraryImportTask, previous.superseded_by_task_id)
+            historical = self._session.get(
+                LibraryImportTask, previous.superseded_by_task_id
+            )
             book_id = None if historical is None else historical.book_id
         if book_id is None:
             return None
@@ -590,7 +692,8 @@ class SqlAlchemyLibraryImportTaskQueue(
             if previous.resource_id is None:
                 raise ValueError("FORCE_REQUIRES_RESOURCE_TASK")
             work = BookWork(
-                resource_ids=(previous.resource_id,), reasons=("FORCE_REIMPORT",),
+                resource_ids=(previous.resource_id,),
+                reasons=("FORCE_REIMPORT",),
             )
         elif previous.kind == "IMPORT_BOOK":
             work = decode_book_work(previous.book_work or "")
@@ -601,7 +704,9 @@ class SqlAlchemyLibraryImportTaskQueue(
         else:
             work = BookWork(identify=True)
         task = self.request_book_work(
-            book_id=book_id, work=work, requested_at=continued_at,
+            book_id=book_id,
+            work=work,
+            requested_at=continued_at,
         )
         return task, True
 
@@ -667,12 +772,16 @@ class SqlAlchemyLibraryImportTaskQueue(
         return self._to_record(row)
 
     def has_active_tasks(self, library_id: str) -> bool:
-        return bool(self._session.scalar(
-            select(exists().where(
-                LibraryImportTask.library_id == library_id,
-                LibraryImportTask.state.in_(("QUEUED", "RUNNING")),
-            ))
-        ))
+        return bool(
+            self._session.scalar(
+                select(
+                    exists().where(
+                        LibraryImportTask.library_id == library_id,
+                        LibraryImportTask.state.in_(("QUEUED", "RUNNING")),
+                    )
+                )
+            )
+        )
 
     def request_library_scan(
         self,
@@ -766,11 +875,13 @@ class SqlAlchemyLibraryImportTaskQueue(
         book_task = self.request_book_work(
             book_id=resource.book_id,
             work=BookWork(
-                resource_ids=None if self._discovery_owner is not None else (resource_id,),
+                resource_ids=None
+                if self._discovery_owner is not None
+                else (resource_id,),
                 identify=self._discovery_owner is not None,
-                reasons=("FORCE_REIMPORT",) if force else (
-                    ("FILENAME_TEMPLATE",) if filename_only else ()
-                ),
+                reasons=("FORCE_REIMPORT",)
+                if force
+                else (("FILENAME_TEMPLATE",) if filename_only else ()),
             ),
             requested_at=datetime.now(UTC),
         )
@@ -781,23 +892,35 @@ class SqlAlchemyLibraryImportTaskQueue(
             raise RuntimeError("BOOK_TASK_DISAPPEARED")
         return self._to_record(row)
 
-    def next_queued(self, *, started_at: datetime | None = None) -> LibraryImportTaskRecord | None:
+    def next_queued(
+        self, *, started_at: datetime | None = None
+    ) -> LibraryImportTaskRecord | None:
         """Select the oldest not-yet-started import, regardless of kind."""
         row = self._session.scalar(_next_queued())
         return self._to_record(row) if row is not None else None
 
     def get_task(self, task_id: str) -> LibraryImportTaskRecord | None:
         row = self._session.get(LibraryImportTask, task_id, populate_existing=True)
-        return None if row is None or not library_is_active(self._session, row.library_id) else self._to_record(row)
+        return (
+            None
+            if row is None or not library_is_active(self._session, row.library_id)
+            else self._to_record(row)
+        )
 
     def lock_task_if_current(self, task_id: str) -> bool:
         # Result transactions serialize with removal before changing the graph.
-        return self._session.scalar(
-            update(LibraryImportTask).where(
-                LibraryImportTask.id == task_id,
-                active_library(LibraryImportTask.library_id.expression),
-            ).values(state=LibraryImportTask.state).returning(LibraryImportTask.id)
-        ) is not None
+        return (
+            self._session.scalar(
+                update(LibraryImportTask)
+                .where(
+                    LibraryImportTask.id == task_id,
+                    active_library(LibraryImportTask.library_id.expression),
+                )
+                .values(state=LibraryImportTask.state)
+                .returning(LibraryImportTask.id)
+            )
+            is not None
+        )
 
     def mark_running(self, task_id: str, *, started_at: datetime) -> None:
         row = self._session.get(LibraryImportTask, task_id)
@@ -831,7 +954,9 @@ class SqlAlchemyLibraryImportTaskQueue(
     def mark_succeeded(self, task_id: str, *, finished_at: datetime) -> None:
         changed = self._session.scalar(
             update(LibraryImportTask)
-            .where(LibraryImportTask.id == task_id, LibraryImportTask.state == "RUNNING")
+            .where(
+                LibraryImportTask.id == task_id, LibraryImportTask.state == "RUNNING"
+            )
             .values(state="SUCCEEDED", finished_at=finished_at, error_summary=None)
             .returning(LibraryImportTask.id)
         )
@@ -848,13 +973,19 @@ class SqlAlchemyLibraryImportTaskQueue(
         row = self._session.get(LibraryImportTask, task_id)
         if row is None or row.state != "RUNNING":
             raise ValueError("IMPORT_TASK_NOT_RUNNING")
-        if row.kind in {"SCAN_LIBRARY", "CONTINUE_SOURCE"} and not row.scan_round_started:
+        if (
+            row.kind in {"SCAN_LIBRARY", "CONTINUE_SOURCE"}
+            and not row.scan_round_started
+        ):
             self._record_gaps_for_task(row)
         changed = self._session.scalar(
             update(LibraryImportTask)
-            .where(LibraryImportTask.id == task_id, LibraryImportTask.state == "RUNNING")
-            .values(state="FAILED", finished_at=finished_at,
-                    error_summary=error_summary)
+            .where(
+                LibraryImportTask.id == task_id, LibraryImportTask.state == "RUNNING"
+            )
+            .values(
+                state="FAILED", finished_at=finished_at, error_summary=error_summary
+            )
             .returning(LibraryImportTask.id)
         )
         if changed is None:
@@ -864,23 +995,34 @@ class SqlAlchemyLibraryImportTaskQueue(
     def fail_interrupted_tasks_on_startup(self, *, finished_at: datetime) -> int:
         running = self._session.scalars(
             select(LibraryImportTask).where(
-                LibraryImportTask.state == "RUNNING", active_library(LibraryImportTask.library_id.expression),
+                LibraryImportTask.state == "RUNNING",
+                active_library(LibraryImportTask.library_id.expression),
             )
         ).all()
         for task in running:
             record_exception(
-                logging.getLogger(__name__), "import.task_interrupted",
+                logging.getLogger(__name__),
+                "import.task_interrupted",
                 ImportTaskInterrupted(
                     "Startup observed a persisted RUNNING task without its executor"
                 ),
             )
-            if task.kind in {"SCAN_LIBRARY", "CONTINUE_SOURCE"} and not task.scan_round_started:
+            if (
+                task.kind in {"SCAN_LIBRARY", "CONTINUE_SOURCE"}
+                and not task.scan_round_started
+            ):
                 self._record_gaps_for_task(task)
         result = self._session.execute(
             update(LibraryImportTask)
-            .where(LibraryImportTask.state == "RUNNING", active_library(LibraryImportTask.library_id.expression))
-            .values(state="FAILED", error_summary=WORKER_INTERRUPTED,
-                    finished_at=finished_at)
+            .where(
+                LibraryImportTask.state == "RUNNING",
+                active_library(LibraryImportTask.library_id.expression),
+            )
+            .values(
+                state="FAILED",
+                error_summary=WORKER_INTERRUPTED,
+                finished_at=finished_at,
+            )
         )
         return int(getattr(result, "rowcount", 0) or 0)
 
@@ -924,7 +1066,11 @@ class SqlAlchemyLibraryImportTaskQueue(
         incomplete_scopes = merge_scan_scopes((), incomplete) or ()
         if task_id is not None:
             task = self._session.get(LibraryImportTask, task_id)
-            if task is not None and task.kind in {"SCAN_LIBRARY", "CONTINUE_SOURCE"} and task.state == "RUNNING":
+            if (
+                task is not None
+                and task.kind in {"SCAN_LIBRARY", "CONTINUE_SOURCE"}
+                and task.state == "RUNNING"
+            ):
                 task.scan_round_started = True
         if resolved_scopes:
             clear_scan_gaps(self._session, library_id, resolved_scopes)

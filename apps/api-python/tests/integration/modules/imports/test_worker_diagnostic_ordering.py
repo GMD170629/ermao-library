@@ -40,7 +40,10 @@ class _OrderHandler(logging.Handler):
         self._order = order
 
     def emit(self, record: logging.LogRecord) -> None:
-        if "RuntimeError: scan failure under business write lock" in record.getMessage():
+        if (
+            "RuntimeError: scan failure under business write lock"
+            in record.getMessage()
+        ):
             self._order.append("log")
 
 
@@ -94,7 +97,9 @@ class _LockingScan:
 
     def execute_library(self, *_args, **_kwargs):
         self._session.execute(
-            insert(SystemSetting).values(key="business-lock", value=encode_setting_value("held"))
+            insert(SystemSetting).values(
+                key="business-lock", value=encode_setting_value("held")
+            )
         )
         raise RuntimeError("scan failure under business write lock")
 
@@ -122,7 +127,9 @@ def _engines(tmp_path: Path) -> tuple[Engine, Engine]:
     return business_engine, recorder_engine
 
 
-def test_worker_prepares_then_rolls_back_then_persists(tmp_path: Path, monkeypatch) -> None:
+def test_worker_prepares_then_rolls_back_then_persists(
+    tmp_path: Path, monkeypatch
+) -> None:
     business_engine, recorder_engine = _engines(tmp_path)
     business_factory = sessionmaker(
         bind=business_engine,
@@ -141,10 +148,13 @@ def test_worker_prepares_then_rolls_back_then_persists(tmp_path: Path, monkeypat
     event.listen(business, "after_rollback", lambda _session: order.append("rollback"))
 
     from app.modules.system.infrastructure import log_files
+
     append = log_files.append_log_event
+
     def capture_append(row):
         order.append("append_file")
         return append(row)
+
     monkeypatch.setattr(log_files, "append_log_event", capture_append)
     pipeline_logger = logging.getLogger("ermao.exceptions")
     handler = _OrderHandler(order)
@@ -187,12 +197,13 @@ def test_worker_prepares_then_rolls_back_then_persists(tmp_path: Path, monkeypat
 
     recorder = recorder_factory()
     try:
-        persisted = [row for row in log_records() if row.source == 'import']
+        persisted = [row for row in log_records() if row.source == "import"]
         assert len(persisted) == 1
         assert not hasattr(persisted[0], "target_id")
-        assert "scan failure under business write lock" in persisted[
-            0
-        ].metadata_json["diagnostics"]["traceback"]
+        assert (
+            "scan failure under business write lock"
+            in persisted[0].metadata_json["diagnostics"]["traceback"]
+        )
     finally:
         recorder.close()
         business_engine.dispose()
@@ -200,7 +211,9 @@ def test_worker_prepares_then_rolls_back_then_persists(tmp_path: Path, monkeypat
 
 
 @pytest.mark.parametrize("finish", ["commit", "rollback", "release"])
-def test_scan_batches_flush_only_after_transaction_release(tmp_path, monkeypatch, finish):
+def test_scan_batches_flush_only_after_transaction_release(
+    tmp_path, monkeypatch, finish
+):
     from app.modules.system.infrastructure import log_files
 
     business_engine, recorder_engine = _engines(tmp_path)
@@ -221,7 +234,9 @@ def test_scan_batches_flush_only_after_transaction_release(tmp_path, monkeypatch
                 if finish == "release":
                     business.execute(select(SystemSetting.key))
                     for _ in range(20):
-                        capture_exception(FileNotFoundError("optional.opf"), level="debug")
+                        capture_exception(
+                            FileNotFoundError("optional.opf"), level="debug"
+                        )
                     assert len(pending) == 20
                     uow.release_before_io()
                 else:
@@ -229,7 +244,9 @@ def test_scan_batches_flush_only_after_transaction_release(tmp_path, monkeypatch
                         with uow.transaction():
                             business.execute(select(SystemSetting.key))
                             for _ in range(20):
-                                capture_exception(FileNotFoundError("optional.opf"), level="debug")
+                                capture_exception(
+                                    FileNotFoundError("optional.opf"), level="debug"
+                                )
                             assert len(pending) == 20
                             if finish == "rollback":
                                 raise ValueError("batch failure")
@@ -245,7 +262,9 @@ def test_scan_batches_flush_only_after_transaction_release(tmp_path, monkeypatch
         recorder_engine.dispose()
 
 
-def test_failed_rollback_keeps_diagnostics_until_recovery_releases_transaction(tmp_path, monkeypatch):
+def test_failed_rollback_keeps_diagnostics_until_recovery_releases_transaction(
+    tmp_path, monkeypatch
+):
     from app.modules.system.infrastructure import log_files
 
     business_engine, recorder_engine = _engines(tmp_path)
@@ -266,7 +285,10 @@ def test_failed_rollback_keeps_diagnostics_until_recovery_releases_transaction(t
     monkeypatch.setattr(business, "rollback", broken_rollback)
     try:
         with deferred_exception_persistence() as pending:
-            with pytest.raises(OSError, match="rollback unavailable") as failure, uow.transaction():
+            with (
+                pytest.raises(OSError, match="rollback unavailable") as failure,
+                uow.transaction(),
+            ):
                 business.execute(select(SystemSetting.key))
                 raise ValueError("original failure")
             assert isinstance(failure.value.__cause__, ValueError)

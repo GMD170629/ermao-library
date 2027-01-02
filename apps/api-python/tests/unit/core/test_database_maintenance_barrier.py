@@ -44,12 +44,9 @@ def test_restore_barrier_waits_for_writers_and_keeps_reads_available(
 
     with database_restore_barrier(database_path, timeout_seconds=0.05):
         with Session(engine) as reader:
-            assert (
-                reader.scalar(
-                    select(SystemSetting.value).where(SystemSetting.key == "systemName")
-                )
-                == encode_setting_value("Shuku")
-            )
+            assert reader.scalar(
+                select(SystemSetting.value).where(SystemSetting.key == "systemName")
+            ) == encode_setting_value("Shuku")
 
         with (
             Session(engine) as blocked_writer,
@@ -72,10 +69,7 @@ def test_restore_barrier_waits_for_writers_and_keeps_reads_available(
                 restore.commit()
 
     with Session(engine) as verify:
-        assert (
-            verify.scalar(
-                select(SystemSetting.value).where(SystemSetting.key == "systemName")
-            )
-            == encode_setting_value("restored")
-        )
+        assert verify.scalar(
+            select(SystemSetting.value).where(SystemSetting.key == "systemName")
+        ) == encode_setting_value("restored")
     engine.dispose()

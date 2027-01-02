@@ -18,11 +18,14 @@ def test_upgrade_creates_no_grants_and_is_reentrant(tmp_path):
         command.upgrade(config, "0020_recheck_scan_gaps")
         with Session(engine) as db:
             db.execute(
-                sa.Table("User", sa.MetaData(), autoload_with=engine).insert().values(
+                sa.Table("User", sa.MetaData(), autoload_with=engine)
+                .insert()
+                .values(
                     id="existing",
                     email="existing@test.invalid",
                     name="Existing",
-                    passwordHash="unused", updatedAt=datetime.now(UTC),
+                    passwordHash="unused",
+                    updatedAt=datetime.now(UTC),
                 )
             )
             db.commit()
@@ -135,7 +138,16 @@ def test_six_capabilities_reset_preserves_credentials_and_history(tmp_path):
                     expiresAt=0,
                 )
             )
-            connection.execute(receipts.insert().values(grantId="retained", requestId="historical", tool="update_metadata", fingerprint="f"*64, createdAt=42, result={"updated":1}))
+            connection.execute(
+                receipts.insert().values(
+                    grantId="retained",
+                    requestId="historical",
+                    tool="update_metadata",
+                    fingerprint="f" * 64,
+                    createdAt=42,
+                    result={"updated": 1},
+                )
+            )
             connection.execute(
                 settings.insert().values(
                     key="automation.mcp",
@@ -162,7 +174,9 @@ def test_six_capabilities_reset_preserves_credentials_and_history(tmp_path):
             assert grant["libraryScope"] == "all" and grant["libraryIds"] == []
             assert grant["createdAt"] == 42 and grant["expiresAt"] == 0
             assert grant["scopes"] == ["system:read"]
-            assert connection.execute(sa.select(receipts.c.result)).scalar_one() == {"updated":1}
+            assert connection.execute(sa.select(receipts.c.result)).scalar_one() == {
+                "updated": 1
+            }
             assert "writebackTargets" not in grant and "allowCrossLibrary" not in grant
             value = json.loads(
                 connection.execute(

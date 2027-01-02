@@ -306,7 +306,11 @@ def login(
     user_status = user.status if user is not None else None
     user_id = user.id if user is not None else None
     release_read_transaction(db)
-    if user is None or password_hash is None or not verify_password(payload.password, password_hash):
+    if (
+        user is None
+        or password_hash is None
+        or not verify_password(payload.password, password_hash)
+    ):
         raise BasicUnauthorizedError(MessageError(message="账号或密码不正确"))
     if user_status != "active":
         raise AccountDisabledError(
@@ -592,7 +596,9 @@ async def upload_avatar(
         except OSError as cleanup_error:
             capture_exception(cleanup_error, persist=False)
             record_exception(
-                logging.getLogger(__name__), "auth.avatar_cleanup_failed", cleanup_error,
+                logging.getLogger(__name__),
+                "auth.avatar_cleanup_failed",
+                cleanup_error,
             )
         if isinstance(exc, OperationalError):
             _raise_avatar_update_deferred(exc)

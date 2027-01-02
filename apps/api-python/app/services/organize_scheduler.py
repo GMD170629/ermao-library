@@ -433,9 +433,7 @@ class OrganizerScheduler:
             self._thread.join()
 
     def _process_iteration(self) -> bool:
-        with exception_diagnostic_boundary(
-            LOGGER, "organize.iteration_failed"
-        ):
+        with exception_diagnostic_boundary(LOGGER, "organize.iteration_failed"):
             for attempt in range(len(DATABASE_BUSY_RETRY_DELAYS_SECONDS) + 1):
                 if attempt and self._stop.wait(
                     DATABASE_BUSY_RETRY_DELAYS_SECONDS[attempt - 1]

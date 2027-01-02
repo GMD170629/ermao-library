@@ -87,7 +87,6 @@ def test_provider_failure_result_has_real_runtime_and_event_cause(
         with exception_diagnostic_boundary(
             providers.LOGGER,
             "provider.request_failed",
-
         ):
             result, provider = providers.test_metadata_provider(db, "douban")
             db.close()
@@ -95,7 +94,12 @@ def test_provider_failure_result_has_real_runtime_and_event_cause(
     assert result["ok"] is False
     assert provider["lastTestStatus"] == "failed"
     with factory() as _observer:
-        rows = [row for row in log_records() if row.action == 'services.metadata_provider_registry.test_metadata_provider.failed']
+        rows = [
+            row
+            for row in log_records()
+            if row.action
+            == "services.metadata_provider_registry.test_metadata_provider.failed"
+        ]
         assert len(rows) == 1
         row = rows[0]
         assert "diagnosticId" not in result
@@ -115,7 +119,10 @@ def test_provider_failure_result_has_real_runtime_and_event_cause(
     assert "private-response-body" not in serialized + caplog.text
 
 
-@pytest.mark.parametrize(("locale", "message"), [("zh-CN", "连接测试失败"), ("en-US", "Provider test failed")])
+@pytest.mark.parametrize(
+    ("locale", "message"),
+    [("zh-CN", "连接测试失败"), ("en-US", "Provider test failed")],
+)
 def test_failed_provider_result_without_exception_records_only_observed_reason(
     provider_database, monkeypatch, caplog, locale, message
 ):
@@ -129,7 +136,13 @@ def test_failed_provider_result_without_exception_records_only_observed_reason(
     assert result["ok"] is False
     assert result["message"] == message
     with factory() as _observer:
-        row = one_log([row for row in log_records() if row.action == 'metadata_provider.test_rejected'])
+        row = one_log(
+            [
+                row
+                for row in log_records()
+                if row.action == "metadata_provider.test_rejected"
+            ]
+        )
         facts = row.metadata_json["diagnostics"]
         assert "diagnosticId" not in result
         assert facts["causeStatus"] == "NOT_PROVIDED"

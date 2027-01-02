@@ -271,7 +271,11 @@ class ResourceReaderV5Service:
         )
 
     def _replay(
-        self, command: SaveProgressV5Command, request_hash: str, *, race: bool = False,
+        self,
+        command: SaveProgressV5Command,
+        request_hash: str,
+        *,
+        race: bool = False,
     ) -> SaveProgressV5Result | None:
         repeated = self._repository.get_v5_mutation(
             command.user_id, command.resource_id, command.mutation_id
@@ -297,7 +301,9 @@ class ResourceReaderV5Service:
                 "reader_v5_progress_accepted",
                 extra={
                     "event": "reader_v5_progress_accepted",
-                    "outcome": "idempotent_race_replay" if race else "idempotent_replay",
+                    "outcome": "idempotent_race_replay"
+                    if race
+                    else "idempotent_replay",
                     "resource_id": command.resource_id,
                     "mutation_id": command.mutation_id,
                     "accepted_revision": repeated.accepted_revision,

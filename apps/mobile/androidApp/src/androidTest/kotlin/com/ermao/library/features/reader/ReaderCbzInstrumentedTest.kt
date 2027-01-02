@@ -217,7 +217,9 @@ class ReaderCbzInstrumentedTest {
             compose.waitUntil(5_000) { traditional.isDisplayed() }
             traditional.performClick()
             compose.onNodeWithText(context.getString(R.string.reader_comic_text_translate)).performScrollTo().performClick()
-            compose.onNodeWithText(context.getString(R.string.reader_comic_text_external)).performScrollTo().assertIsDisplayed()
+            val external = compose.onNodeWithText(context.getString(R.string.reader_comic_text_external))
+            external.performScrollTo().assertIsDisplayed()
+            external.performTouchInput { swipe(center, center.copy(y = -height * 4f), 300) }
             compose.onNodeWithText(context.getString(R.string.reader_comic_text_browser)).performScrollTo().assertIsDisplayed()
         }
     }
@@ -609,8 +611,10 @@ class ReaderCbzInstrumentedTest {
                 compose.mainClock.advanceTimeBy(600)
                 scenario.onActivity {
                     val controller = checkNotNull(it.controllerForTesting)
-                    assertEquals(ReaderReadingMode.ContinuousScroll, controller.preferences.value.comic.flow)
-                    assertEquals(AutoReading.Running, (controller as ComicPageActions).automatic.state.value)
+                    assertEquals(ReaderReadingMode.Paged, controller.preferences.value.comic.flow)
+                    val playback = (controller as ComicPageActions).automatic
+                    assertEquals(true, playback.scrolling)
+                    assertEquals(AutoReading.Running, playback.state.value)
                 }
                 compose.onNodeWithTag("reader-auto-stop").assertIsDisplayed().performClick()
                 compose.mainClock.advanceTimeBy(100)
@@ -618,6 +622,11 @@ class ReaderCbzInstrumentedTest {
                 compose.mainClock.autoAdvance = true
             }
             compose.onNodeWithTag("reader-auto-bar").assertDoesNotExist()
+            scenario.onActivity {
+                val controller = checkNotNull(it.controllerForTesting)
+                assertEquals(ReaderReadingMode.Paged, controller.preferences.value.comic.flow)
+                assertEquals(null, (controller as ComicPageActions).automatic.scrolling)
+            }
         }
     }
 

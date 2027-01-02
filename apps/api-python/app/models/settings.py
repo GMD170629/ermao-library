@@ -39,7 +39,9 @@ def db_timestamp() -> datetime:
 class SystemSetting(Base):
     __tablename__ = "SystemSetting"
     __table_args__ = (
-        CheckConstraint(func.json_valid(column("value")), name="SystemSetting_value_json"),
+        CheckConstraint(
+            func.json_valid(column("value")), name="SystemSetting_value_json"
+        ),
     )
 
     key: Mapped[str] = mapped_column(String(191), primary_key=True)

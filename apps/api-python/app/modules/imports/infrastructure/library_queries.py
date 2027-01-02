@@ -52,7 +52,9 @@ def _library_view(row: Library) -> dict[str, object]:
     }
 
 
-def _library_display_order() -> tuple[ColumnElement[int], ColumnElement[datetime], ColumnElement[str]]:
+def _library_display_order() -> tuple[
+    ColumnElement[int], ColumnElement[datetime], ColumnElement[str]
+]:
     return (
         Library.sort_order.asc(),
         Library.created_at.desc(),
@@ -61,7 +63,11 @@ def _library_display_order() -> tuple[ColumnElement[int], ColumnElement[datetime
 
 
 def list_libraries(db: Session) -> list[dict[str, object]]:
-    rows = db.scalars(select(Library).where(Library.deletion_requested_at.is_(None)).order_by(*_library_display_order())).all()
+    rows = db.scalars(
+        select(Library)
+        .where(Library.deletion_requested_at.is_(None))
+        .order_by(*_library_display_order())
+    ).all()
     return [_library_view(row) for row in rows]
 
 
@@ -85,7 +91,11 @@ def list_library_root_paths(db: Session) -> tuple[str, ...]:
 
 def get_library(db: Session, library_id: str) -> dict[str, object] | None:
     row = db.get(Library, library_id)
-    return None if row is None or row.deletion_requested_at is not None else _library_view(row)
+    return (
+        None
+        if row is None or row.deletion_requested_at is not None
+        else _library_view(row)
+    )
 
 
 def get_library_by_root_path(
@@ -125,15 +135,27 @@ def library_id_for_path(db: Session, target: Path) -> str | None:
         resolved_target = target.expanduser().resolve()
     except OSError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.library_queries.library_id_for_path.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.imports.infrastructure.library_queries.library_id_for_path.failed",
+            error,
+        )
         return None
-    for row in db.scalars(select(Library).where(Library.enabled.is_(True) & Library.deletion_requested_at.is_(None))).all():
+    for row in db.scalars(
+        select(Library).where(
+            Library.enabled.is_(True) & Library.deletion_requested_at.is_(None)
+        )
+    ).all():
         try:
             root = Path(row.root_path).expanduser().resolve()
             resolved_target.relative_to(root)
         except (OSError, ValueError) as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.library_queries.library_id_for_path.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.imports.infrastructure.library_queries.library_id_for_path.failed",
+                error,
+            )
             continue
         return row.id
     return None

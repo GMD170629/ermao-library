@@ -150,17 +150,29 @@ class WifiSession(Base):
     )
     id: Mapped[str] = mapped_column(String(191), primary_key=True, default=cuid)
     token_hash: Mapped[str] = mapped_column("tokenHash", String(64), unique=True)
-    actor_id: Mapped[str] = mapped_column("actorId", ForeignKey("User.id", ondelete="CASCADE"))
-    library_id: Mapped[str] = mapped_column("libraryId", ForeignKey("Library.id", ondelete="CASCADE"))
+    actor_id: Mapped[str] = mapped_column(
+        "actorId", ForeignKey("User.id", ondelete="CASCADE")
+    )
+    library_id: Mapped[str] = mapped_column(
+        "libraryId", ForeignKey("Library.id", ondelete="CASCADE")
+    )
     directory: Mapped[str] = mapped_column(Text)
     device: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column("createdAt", TimestampMilliseconds(), default=db_timestamp)
-    last_seen_at: Mapped[datetime | None] = mapped_column("lastSeenAt", TimestampMilliseconds())
-    ended_at: Mapped[datetime | None] = mapped_column("endedAt", TimestampMilliseconds())
+    created_at: Mapped[datetime] = mapped_column(
+        "createdAt", TimestampMilliseconds(), default=db_timestamp
+    )
+    last_seen_at: Mapped[datetime | None] = mapped_column(
+        "lastSeenAt", TimestampMilliseconds()
+    )
+    ended_at: Mapped[datetime | None] = mapped_column(
+        "endedAt", TimestampMilliseconds()
+    )
 
 
 class DownloadTask(Base):
-    wifi_session_id: Mapped[str | None] = mapped_column("wifiSessionId", String(191), index=True)
+    wifi_session_id: Mapped[str | None] = mapped_column(
+        "wifiSessionId", String(191), index=True
+    )
     __tablename__ = "DownloadTask"
     actor_id: Mapped[str | None] = mapped_column("actorId", String(191), nullable=True)
     library_id: Mapped[str | None] = mapped_column(

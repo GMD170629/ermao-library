@@ -266,6 +266,8 @@ class PackageTests(unittest.TestCase):
         result = subprocess.run(command, capture_output=True, text=True, check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("hash mismatch", result.stderr)
+        # importlib.metadata may omit missing paths. Exercise an actual escape.
+        (self.root / "outside").write_bytes(b"not owned by this environment")
         record.write_text("../../../../outside,,\n")
         result = subprocess.run(command, capture_output=True, text=True, check=False)
         self.assertNotEqual(result.returncode, 0)

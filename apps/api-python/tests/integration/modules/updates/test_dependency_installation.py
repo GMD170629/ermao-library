@@ -539,7 +539,9 @@ def test_code_only_install_does_not_rescan_kept_python(
     assert not (site / "shared/a.py").exists()
 
 
-def test_unwritable_installation_log_does_not_block_real_dependency_install(installed, downloads, monkeypatch):
+def test_unwritable_installation_log_does_not_block_real_dependency_install(
+    installed, downloads, monkeypatch
+):
     p = installed
     prepare.change_target(p)
     (p.seed / "wheels/b-1-py3-none-any.whl").unlink()
@@ -551,9 +553,13 @@ def test_unwritable_installation_log_does_not_block_real_dependency_install(inst
     executor.synchronize_code()
     executor.apply()
     assert executor.result is not None
-    assert subprocess.check_output(
-        [str(executor.python), "-c", "from shared.b import VALUE; print(VALUE)"], text=True
-    ).strip() == "2"
+    assert (
+        subprocess.check_output(
+            [str(executor.python), "-c", "from shared.b import VALUE; print(VALUE)"],
+            text=True,
+        ).strip()
+        == "2"
+    )
 
 
 def test_unrecorded_install_blocks_next_incremental_request(installed, downloads):
@@ -564,6 +570,8 @@ def test_unrecorded_install_blocks_next_incremental_request(installed, downloads
     marker = p.storage / "update-tmp/installation-incomplete"
     marker.write_text('{"target":{"version":"1.0.3"}}')
     with pytest.raises(UpdateError, match="INSTALLATION_RECORD_UNAVAILABLE"):
-        downloads.updates.install(True, "1.0.4", p.reference.sha256, state.summary.plan_sha256)
+        downloads.updates.install(
+            True, "1.0.4", p.reference.sha256, state.summary.plan_sha256
+        )
     assert not (p.storage / "update-tmp/install-request.json").exists()
     assert marker.exists()

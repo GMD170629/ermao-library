@@ -62,7 +62,6 @@ def test_optional_attributes_keep_actual_errno_and_continue(
         exception_diagnostic_boundary(
             logging.getLogger(__name__),
             "attribute.test",
-
         ),
         path.open("r+b") as handle,
     ):
@@ -81,7 +80,9 @@ def test_optional_attributes_keep_actual_errno_and_continue(
     assert "private title" in caplog.text
 
 
-def test_optional_missing_sidecar_still_returns_none_and_records_the_probe(tmp_path, events, caplog):
+def test_optional_missing_sidecar_still_returns_none_and_records_the_probe(
+    tmp_path, events, caplog
+):
     caplog.set_level(logging.DEBUG)
     assert read_optional_file(tmp_path / "missing.opf") is None
     with events() as _db:
@@ -93,6 +94,7 @@ def test_optional_sidecar_io_failure_is_not_missing(
     tmp_path, events, monkeypatch, caplog
 ):
     from app.modules.system.infrastructure.log_files import save_log_settings
+
     save_log_settings(3, "debug")
     original_open = Path.open
 

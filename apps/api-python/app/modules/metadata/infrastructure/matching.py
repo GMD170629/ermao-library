@@ -38,7 +38,11 @@ def candidate_type(candidate: Mapping[str, object]) -> str:
     if candidate.get("source") == "douban":
         return "豆瓣图书条目"
     raw = candidate.get("raw")
-    return str(raw.get("platform") or "未提供细分类型")[:100] if isinstance(raw, dict) else "未提供细分类型"
+    return (
+        str(raw.get("platform") or "未提供细分类型")[:100]
+        if isinstance(raw, dict)
+        else "未提供细分类型"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +55,9 @@ class MetadataMatch:
         self, candidates: Sequence[Mapping[str, object]]
     ) -> tuple[ExternalEntry, ...]:
         """Retain only selected records, in primary/related order, never AI guesses."""
-        if not self.primary_candidate_id or (self.identity and self.identity.needs_review):
+        if not self.primary_candidate_id or (
+            self.identity and self.identity.needs_review
+        ):
             return ()
         indexed = {candidate_key(item): item for item in candidates}
         primary = indexed.get(self.primary_candidate_id)
@@ -62,7 +68,8 @@ class MetadataMatch:
             self.primary_candidate_id,
             (
                 (str(indexed[key]["source"]), str(indexed[key]["id"]))
-                for key in self.related_candidate_ids if key in indexed
+                for key in self.related_candidate_ids
+                if key in indexed
             ),
         )
 
@@ -107,24 +114,36 @@ def load_entry_details(
     config = metadata_provider_runtime_config(db, source)
     if not callable(lookup) or config is None:
         return None
-    base_url = douban_base_url(config) if source == "douban" else config.get("baseUrl", "")
+    base_url = (
+        douban_base_url(config) if source == "douban" else config.get("baseUrl", "")
+    )
     cache_key = f"subject-detail:{base_url}:{identifier}"
     cached = external_metadata_cache_get(db, source, cache_key)
     db.close()
     if cached:
         records = cached.get("candidates", [])
-        if records and records[0].get("id") == identifier and records[0].get("_detailFetched") is True:
+        if (
+            records
+            and records[0].get("id") == identifier
+            and records[0].get("_detailFetched") is True
+        ):
             return dict(records[0])
-    fetched = lookup(identifier, config=config, automatic_request_gate=automatic_request_gate)
+    fetched = lookup(
+        identifier, config=config, automatic_request_gate=automatic_request_gate
+    )
     if not fetched or fetched.get("id") is None or str(fetched["id"]) != identifier:
         raise ValueError(f"{source.upper()}_SUBJECT_DETAIL_UNAVAILABLE")
-    normalized = {key: value for key, value in fetched.items() if value not in (None, "", [])}
+    normalized = {
+        key: value for key, value in fetched.items() if value not in (None, "", [])
+    }
     normalized.update(id=identifier, source=source, _detailFetched=True)
     try:
         external_metadata_cache_put(db, source, cache_key, {"candidates": [normalized]})
     except Exception as error:  # noqa: BLE001 - cache failure must not lose fetched fields.
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "metadata.subject_detail_cache_failed", error)
+        record_exception(
+            logging.getLogger(__name__), "metadata.subject_detail_cache_failed", error
+        )
     return normalized
 
 
@@ -151,7 +170,9 @@ def prepare_matched_metadata(
             return {**item, **fetched} if fetched else item
         except Exception as error:  # noqa: BLE001 - optional detail preserves the search record.
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "metadata.subject_detail_failed", error)
+            record_exception(
+                logging.getLogger(__name__), "metadata.subject_detail_failed", error
+            )
             return {**item, "sourceIssues": ["douban:detail_failed"]}
 
     indexed[match.primary_candidate_id or ""] = detail(primary)
@@ -165,10 +186,18 @@ def prepare_matched_metadata(
         if related is None:
             continue
         # Use tags from the search response without fetching another detail page just for tags.
-        if any(not applied.get(field) and not related.get(field) for field in ("description", "coverUrl")):
+        if any(
+            not applied.get(field) and not related.get(field)
+            for field in ("description", "coverUrl")
+        ):
             indexed[key] = detail(related)
         related_keys.append(key)
-        applied = MetadataMatch(None, match.primary_candidate_id, tuple(related_keys)).application_candidate(list(indexed.values())) or applied
+        applied = (
+            MetadataMatch(
+                None, match.primary_candidate_id, tuple(related_keys)
+            ).application_candidate(list(indexed.values()))
+            or applied
+        )
     return match.application_candidate(list(indexed.values()))
 
 

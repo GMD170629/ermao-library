@@ -336,7 +336,9 @@ def add_shelf_book(
 ) -> None:
     if not shelf_accepts_books(db, shelf_id):
         raise ValueError("COLLECTION_CANNOT_CONTAIN_BOOKS")
-    apply_shelf_links(db, prepare_shelf_additions(links=((shelf_id, book_id),), now=now))
+    apply_shelf_links(
+        db, prepare_shelf_additions(links=((shelf_id, book_id),), now=now)
+    )
 
 
 def prepare_shelf_additions(
@@ -378,13 +380,13 @@ def prepare_shelf_removals(
 ) -> tuple[Delete, ...]:
     return tuple(
         delete(ShelfBook).where(scope, member.in_(chunk))
-        for chunk in sqlite_parameter_chunks(ids, parameters_per_row=1, fixed_parameters=1)
+        for chunk in sqlite_parameter_chunks(
+            ids, parameters_per_row=1, fixed_parameters=1
+        )
     )
 
 
-def apply_shelf_links(
-    db: Session, statements: tuple[Insert | Delete, ...]
-) -> int:
+def apply_shelf_links(db: Session, statements: tuple[Insert | Delete, ...]) -> int:
     updated = 0
     for statement in statements:
         result = db.execute(statement)

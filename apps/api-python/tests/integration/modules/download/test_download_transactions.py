@@ -72,6 +72,7 @@ def _event(task_id: str):
 
 def test_create_download_task_writes_only_business_state(db_session) -> None:
     from app.modules.system.infrastructure.log_files import save_log_settings
+
     save_log_settings(3, "debug")
     _prepare_schema(db_session)
     _seed_book(db_session)
@@ -99,7 +100,16 @@ def test_create_download_task_writes_only_business_state(db_session) -> None:
         )
         == '"/tmp/downloads"'
     )
-    assert next(iter([row.id for row in log_records() if row.source == 'download' and row.action == 'created']), None)
+    assert next(
+        iter(
+            [
+                row.id
+                for row in log_records()
+                if row.source == "download" and row.action == "created"
+            ]
+        ),
+        None,
+    )
 
 
 def test_create_download_task_rolls_back_state_when_event_write_fails(

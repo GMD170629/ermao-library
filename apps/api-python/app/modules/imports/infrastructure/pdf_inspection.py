@@ -21,7 +21,9 @@ def inspect_pdf(path: Path, original_name: str | None = None) -> PdfInspection:
     count: int | None = None
     try:
         with LimitedReader(path) as source:
-            pdf = StrictMetadataPdfReader(source, strict=True, root_object_recovery_limit=0)
+            pdf = StrictMetadataPdfReader(
+                source, strict=True, root_object_recovery_limit=0
+            )
             metadata = read_pdf_embedded_metadata(pdf)
             count = len(pdf.pages)
 
@@ -42,11 +44,22 @@ def inspect_pdf(path: Path, original_name: str | None = None) -> PdfInspection:
                         )
 
             visit(pdf.outline)
-    except (OSError, ValueError, PdfReadError, KeyError, TypeError, RecursionError) as error:
+    except (
+        OSError,
+        ValueError,
+        PdfReadError,
+        KeyError,
+        TypeError,
+        RecursionError,
+    ) as error:
         # Optional metadata inspection cannot turn a readable file into a
         # failed import. Actual reader errors remain owned by the reader.
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.pdf_inspection.inspect_pdf.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.imports.infrastructure.pdf_inspection.inspect_pdf.failed",
+            error,
+        )
     return PdfInspection(
         embedded_metadata=metadata or PublicationMetadata(),
         fallback_title=Path(original_name or path.name).stem,

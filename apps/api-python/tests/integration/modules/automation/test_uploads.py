@@ -290,7 +290,12 @@ def test_failure_after_publish_is_not_replayed_and_keeps_diagnostic(
         assert (
             restarted.scalar(select(func.count()).select_from(LibraryImportTask)) == 0
         )
-        event = next(iter([row for row in log_records() if row.action == 'upload.complete_failed']), None)
+        event = next(
+            iter(
+                [row for row in log_records() if row.action == "upload.complete_failed"]
+            ),
+            None,
+        )
         assert "operationId" not in event.metadata_json
         assert "step" not in event.metadata_json
         assert event.metadata_json["diagnostics"]["rootCause"]["errno"] == errno.EIO
@@ -581,9 +586,7 @@ def test_upload_digest_is_verified_once_before_standard_library_copy(
     assert (root / "test.epub").read_bytes() == data
 
 
-def test_saved_upload_retries_only_scan_registration(
-    uploads, db_session, monkeypatch
-):
+def test_saved_upload_retries_only_scan_registration(uploads, db_session, monkeypatch):
     commands, access, root = uploads
     upload_id = transmit(commands, access, spec(b"saved"), b"saved")
     register = commands.books.register
@@ -616,7 +619,9 @@ def test_legacy_upload_publication_and_backup_are_retained_without_replay(
     commands, access, root = uploads
     upload_id = transmit(commands, access, spec(b"legacy"), b"legacy")
     record = commands.store.get(upload_id, access.user_id, access.grant_id)
-    source = commands.files.verify(upload_id, record.spec.size_bytes, record.spec.sha256)
+    source = commands.files.verify(
+        upload_id, record.spec.size_bytes, record.spec.sha256
+    )
     publication = commands.books.prepare(upload_id, record.spec, record.target, source)
     backup = root / f".ermao-mcp-{upload_id}-source"
     backup.write_bytes(b"historical backup")
@@ -680,6 +685,7 @@ def test_partial_browser_upload_keeps_files_requests_existing_scan_and_reports_f
         AtomicUploadedFilePublisher, "_copy_stream", staticmethod(fail_second)
     )
     if scan_fails:
+
         def failed_scan(*args, **kwargs):
             raise OSError(errno.EIO, "scan request failed")
 
@@ -700,13 +706,35 @@ def test_partial_browser_upload_keeps_files_requests_existing_scan_and_reports_f
     assert (root / "saved.txt").read_bytes() == b"Saved readable text."
     assert not (root / "failed.txt").exists()
     assert list(root.glob(".upload-*.part")) == []
-    primary = next(iter([row for row in log_records() if row.action == 'modules.imports.presentation.writes.import_book_files.failed']), None)
+    primary = next(
+        iter(
+            [
+                row
+                for row in log_records()
+                if row.action
+                == "modules.imports.presentation.writes.import_book_files.failed"
+            ]
+        ),
+        None,
+    )
     assert primary.metadata_json["diagnostics"]["rootCause"]["errno"] == errno.ENOSPC
     assert "X-Error-Id" not in response.headers
     if scan_fails:
-        secondary = next(iter([row for row in log_records() if row.action == 'upload.partial_batch_scan_failed']), None)
+        secondary = next(
+            iter(
+                [
+                    row
+                    for row in log_records()
+                    if row.action == "upload.partial_batch_scan_failed"
+                ]
+            ),
+            None,
+        )
         assert "parentDiagnosticId" not in secondary.metadata_json
-        assert secondary.metadata_json["diagnostics"]["directException"]["errno"] == errno.EIO
+        assert (
+            secondary.metadata_json["diagnostics"]["directException"]["errno"]
+            == errno.EIO
+        )
         assert secondary.metadata_json["diagnostics"]["rootCause"]["errno"] == errno.EIO
         assert secondary.metadata_json["diagnostics"]["directCause"] is None
         assert secondary.metadata_json["diagnostics"]["contextProvided"] is True
@@ -719,11 +747,14 @@ def test_partial_browser_upload_keeps_files_requests_existing_scan_and_reports_f
             build_readable_resource_pipeline(db_session, test_settings)
         )
         assert worker.process_once() == "scan"
-        assert db_session.scalar(
-            select(LibrarySourceNode.id).where(
-                LibrarySourceNode.relative_path == "saved.txt"
+        assert (
+            db_session.scalar(
+                select(LibrarySourceNode.id).where(
+                    LibrarySourceNode.relative_path == "saved.txt"
+                )
             )
-        ) is not None
+            is not None
+        )
 
 
 @pytest.mark.parametrize("filename", ["book.epub", "track.mp3", "comic.cbz"])
@@ -731,11 +762,14 @@ def test_upload_admission_uses_two_gib_per_file_without_batch_quota(uploads, fil
     commands, access, _ = uploads
     for index, size in enumerate((2**31 - 1, 2**31, 2**31)):
         initial = commands.begin_upload(
-            access, replace(spec(b"x", f"{index}-{filename}"), size_bytes=size),
+            access,
+            replace(spec(b"x", f"{index}-{filename}"), size_bytes=size),
             f"boundary-{index}",
         )
         assert initial["size_bytes"] == size
     with pytest.raises(UploadError, match="IMPORT_FILE_TOO_LARGE"):
         commands.begin_upload(
-            access, replace(spec(b"x", filename), size_bytes=2**31 + 1), "over-limit",
+            access,
+            replace(spec(b"x", filename), size_bytes=2**31 + 1),
+            "over-limit",
         )

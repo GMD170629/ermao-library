@@ -64,9 +64,13 @@ class ReadableResourceWorkerProcessor:
         self._process_book_resources = process_book_resources
 
     def startup(self) -> int:
-        with exception_diagnostic_boundary(
-            logger, "readable_resource.startup_failed",
-        ), self._uow.transaction():
+        with (
+            exception_diagnostic_boundary(
+                logger,
+                "readable_resource.startup_failed",
+            ),
+            self._uow.transaction(),
+        ):
             return self._queue.fail_interrupted_tasks_on_startup(
                 finished_at=self._clock.now()
             )
@@ -75,9 +79,7 @@ class ReadableResourceWorkerProcessor:
         self._uow.recover_after_failure()
 
     def process_once(self) -> str:
-        with exception_diagnostic_boundary(
-            logger, "readable_resource.worker.failed"
-        ):
+        with exception_diagnostic_boundary(logger, "readable_resource.worker.failed"):
             try:
                 with self._uow.transaction():
                     task = self._queue.next_queued(started_at=self._clock.now())
@@ -107,7 +109,9 @@ class ReadableResourceWorkerProcessor:
     def _record_execution_failure(
         self, error: Exception, task: LibraryImportTaskRecord | BookImportTaskRecord
     ) -> str:
-        scan_error = error if isinstance(error, SourceScanStartUnavailableError) else None
+        scan_error = (
+            error if isinstance(error, SourceScanStartUnavailableError) else None
+        )
         snapshot = prepare_exception_diagnostic(
             logger,
             "readable_resource.worker.scan_failed"
@@ -116,7 +120,6 @@ class ReadableResourceWorkerProcessor:
             error,
             source="import",
             action="readable_resource.task_failed",
-
         )
         try:
             self._uow.rollback()
@@ -133,7 +136,9 @@ class ReadableResourceWorkerProcessor:
             error_summary = self._record_execution_failure(error, task)
             outcome = "error"
         return self._finish(
-            task, outcome=outcome, error_summary=error_summary,
+            task,
+            outcome=outcome,
+            error_summary=error_summary,
         )
 
     def _process_book(self, book: BookImportTaskRecord) -> str:
@@ -170,12 +175,14 @@ class ReadableResourceWorkerProcessor:
                         raise RuntimeError("BOOK_WORKER_INCOMPLETE_CONFIGURATION")
                     if error_summary is None:
                         written = self._book_queue.finish_book_run(
-                            task.id, execution_version=task.execution_version,
+                            task.id,
+                            execution_version=task.execution_version,
                             finished_at=self._clock.now(),
                         )
                     else:
                         written = self._book_queue.fail_book_run(
-                            task.id, execution_version=task.execution_version,
+                            task.id,
+                            execution_version=task.execution_version,
                             error_summary=error_summary,
                             failed_at=self._clock.now(),
                             partial_failure=outcome == "book_partial_failure",
@@ -190,18 +197,19 @@ class ReadableResourceWorkerProcessor:
                     self._queue.mark_succeeded(task.id, finished_at=self._clock.now())
                 else:
                     self._queue.mark_failed(
-                        task.id, error_summary=error_summary,
+                        task.id,
+                        error_summary=error_summary,
                         finished_at=self._clock.now(),
                     )
             return outcome if succeeded else "failed"
         except Exception as terminal_error:  # noqa: BLE001 - clean-context failure close
             capture_exception(terminal_error, persist=False)
             snapshot = prepare_exception_diagnostic(
-                logger, "readable_resource.worker.completion_write_failed",
+                logger,
+                "readable_resource.worker.completion_write_failed",
                 terminal_error,
                 source="import",
                 action="readable_resource.completion_write_failed",
-
             )
             try:
                 self._uow.recover_after_failure()
@@ -224,25 +232,31 @@ class ReadableResourceWorkerProcessor:
                     if isinstance(task, BookImportTaskRecord):
                         assert self._book_queue is not None
                         assert task.execution_version is not None
-                        if self._book_queue.fail_book_run(
-                            task.id, execution_version=task.execution_version,
-                            error_summary=summary, failed_at=self._clock.now(),
-                        ) is None:
+                        if (
+                            self._book_queue.fail_book_run(
+                                task.id,
+                                execution_version=task.execution_version,
+                                error_summary=summary,
+                                failed_at=self._clock.now(),
+                            )
+                            is None
+                        ):
                             raise ValueError("BOOK_FAILURE_CLOSE_CONFLICT")
                     else:
                         self._queue.mark_failed(
-                            task.id, error_summary=summary,
+                            task.id,
+                            error_summary=summary,
                             finished_at=self._clock.now(),
                         )
                 return "failed"
             except Exception as close_error:  # noqa: BLE001 - one failure-close boundary
                 capture_exception(close_error, persist=False)
                 secondary = prepare_exception_diagnostic(
-                    logger, "readable_resource.worker.failure_close_failed",
+                    logger,
+                    "readable_resource.worker.failure_close_failed",
                     close_error,
                     source="import",
                     action="readable_resource.failure_close_failed",
-
                 )
                 try:
                     self._uow.recover_after_failure()
@@ -256,8 +270,7 @@ class ReadableResourceWorkerProcessor:
             raise RuntimeError("Book worker is not configured")
         execution_version = book.execution_version
         assert execution_version is not None
-        with deferred_exception_persistence(
-        ):
+        with deferred_exception_persistence():
             work = book.work
             phase = book.phase
             partial_error: str | None = None
@@ -273,12 +286,14 @@ class ReadableResourceWorkerProcessor:
                     self._uow.release_before_io()
                     if work.scan_scopes is None or needs_own_scan:
                         self._scan.execute_source(
-                            book.source_node_id, task_id=book.id,
+                            book.source_node_id,
+                            task_id=book.id,
                             missing_entry_policy=MissingEntryPolicy.PRUNE_MISSING,
                         )
                     else:
                         self._scan.execute_library(
-                            book.library_id, task_id=book.id,
+                            book.library_id,
+                            task_id=book.id,
                             scan_scopes=work.scan_scopes,
                             missing_entry_policy=MissingEntryPolicy.PRUNE_MISSING,
                         )
@@ -288,7 +303,8 @@ class ReadableResourceWorkerProcessor:
                     phase = "RESOURCES" if work.resource_ids != () else "IDENTIFY"
                     with self._uow.transaction():
                         if not queue.advance_book_phase(
-                            book.id, execution_version=execution_version,
+                            book.id,
+                            execution_version=execution_version,
                             phase=phase,
                         ):
                             return "cancelled", "BOOK_RUN_STALE"
@@ -311,7 +327,8 @@ class ReadableResourceWorkerProcessor:
                     return "cancelled", "BOOK_RESOURCE_STALE"
                 with self._uow.transaction():
                     if not queue.advance_book_phase(
-                        book.id, execution_version=execution_version,
+                        book.id,
+                        execution_version=execution_version,
                         phase="IDENTIFY",
                     ):
                         return "cancelled", "BOOK_RUN_STALE"
@@ -320,15 +337,20 @@ class ReadableResourceWorkerProcessor:
 
             def run_current() -> bool:
                 return queue.book_run_is_current(
-                    book.id, execution_version=execution_version,
+                    book.id,
+                    execution_version=execution_version,
                     require_latest_request=True,
                 )
 
             self._uow.release_before_io()
             identified = self._identify_book.execute(
-                book.source_node_id, book_run_current=run_current, filename_only=work.filename_only
+                book.source_node_id,
+                book_run_current=run_current,
+                filename_only=work.filename_only,
             )
-            if identified == "stale" and not queue.book_identification_complete(book.book_id):
+            if identified == "stale" and not queue.book_identification_complete(
+                book.book_id
+            ):
                 return "failed", "IDENTIFICATION_STALE"
             if partial_error is not None:
                 return "book_partial_failure", partial_error
@@ -343,7 +365,8 @@ class ReadableResourceWorkerProcessor:
                 try:
                     self._uow.release_before_io()
                     self._scan.execute_library(
-                        task.library_id, task_id=task.id,
+                        task.library_id,
+                        task_id=task.id,
                         missing_entry_policy=task.missing_entry_policy,
                         scan_scopes=task.scan_scopes,
                     )
@@ -357,7 +380,8 @@ class ReadableResourceWorkerProcessor:
                 try:
                     self._uow.release_before_io()
                     self._scan.execute_source(
-                        task.source_node_id, task_id=task.id,
+                        task.source_node_id,
+                        task_id=task.id,
                         missing_entry_policy=task.missing_entry_policy,
                     )
                 finally:

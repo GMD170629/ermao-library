@@ -16,13 +16,20 @@ def test_library_removal_migration_is_restartable(tmp_path, interrupted):
         command.upgrade(config, "0043_remove_legacy_system_events")
         with engine.begin() as connection:
             library = sa.Table("Library", sa.MetaData(), autoload_with=connection)
-            connection.execute(library.insert().values(
-                id="kept", name="kept", rootPath="/kept", organizationMode="FLAT",
-                createdAt=1, updatedAt=1,
-            ))
+            connection.execute(
+                library.insert().values(
+                    id="kept",
+                    name="kept",
+                    rootPath="/kept",
+                    organizationMode="FLAT",
+                    createdAt=1,
+                    updatedAt=1,
+                )
+            )
             if interrupted:
                 Operations(MigrationContext.configure(connection)).add_column(
-                    "Library", sa.Column("deletionRequestedAt", sa.BigInteger(), nullable=True),
+                    "Library",
+                    sa.Column("deletionRequestedAt", sa.BigInteger(), nullable=True),
                 )
         command.upgrade(config, "head")
         command.upgrade(config, "head")

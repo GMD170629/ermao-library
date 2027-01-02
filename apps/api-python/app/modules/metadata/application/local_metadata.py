@@ -231,7 +231,9 @@ def _parse_local_metadata(
         LocalMetadataCandidate(
             source="PATH",
             metadata=metadata_from_source_name(
-                metadata_source.name, is_directory=has_directory_path, target="resource",
+                metadata_source.name,
+                is_directory=has_directory_path,
+                target="resource",
                 template=filename_template,
             ),
         )
@@ -278,12 +280,7 @@ def resolve_local_metadata(
             value = getattr(candidate.metadata, field) if candidate else None
             # A source's plain publication title is also its volume fallback.
             # Resolve it before a lower-priority path supplies a full filename.
-            if (
-                field == "volume_title"
-                and not value
-                and candidate
-                and source != "PATH"
-            ):
+            if field == "volume_title" and not value and candidate and source != "PATH":
                 value = candidate.metadata.title
             if _valid_field_value(field, value):
                 values[field] = value

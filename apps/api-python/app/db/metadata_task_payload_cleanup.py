@@ -35,7 +35,8 @@ def clear_metadata_task_payloads(
         if not any(column["name"] == column_name for column in columns):
             continue
         table = sa.table(
-            table_name, sa.column("id", sa.String(191)),
+            table_name,
+            sa.column("id", sa.String(191)),
             sa.column(column_name, sa.Text),
         )
         payload = table.c[column_name]
@@ -45,10 +46,14 @@ def clear_metadata_task_payloads(
             if last_id is not None:
                 page = page.where(table.c.id > last_id)
             with engine.connect() as connection:
-                ids = list(connection.scalars(page.order_by(table.c.id).limit(batch_size)))
+                ids = list(
+                    connection.scalars(page.order_by(table.c.id).limit(batch_size))
+                )
             if not ids:
                 break
-            statement = table.update().where(table.c.id.in_(ids)).values({column_name: None})
+            statement = (
+                table.update().where(table.c.id.in_(ids)).values({column_name: None})
+            )
             with engine.begin() as db:
                 db.execute(statement)
             last_id = ids[-1]

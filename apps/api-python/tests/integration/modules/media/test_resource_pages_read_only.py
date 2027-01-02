@@ -165,7 +165,9 @@ def _seed_comic(engine: Engine, settings: Settings) -> tuple[datetime, str]:
 
 
 def test_missing_comic_page_index_reads_archive_without_writing_while_writer_is_held(
-    tmp_path: Path, caplog, capsys,
+    tmp_path: Path,
+    caplog,
+    capsys,
 ) -> None:
     settings = Settings(
         storage_root=str(tmp_path / "storage"),
@@ -224,7 +226,8 @@ def test_missing_comic_page_index_reads_archive_without_writing_while_writer_is_
 
             assert listed.status_code == 200
             assert [page["href"] for page in listed.json()["data"]["pages"]] == [
-                "001.jpg", "002.jpg"
+                "001.jpg",
+                "002.jpg",
             ]
             assert revision.startswith("sha256:")
             assert page.status_code == 404
@@ -261,8 +264,10 @@ def test_missing_comic_page_index_reads_archive_without_writing_while_writer_is_
 
 def test_large_comic_manifest_is_delivered_by_both_endpoints(tmp_path: Path) -> None:
     settings = Settings(
-        storage_root=str(tmp_path / "storage"), secure_cookies=False,
-        download_queue_enabled=False, kindle_send_queue_enabled=False,
+        storage_root=str(tmp_path / "storage"),
+        secure_cookies=False,
+        download_queue_enabled=False,
+        kindle_send_queue_enabled=False,
     )
     engine = create_sqlite_engine(settings.database_path)
     bootstrap_database(engine, settings)
@@ -274,12 +279,22 @@ def test_large_comic_manifest_is_delivered_by_both_endpoints(tmp_path: Path) -> 
     factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     try:
         with TestClient(create_app(settings, session_factory=factory)) as client:
-            assert client.post("/api/auth/login", json={
-                "account": "comic-lock@example.com", "password": "starshipnas",
-            }).status_code == 200
+            assert (
+                client.post(
+                    "/api/auth/login",
+                    json={
+                        "account": "comic-lock@example.com",
+                        "password": "starshipnas",
+                    },
+                ).status_code
+                == 200
+            )
             for endpoint, collection in (
                 (f"/api/resources/{resource_id}/pages", "pages"),
-                (f"/api/reader/v5/resources/{resource_id}/comic/manifest", "readingOrder"),
+                (
+                    f"/api/reader/v5/resources/{resource_id}/comic/manifest",
+                    "readingOrder",
+                ),
             ):
                 response = client.get(endpoint)
                 assert response.status_code == 200, response.text[:200]

@@ -46,7 +46,13 @@ def log_settings() -> dict[str, Any]:
     # API and Worker publish via atomic replacement. Recheck identity on
     # every operation, even within one timestamp tick, without a time window.
     stat = path.stat()
-    version = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+    version = (
+        stat.st_dev,
+        stat.st_ino,
+        stat.st_size,
+        stat.st_mtime_ns,
+        stat.st_ctime_ns,
+    )
     if not stat.st_ino:
         return _read_settings(path)
     return _settings_for_version(path, version).copy()
@@ -69,9 +75,15 @@ def save_log_settings(retention_days: int, minimum_level: str) -> int:
     validate_log_retention_days(retention_days)
     if minimum_level not in LOG_LEVELS:
         raise ValueError("invalid-log-level")
-    write_atomic_bytes(log_directory() / "settings.json", json.dumps({
-        "retentionDays": retention_days, "minimumLevel": minimum_level,
-    }).encode("utf-8"))
+    write_atomic_bytes(
+        log_directory() / "settings.json",
+        json.dumps(
+            {
+                "retentionDays": retention_days,
+                "minimumLevel": minimum_level,
+            }
+        ).encode("utf-8"),
+    )
     return prune_log_files()
 
 
@@ -94,19 +106,28 @@ def log_file_lock() -> Iterator[None]:
 def _daily_files() -> list[Path]:
     root = log_directory()
     return sorted(
-        (path for runtime in ("api", "web") for path in (root / runtime).glob("????-??-??.jsonl")
-         if path.is_file() and not path.is_symlink()),
-        key=lambda path: (path.name, str(path.parent)), reverse=True,
+        (
+            path
+            for runtime in ("api", "web")
+            for path in (root / runtime).glob("????-??-??.jsonl")
+            if path.is_file() and not path.is_symlink()
+        ),
+        key=lambda path: (path.name, str(path.parent)),
+        reverse=True,
     )
 
 
 def retained_log_files(*, today: date | None = None) -> list[Path]:
-    cutoff = (today or datetime.now().astimezone().date()) - timedelta(days=log_settings()["retentionDays"] - 1)
+    cutoff = (today or datetime.now().astimezone().date()) - timedelta(
+        days=log_settings()["retentionDays"] - 1
+    )
     return [path for path in _daily_files() if path.stem >= cutoff.isoformat()]
 
 
 def prune_log_files(*, today: date | None = None) -> int:
-    cutoff = (today or datetime.now().astimezone().date()) - timedelta(days=log_settings()["retentionDays"] - 1)
+    cutoff = (today or datetime.now().astimezone().date()) - timedelta(
+        days=log_settings()["retentionDays"] - 1
+    )
     deleted = 0
     with log_file_lock():
         for path in _daily_files():
@@ -140,7 +161,9 @@ def append_runtime_log_event(level: str, render: Callable[[], dict[str, Any]]) -
         if not path.exists():
             prune_log_files(today=now.date())
         # One serialized physical line retains all embedded newlines and Unicode.
-        data = (json.dumps(event, ensure_ascii=False, default=str) + "\n").encode("utf-8")
+        data = (json.dumps(event, ensure_ascii=False, default=str) + "\n").encode(
+            "utf-8"
+        )
         with log_file_lock():
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("ab") as stream:
@@ -151,7 +174,10 @@ def append_runtime_log_event(level: str, render: Callable[[], dict[str, Any]]) -
         # Preserve the original complete record even when its file cannot be written.
         if event is None:
             event = render()
-        emergency_diagnostic("system.log_file_original", RuntimeError(json.dumps(event, ensure_ascii=False, default=str)))
+        emergency_diagnostic(
+            "system.log_file_original",
+            RuntimeError(json.dumps(event, ensure_ascii=False, default=str)),
+        )
         return False
     finally:
         _writing.reset(token)
@@ -186,9 +212,11 @@ def read_log_events() -> Iterator[dict[str, Any]]:
                     emergency_diagnostic("system.log_line_read_failed", error)
         except FileNotFoundError as error:  # Rotation/clear may remove a listed file.
             emergency_diagnostic("system.log_file_removed_during_read", error)
+
     yield from heapq.merge(
         *(read_file(path) for path in retained_log_files()),
-        key=lambda event: to_timestamp_ms(event.get("createdAt")) or 0, reverse=True,
+        key=lambda event: to_timestamp_ms(event.get("createdAt")) or 0,
+        reverse=True,
     )
 
 

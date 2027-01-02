@@ -32,7 +32,9 @@ def test_reflowable_settings_round_trip_the_client_fixture(
     assert client.get(_URL).json()["data"]["book"] == {}
 
 
-def test_reader_binding_profiles_replace_removed_shortcuts_and_zones(client, db_session: Session) -> None:
+def test_reader_binding_profiles_replace_removed_shortcuts_and_zones(
+    client, db_session: Session
+) -> None:
     _seed_reader_resource(client, db_session)
     name = "epub.comfort.profiles"
     previous = {

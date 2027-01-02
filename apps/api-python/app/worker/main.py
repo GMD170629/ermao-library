@@ -53,7 +53,10 @@ logger = logging.getLogger("ermao.import_worker")
 
 
 def _report_failure(
-    stage: str, error: Exception, *, outcome: str = "paused",
+    stage: str,
+    error: Exception,
+    *,
+    outcome: str = "paused",
 ) -> str:
     try:
         return record_exception(
@@ -69,18 +72,17 @@ def _report_failure(
         emergency_diagnostic(
             f"worker.component_failure.{stage}",
             error,
-
         )
         emergency_diagnostic(
             "worker.diagnostic_record_failed",
             diagnostic_error,
-
         )
         return diagnostic_id
 
 
 def _cleanup(
-    stage: str, action: Callable[[], object],
+    stage: str,
+    action: Callable[[], object],
 ) -> bool:
     try:
         action()
@@ -202,7 +204,9 @@ def main() -> None:
             if monotonic() >= next_library_cleanup:
                 try:
                     with BackgroundSessionLocal() as cleanup_session:
-                        cleanup_worked = build_library_cleanup(cleanup_session).execute()
+                        cleanup_worked = build_library_cleanup(
+                            cleanup_session
+                        ).execute()
                 except Exception as error:  # noqa: BLE001 - durable progress is retried after rollback.
                     capture_exception(error)
                     _report_failure("library_cleanup", error, outcome="retrying")
@@ -242,7 +246,9 @@ def main() -> None:
                         if file_move_session is not None:
                             _cleanup("file_move_close", file_move_session.close)
             if imports_paused or monotonic() < next_import_attempt:
-                stop_event.wait(0.05 if cleanup_worked else settings.import_queue_interval_seconds)
+                stop_event.wait(
+                    0.05 if cleanup_worked else settings.import_queue_interval_seconds
+                )
                 continue
             if readable_worker is None:
                 with exception_diagnostic_boundary(
@@ -264,7 +270,9 @@ def main() -> None:
                             "import_close", import_session.close
                         )
                         import_failures += 1
-                        imports_paused = not closed or not is_retryable_sqlite_operation_error(error)
+                        imports_paused = (
+                            not closed or not is_retryable_sqlite_operation_error(error)
+                        )
                         import_heartbeat.pulse(
                             status="paused" if imports_paused else "retrying",
                             error=f"recovery:{type(error).__name__}",
@@ -320,7 +328,8 @@ def main() -> None:
                         scan_paused = not is_retryable_sqlite_operation_error(error)
                         next_scan_attempt = monotonic() + 60
                         imports_paused = not _cleanup(
-                            "scan_rollback", readable_worker.recover_after_loop_failure,
+                            "scan_rollback",
+                            readable_worker.recover_after_loop_failure,
                         )
                         import_heartbeat.pulse(
                             status="paused" if imports_paused else "degraded",
@@ -342,21 +351,30 @@ def main() -> None:
                     outcome = readable_worker.process_once()
                     import_failures = 0
                     import_heartbeat.pulse(
-                        status="degraded" if scan_paused or outcome == "isolated" else "running",
+                        status="degraded"
+                        if scan_paused or outcome == "isolated"
+                        else "running",
                         processed=outcome not in {"idle", "deferred"},
-                        **({"error": "completion-isolated"} if outcome == "isolated" else {}),
+                        **(
+                            {"error": "completion-isolated"}
+                            if outcome == "isolated"
+                            else {}
+                        ),
                     )
                 except Exception as error:  # noqa: BLE001 - process containment boundary
                     capture_exception(error)
                     _report_failure("import_loop", error)
                     recovered = _cleanup(
-                        "import_rollback", readable_worker.recover_after_loop_failure,
+                        "import_rollback",
+                        readable_worker.recover_after_loop_failure,
                     )
                     # Keep the processor; never repeat startup recovery or
                     # unknown filesystem side effects after a failed iteration.
                     import_failures += 1
                     retryable = is_retryable_sqlite_operation_error(error)
-                    imports_paused = not recovered or not retryable or import_failures >= 3
+                    imports_paused = (
+                        not recovered or not retryable or import_failures >= 3
+                    )
                     import_heartbeat.pulse(
                         status="paused" if imports_paused else "retrying",
                         error=(
@@ -374,7 +392,9 @@ def main() -> None:
                     if import_session is not None:
                         _cleanup("import_session_close", import_session.close)
             if outcome in {"idle", "error", "deferred"}:
-                stop_event.wait(0.05 if cleanup_worked else settings.import_queue_interval_seconds)
+                stop_event.wait(
+                    0.05 if cleanup_worked else settings.import_queue_interval_seconds
+                )
     finally:
         shutdown(0, None)
         _cleanup("import_heartbeat_stop", import_heartbeat.stop)

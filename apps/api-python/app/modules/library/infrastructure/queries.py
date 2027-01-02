@@ -182,24 +182,47 @@ class SqlAlchemyLibraryQueries:
         # Count in identity order before metadata existence checks. Traversing
         # the date index makes the same narrow metadata key lookup random for
         # every match on a cold mechanical disk.
-        count_ids = book_ids_statement(predicates).order_by(LibraryBook.id).cte(
-            "smart_shelf_identities"
-        ).prefix_with("MATERIALIZED")
-        count_matches = select(count_ids.c.id).select_from(count_ids).join(
-            LibraryBookMetadata, LibraryBookMetadata.book_id.between(count_ids.c.id, count_ids.c.id),
+        count_ids = (
+            book_ids_statement(predicates)
+            .order_by(LibraryBook.id)
+            .cte("smart_shelf_identities")
+            .prefix_with("MATERIALIZED")
+        )
+        count_matches = (
+            select(count_ids.c.id)
+            .select_from(count_ids)
+            .join(
+                LibraryBookMetadata,
+                LibraryBookMetadata.book_id.between(count_ids.c.id, count_ids.c.id),
+            )
         )
         if not criteria.included_book_ids:
             return _ShelfStatements(count_matches, matched)
         # Explicit inclusions follow rule matches, in their supplied order.
-        matches = matched.order_by(None).cte("smart_shelf_matches", nesting=True).prefix_with("MATERIALIZED")
+        matches = (
+            matched.order_by(None)
+            .cte("smart_shelf_matches", nesting=True)
+            .prefix_with("MATERIALIZED")
+        )
         combined = union_all(
-            select(LibraryBook.id.label("id"), literal(0).label("kind"),
-                   LibraryBook.updated_at.label("updated_at"), literal(0).label("ordinal"))
-            .join(matches, matches.c.id == LibraryBook.id),
-            select(LibraryBook.id.label("id"), literal(1).label("kind"),
-                   literal(None).label("updated_at"),
-                   case({book_id: position for position, book_id in enumerate(criteria.included_book_ids)}, value=LibraryBook.id).label("ordinal"))
-            .where(
+            select(
+                LibraryBook.id.label("id"),
+                literal(0).label("kind"),
+                LibraryBook.updated_at.label("updated_at"),
+                literal(0).label("ordinal"),
+            ).join(matches, matches.c.id == LibraryBook.id),
+            select(
+                LibraryBook.id.label("id"),
+                literal(1).label("kind"),
+                literal(None).label("updated_at"),
+                case(
+                    {
+                        book_id: position
+                        for position, book_id in enumerate(criteria.included_book_ids)
+                    },
+                    value=LibraryBook.id,
+                ).label("ordinal"),
+            ).where(
                 LibraryBook.id.in_(criteria.included_book_ids),
                 LibraryBook.visibility_state == "VISIBLE",
                 book_visibility_predicate(context),
@@ -208,18 +231,26 @@ class SqlAlchemyLibraryQueries:
         ).subquery()
         included = select(LibraryBook.id).where(
             LibraryBook.id.in_(criteria.included_book_ids),
-            LibraryBook.visibility_state == "VISIBLE", book_visibility_predicate(context),
+            LibraryBook.visibility_state == "VISIBLE",
+            book_visibility_predicate(context),
         )
         all_ids = union(count_matches, included).subquery()
         ordered = select(combined.c.id).order_by(
-            combined.c.kind, combined.c.ordinal, combined.c.updated_at.desc(), combined.c.id.desc()
+            combined.c.kind,
+            combined.c.ordinal,
+            combined.c.updated_at.desc(),
+            combined.c.id.desc(),
         )
         identities = select(all_ids.c.id)
         if display_filter is not None:
             # This temporary filter also applies to explicit inclusions, even
             # when the saved rules specify a different reading state.
-            identities = identities.join(LibraryBook, LibraryBook.id == all_ids.c.id).where(display_filter)
-            ordered = ordered.join(LibraryBook, LibraryBook.id == combined.c.id).where(display_filter)
+            identities = identities.join(
+                LibraryBook, LibraryBook.id == all_ids.c.id
+            ).where(display_filter)
+            ordered = ordered.join(LibraryBook, LibraryBook.id == combined.c.id).where(
+                display_filter
+            )
         return _ShelfStatements(identities, ordered)
 
     def mobile_shelf_members(
@@ -237,7 +268,8 @@ class SqlAlchemyLibraryQueries:
                 .join(ShelfBook, ShelfBook.shelf_id == Shelf.id)
                 .join(LibraryBook, LibraryBook.id == ShelfBook.book_id)
                 .where(
-                    Shelf.owner_user_id == context.user_id, Shelf.kind == "STATIC",
+                    Shelf.owner_user_id == context.user_id,
+                    Shelf.kind == "STATIC",
                     book_visibility_predicate(context),
                 )
                 .order_by(ShelfBook.shelf_id, ShelfBook.created_at, ShelfBook.book_id)
@@ -247,50 +279,76 @@ class SqlAlchemyLibraryQueries:
         else:
             parts = []
             for shelf_id, criteria in smart:
-                ordered = self._smart_members(criteria, context, user_id=context.user_id).ordered.subquery()
-                parts.append(select(
-                    literal(shelf_id).label("shelf_id"), ordered.c.id.label("book_id"),
-                    func.row_number().over().label("ordinal"),
-                ).select_from(ordered))
+                ordered = self._smart_members(
+                    criteria, context, user_id=context.user_id
+                ).ordered.subquery()
+                parts.append(
+                    select(
+                        literal(shelf_id).label("shelf_id"),
+                        ordered.c.id.label("book_id"),
+                        func.row_number().over().label("ordinal"),
+                    ).select_from(ordered)
+                )
             members = union_all(*parts).subquery()
             statement = select(members.c.shelf_id, members.c.book_id).order_by(
-                members.c.shelf_id, members.c.ordinal,
+                members.c.shelf_id,
+                members.c.ordinal,
             )
-        return [(shelf, book) for shelf, book in self._db.execute(statement.offset(offset).limit(limit))]
+        return [
+            (shelf, book)
+            for shelf, book in self._db.execute(statement.offset(offset).limit(limit))
+        ]
 
     def shelf_books(
-        self, context: AuthorizationContext, query: ShelfBookQuery,
+        self,
+        context: AuthorizationContext,
+        query: ShelfBookQuery,
     ) -> tuple[list[str], int]:
         filters: list[ColumnElement[bool]] = []
         if query.status:
-            filters.append(reading_status_predicate(
-                context, context.user_id, query.status, reader_queries=self._reader_queries,
-            ))
+            filters.append(
+                reading_status_predicate(
+                    context,
+                    context.user_id,
+                    query.status,
+                    reader_queries=self._reader_queries,
+                )
+            )
         # Shelf cards require visible books with metadata. A static link or
         # manual inclusion alone doesn't guarantee that a card can be shown.
         if (query.sort or query.status) and (
             isinstance(query.members, str) or query.members.included_book_ids
         ):
-            filters.append(exists(
-                select(LibraryBookMetadata.book_id)
-                .correlate(LibraryBook)
-                .where(LibraryBookMetadata.book_id == LibraryBook.id)
-            ))
+            filters.append(
+                exists(
+                    select(LibraryBookMetadata.book_id)
+                    .correlate(LibraryBook)
+                    .where(LibraryBookMetadata.book_id == LibraryBook.id)
+                )
+            )
         if isinstance(query.members, SmartShelfCriteria):
             members = self._smart_members(
-                query.members, context, user_id=context.user_id,
+                query.members,
+                context,
+                user_id=context.user_id,
                 display_filter=and_(*filters) if filters else None,
             )
         else:
             static = (
                 select(LibraryBook.id)
                 .join(ShelfBook, ShelfBook.book_id == LibraryBook.id)
-                .where(ShelfBook.shelf_id == query.members, book_visibility_predicate(context))
+                .where(
+                    ShelfBook.shelf_id == query.members,
+                    book_visibility_predicate(context),
+                )
             )
             if filters:
-                static = static.where(LibraryBook.visibility_state == "VISIBLE", *filters)
+                static = static.where(
+                    LibraryBook.visibility_state == "VISIBLE", *filters
+                )
             members = _ShelfStatements(
-                static, static.order_by(ShelfBook.created_at.asc(), ShelfBook.book_id.asc()),
+                static,
+                static.order_by(ShelfBook.created_at.asc(), ShelfBook.book_id.asc()),
             )
         if query.sort:
             # Order the entire authorized set, not each smart-shelf branch or
@@ -298,10 +356,13 @@ class SqlAlchemyLibraryQueries:
             ids = members.identities.subquery()
             books = select(LibraryBook.id).join(ids, ids.c.id == LibraryBook.id)
             if query.sort in {"title", "author"}:
-                books = books.join(LibraryBookMetadata, LibraryBookMetadata.book_id == LibraryBook.id)
+                books = books.join(
+                    LibraryBookMetadata, LibraryBookMetadata.book_id == LibraryBook.id
+                )
             order = book_list_order(
                 BookListQuery(query.page, query.page_size, sort=query.sort),
-                context=context, reader_queries=self._reader_queries,
+                context=context,
+                reader_queries=self._reader_queries,
             )
             members = _ShelfStatements(members.identities, books.order_by(*order))
         if query.page_size is None:
@@ -310,14 +371,23 @@ class SqlAlchemyLibraryQueries:
         return self._page(members, page=query.page, page_size=query.page_size)
 
     def matching_book_ids(
-        self, criteria: SmartShelfCriteria, *, user_id: str | None,
+        self,
+        criteria: SmartShelfCriteria,
+        *,
+        user_id: str | None,
     ) -> list[str]:
         statement = self._matching_statement(criteria, user_id=user_id)
-        return list(self._db.scalars(statement.ordered)) if statement is not None else []
+        return (
+            list(self._db.scalars(statement.ordered)) if statement is not None else []
+        )
 
     def matching_book_page(
-        self, criteria: SmartShelfCriteria, *, user_id: str | None,
-        page: int, page_size: int,
+        self,
+        criteria: SmartShelfCriteria,
+        *,
+        user_id: str | None,
+        page: int,
+        page_size: int,
     ) -> tuple[list[str], int]:
         statement = self._matching_statement(criteria, user_id=user_id)
         if statement is None:
@@ -325,10 +395,25 @@ class SqlAlchemyLibraryQueries:
         return self._page(statement, page=page, page_size=page_size)
 
     def _page(
-        self, statement: _ShelfStatements, *, page: int, page_size: int,
+        self,
+        statement: _ShelfStatements,
+        *,
+        page: int,
+        page_size: int,
     ) -> tuple[list[str], int]:
-        total = int(self._db.scalar(select(func.count()).select_from(statement.identities.order_by(None).subquery())) or 0)
+        total = int(
+            self._db.scalar(
+                select(func.count()).select_from(
+                    statement.identities.order_by(None).subquery()
+                )
+            )
+            or 0
+        )
         if not total:
             return [], 0
-        ids = list(self._db.scalars(statement.ordered.limit(page_size).offset((page - 1) * page_size)))
+        ids = list(
+            self._db.scalars(
+                statement.ordered.limit(page_size).offset((page - 1) * page_size)
+            )
+        )
         return ids, total

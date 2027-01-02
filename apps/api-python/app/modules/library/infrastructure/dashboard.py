@@ -76,7 +76,9 @@ def dashboard_summary(
             db.scalar(
                 select(func.count())
                 .select_from(Library)
-                .where(Library.enabled.is_(True) & Library.deletion_requested_at.is_(None))
+                .where(
+                    Library.enabled.is_(True) & Library.deletion_requested_at.is_(None)
+                )
             )
             or 0
         )
@@ -191,12 +193,14 @@ class SqlAlchemyDashboardActivityQueries(DashboardActivityQueryPort):
         context: AuthorizationContext,
         limit: int,
     ) -> tuple[str, ...]:
-        return tuple(self._db.scalars(
-            select(LibraryBook.id)
-            .where(*_visible_book_filter(context))
-            .order_by(LibraryBook.created_at.desc(), LibraryBook.id.desc())
-            .limit(limit)
-        ))
+        return tuple(
+            self._db.scalars(
+                select(LibraryBook.id)
+                .where(*_visible_book_filter(context))
+                .order_by(LibraryBook.created_at.desc(), LibraryBook.id.desc())
+                .limit(limit)
+            )
+        )
 
     def recent_reading_book_ids(
         self,
@@ -206,7 +210,9 @@ class SqlAlchemyDashboardActivityQueries(DashboardActivityQueryPort):
         limit: int,
     ) -> tuple[str, ...]:
         return self._reader_queries.recent_reading_book_ids(
-            context=context, user_id=user_id, limit=limit,
+            context=context,
+            user_id=user_id,
+            limit=limit,
         )
 
     def continue_reading(

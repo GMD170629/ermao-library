@@ -33,9 +33,7 @@ class SystemEventMaintenanceWorker:
         self._interval_seconds = interval_seconds
         self._settings = settings
         self._preview_cache = (
-            resource_preview_cache(settings)
-            if settings is not None
-            else None
+            resource_preview_cache(settings) if settings is not None else None
         )
         self._next_preview_prune_at: float | None = None
         self._next_metadata_prune_at: float | None = None
@@ -101,7 +99,10 @@ class SystemEventMaintenanceWorker:
 
     def _prune_metadata_cache(self) -> int:
         now = monotonic()
-        if self._next_metadata_prune_at is not None and now < self._next_metadata_prune_at:
+        if (
+            self._next_metadata_prune_at is not None
+            and now < self._next_metadata_prune_at
+        ):
             return 0
         self._next_metadata_prune_at = now + CACHE_PRUNE_INTERVAL_SECONDS
         try:
@@ -121,7 +122,10 @@ class SystemEventMaintenanceWorker:
         if self._preview_cache is None:
             return 0
         now = monotonic()
-        if self._next_preview_prune_at is not None and now < self._next_preview_prune_at:
+        if (
+            self._next_preview_prune_at is not None
+            and now < self._next_preview_prune_at
+        ):
             return 0
         self._next_preview_prune_at = now + CACHE_PRUNE_INTERVAL_SECONDS
         try:

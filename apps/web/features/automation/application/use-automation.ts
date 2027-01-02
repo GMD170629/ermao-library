@@ -16,9 +16,12 @@ export function useAutomation(userId: string | undefined, section: AutomationSec
     const controller = new AbortController();
     lifetime.current = controller;
     setData(undefined); setError(false); setBusy(false); inFlight.current = false;
-    if (userId) void loadAutomation(controller.signal, section).then((next) => {
-      if (!controller.signal.aborted) setData(next);
-    }).catch(() => { if (!controller.signal.aborted) setError(true); });
+    if (userId) queueMicrotask(() => {
+      if (controller.signal.aborted) return;
+      void loadAutomation(controller.signal, section).then((next) => {
+        if (!controller.signal.aborted) setData(next);
+      }).catch(() => { if (!controller.signal.aborted) setError(true); });
+    });
     return () => controller.abort();
   }, [userId, section]);
 

@@ -411,10 +411,13 @@ def test_alembic_script_directory_has_one_linear_head() -> None:
     config = alembic_config_for_engine(create_engine("sqlite+pysqlite:///:memory:"))
     script = ScriptDirectory.from_config(config)
     revisions = list(script.walk_revisions())
-    assert len(revisions) == 69
-    assert script.get_heads() == ["0070_external_entries"]
-    assert head_revision() == "0070_external_entries"
+    assert len(revisions) == 73
+    assert script.get_heads() == ["0073_mobile_shelf_changes"]
+    assert head_revision() == "0073_mobile_shelf_changes"
     assert [revision.revision for revision in revisions] == [
+        "0073_mobile_shelf_changes",
+        "0072_mobile_node_changes",
+        "0071_mobile_catalog",
         "0070_external_entries",
         "0069_reader_preference_files",
         "0068_reader_annotations",
@@ -580,13 +583,22 @@ def test_external_entries_upgrade_can_resume(tmp_path, interrupt: bool) -> None:
             config.attributes["connection"] = connection
             command.upgrade(config, "0069_reader_preference_files")
         if interrupt:
-            def after_book_column(conn, cursor, statement, parameters, context, executemany):
-                if context.isddl and "LibraryBookMetadata" in statement and "externalEntries" in statement:
+
+            def after_book_column(
+                conn, cursor, statement, parameters, context, executemany
+            ):
+                if (
+                    context.isddl
+                    and "LibraryBookMetadata" in statement
+                    and "externalEntries" in statement
+                ):
                     raise RuntimeError("interrupted external entries upgrade")
 
             event.listen(engine, "after_cursor_execute", after_book_column)
             try:
-                with pytest.raises(RuntimeError, match="interrupted external entries upgrade"):
+                with pytest.raises(
+                    RuntimeError, match="interrupted external entries upgrade"
+                ):
                     runner_module.apply_schema(engine)
             finally:
                 event.remove(engine, "after_cursor_execute", after_book_column)
@@ -594,7 +606,9 @@ def test_external_entries_upgrade_can_resume(tmp_path, interrupt: bool) -> None:
         with engine.connect() as connection:
             assert_current_schema_matches_metadata(connection)
         for table in ("LibraryBookMetadata", "LibraryReadableResourceMetadata"):
-            columns = {column["name"]: column for column in inspect(engine).get_columns(table)}
+            columns = {
+                column["name"]: column for column in inspect(engine).get_columns(table)
+            }
             assert not columns["externalEntries"]["nullable"]
             assert columns["externalEntries"]["default"].strip("'") == "[]"
     finally:

@@ -97,9 +97,7 @@ def _directory_audio_files(
 ) -> list[Path]:
     return sorted(
         _direct_audio_files(path),
-        key=lambda audio_path: natural_sort_key(
-            audio_path.name
-        ),
+        key=lambda audio_path: natural_sort_key(audio_path.name),
     )
 
 
@@ -187,7 +185,11 @@ def parse_audio_metadata(
         merged = _read_with_mutagen(source)
     except ValueError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "services.audio_metadata.parse_audio_metadata.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "services.audio_metadata.parse_audio_metadata.failed",
+            error,
+        )
         merged = {}
     codec = _normalize_audio_codec(str(merged.get("codec") or "")) or None
     duration_ms = _positive_int(merged.get("duration_ms"))
@@ -209,7 +211,11 @@ def parse_audio_metadata(
                 ReaderSafetyRuleId.AUDIO_TRACK_AND_CHAPTER_VALIDITY,
                 "音频章节时间范围无效",
             ) from error
-        if start_ms < 0 or end_ms <= start_ms or (duration_ms is not None and end_ms > duration_ms):
+        if (
+            start_ms < 0
+            or end_ms <= start_ms
+            or (duration_ms is not None and end_ms > duration_ms)
+        ):
             raise _audio_policy_error(
                 ReaderSafetyRuleId.AUDIO_TRACK_AND_CHAPTER_VALIDITY,
                 "音频章节时间范围超出音轨时长",
@@ -406,13 +412,19 @@ def _raw_audio_duration_ms(
     )
     if returncode != 0:
         failure = subprocess.CalledProcessError(returncode, "ffprobe", stderr=_stderr)
-        record_exception(logging.getLogger(__name__), "audio.duration_probe_failed", failure)
+        record_exception(
+            logging.getLogger(__name__), "audio.duration_probe_failed", failure
+        )
         return 0
     try:
         payload = json.loads(stdout.decode("utf-8", errors="strict") or "{}")
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "services.audio_metadata._raw_audio_duration_ms.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "services.audio_metadata._raw_audio_duration_ms.failed",
+            error,
+        )
         return 0
     streams = payload.get("streams") if isinstance(payload.get("streams"), list) else []
     packet_count = (
@@ -431,7 +443,9 @@ def _run_process(
 ) -> tuple[int, bytes, bytes]:
     """Drain probe output while preserving timeout and process cleanup."""
     try:
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        process = subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
     except OSError as error:
         capture_exception(error, persist=False)
         raise ValueError(f"ffprobe 读取音频失败：{error}") from error
@@ -462,9 +476,15 @@ def _read_with_mutagen(path: Path) -> dict[str, Any]:
         # These readers use tag/header offsets; Ogg and WavPack duration
         # recovery may traverse the entire stream and are not import readers.
         reader = {
-            ".mp3": MP3, ".flac": FLAC, ".m4a": MP4, ".m4b": MP4,
-            ".mp4": MP4, ".wav": WAVE, ".wave": WAVE,
-            ".aif": AIFF, ".aiff": AIFF,
+            ".mp3": MP3,
+            ".flac": FLAC,
+            ".m4a": MP4,
+            ".m4b": MP4,
+            ".mp4": MP4,
+            ".wav": WAVE,
+            ".wave": WAVE,
+            ".aif": AIFF,
+            ".aiff": AIFF,
         }.get(path.suffix.lower())
         if reader is None:
             return {}
@@ -500,7 +520,11 @@ def _read_with_mutagen(path: Path) -> dict[str, Any]:
         # ID3 implementations can raise plugin-specific errors at this adapter boundary.
         except Exception as error:  # noqa: BLE001
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "services.audio_metadata._read_with_mutagen.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "services.audio_metadata._read_with_mutagen.failed",
+                error,
+            )
             id3_chapters = []
     if id3_chapters:
         chapters = []
@@ -602,7 +626,11 @@ def _normalized_mutagen_tags(
         items = tags.items()
     except AttributeError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "services.audio_metadata._normalized_mutagen_tags.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "services.audio_metadata._normalized_mutagen_tags.failed",
+            error,
+        )
         return output
     for key, value in items:
         frame = value
@@ -634,7 +662,11 @@ def _mutagen_declared_text_encoding(frame: Any) -> str | None:
         return MUTAGEN_TEXT_ENCODINGS.get(int(value))
     except (TypeError, ValueError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "services.audio_metadata._mutagen_declared_text_encoding.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "services.audio_metadata._mutagen_declared_text_encoding.failed",
+            error,
+        )
         return None
 
 
@@ -840,7 +872,11 @@ def _mutagen_cover(tags: Any) -> tuple[bytes | None, str | None]:
         # Cover frames come from third-party tag implementations with no common error type.
         except Exception as error:  # noqa: BLE001
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "services.audio_metadata._mutagen_cover.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "services.audio_metadata._mutagen_cover.failed",
+                error,
+            )
             picture = None
         data = getattr(picture, "data", None)
         if isinstance(data, bytes):
@@ -850,7 +886,11 @@ def _mutagen_cover(tags: Any) -> tuple[bytes | None, str | None]:
         covers = tags.get("covr") or tags.get("cover")
     except AttributeError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "services.audio_metadata._mutagen_cover.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "services.audio_metadata._mutagen_cover.failed",
+            error,
+        )
         covers = None
     if isinstance(covers, (list, tuple)) and covers:
         data = bytes(covers[0])
@@ -927,7 +967,11 @@ def _seconds_to_ms(value: Any) -> int:
         return max(0, round(float(value) * 1000))
     except (TypeError, ValueError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "services.audio_metadata._seconds_to_ms.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "services.audio_metadata._seconds_to_ms.failed",
+            error,
+        )
         return 0
 
 
@@ -938,7 +982,11 @@ def _positive_int(value: Any) -> int | None:
         parsed = int(float(value))
     except (TypeError, ValueError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "services.audio_metadata._positive_int.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "services.audio_metadata._positive_int.failed",
+            error,
+        )
         return None
     return parsed if parsed > 0 else None
 

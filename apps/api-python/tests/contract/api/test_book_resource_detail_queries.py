@@ -1110,7 +1110,11 @@ def test_archive_details_use_the_reader_page_index_without_persisted_units(
     manifest = client.get(f"/api/reader/v5/resources/{resource_id}/comic/manifest")
     assert manifest.status_code == 200, manifest.text
     assert manifest.json()["data"]["pageCount"] == detail["page"]["total"]
-    assert [page["pageIndex"] for page in manifest.json()["data"]["readingOrder"]] == [0, 1, 2]
+    assert [page["pageIndex"] for page in manifest.json()["data"]["readingOrder"]] == [
+        0,
+        1,
+        2,
+    ]
     preview = client.get(detail["units"][0]["previewUrl"])
     assert preview.status_code == 200, preview.text
     assert (

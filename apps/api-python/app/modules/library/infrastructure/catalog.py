@@ -89,10 +89,17 @@ class SqlAlchemyCatalogQueries(CatalogQueryPort):
             .where(*predicates)
         )
         total = int(
-            self._db.scalar(select(func.count()).select_from(book_ids_statement(predicates).subquery())) or 0
+            self._db.scalar(
+                select(func.count()).select_from(
+                    book_ids_statement(predicates).subquery()
+                )
+            )
+            or 0
         )
         if not total:
-            return CatalogBookPage(books=(), total=0, page=page, page_size=page_size, updated_at=None)
+            return CatalogBookPage(
+                books=(), total=0, page=page, page_size=page_size, updated_at=None
+            )
         order: tuple[Any, ...] = (
             LibraryBookMetadata.title.asc(),
             LibraryBook.id.asc(),
@@ -136,15 +143,34 @@ class SqlAlchemyCatalogQueries(CatalogQueryPort):
         order: MetadataOrder,
         management: bool,
     ) -> CatalogFacetPage:
-        key = (type(self).list_facets, kind, search, page, page_size, library_id, order, management)
+        key = (
+            type(self).list_facets,
+            kind,
+            search,
+            page,
+            page_size,
+            library_id,
+            order,
+            management,
+        )
         return shared_library_read(
-            self._db, context, key,
-            lambda: self._facet_page(context, kind, search, page, page_size, library_id, order, management),
+            self._db,
+            context,
+            key,
+            lambda: self._facet_page(
+                context, kind, search, page, page_size, library_id, order, management
+            ),
         )
 
     def _facet_page(
-        self, context: AuthorizationContext, kind: CatalogFacetKind, search: str,
-        page: int, page_size: int, library_id: str | None, order: MetadataOrder,
+        self,
+        context: AuthorizationContext,
+        kind: CatalogFacetKind,
+        search: str,
+        page: int,
+        page_size: int,
+        library_id: str | None,
+        order: MetadataOrder,
         management: bool,
     ) -> CatalogFacetPage:
         # Probe the parent once per link. A three-way join lets SQLite iterate
@@ -163,8 +189,12 @@ class SqlAlchemyCatalogQueries(CatalogQueryPort):
         count = func.count()
         base = (
             select(
-                LibraryFacet.id, LibraryFacet.name, LibraryFacet.normalized_name,
-                LibraryFacet.aliases, LibraryFacet.updated_at, count,
+                LibraryFacet.id,
+                LibraryFacet.name,
+                LibraryFacet.normalized_name,
+                LibraryFacet.aliases,
+                LibraryFacet.updated_at,
+                count,
                 func.count().over().label("total_count"),
             )
             .join(LibraryBookFacet, LibraryBookFacet.facet_id == LibraryFacet.id)
@@ -182,13 +212,20 @@ class SqlAlchemyCatalogQueries(CatalogQueryPort):
         ).all()
         total = int(rows[0].total_count) if rows else 0
         if not rows and page > 1:
-            total = int(self._db.scalar(
-                base.with_only_columns(func.count(func.distinct(LibraryFacet.id)))
-                .group_by(None).order_by(None)
-            ) or 0)
+            total = int(
+                self._db.scalar(
+                    base.with_only_columns(func.count(func.distinct(LibraryFacet.id)))
+                    .group_by(None)
+                    .order_by(None)
+                )
+                or 0
+            )
         versions = (
-            editable_facet_versions(self._db, context, tuple(row.id for row in rows), library_id)
-            if management else {}
+            editable_facet_versions(
+                self._db, context, tuple(row.id for row in rows), library_id
+            )
+            if management
+            else {}
         )
         facets = tuple(
             CatalogFacet(
@@ -197,7 +234,9 @@ class SqlAlchemyCatalogQueries(CatalogQueryPort):
                 name=name,
                 normalized_name=normalized_name,
                 aliases=tuple(
-                    alias for alias in json.loads(aliases or "[]") if isinstance(alias, str)
+                    alias
+                    for alias in json.loads(aliases or "[]")
+                    if isinstance(alias, str)
                 ),
                 book_count=int(size),
                 updated_at=updated_at,

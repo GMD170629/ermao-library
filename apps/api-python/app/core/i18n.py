@@ -28,6 +28,8 @@ def configured_locale(db: Session) -> str:
         value = get_setting(db, "language", fallback=DEFAULT_LOCALE)
     except SQLAlchemyError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "settings.locale_read_failed", error)
+        record_exception(
+            logging.getLogger(__name__), "settings.locale_read_failed", error
+        )
         return DEFAULT_LOCALE
     return normalize_locale(value) or DEFAULT_LOCALE

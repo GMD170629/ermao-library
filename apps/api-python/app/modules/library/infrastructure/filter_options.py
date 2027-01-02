@@ -54,8 +54,14 @@ class SqlAlchemyLibraryFilterQueries:
     ) -> tuple[LibraryNavigationSource, ...]:
         rows = self._db.execute(
             select(Library.id, Library.name)
-            .where(library_visibility_predicate(context, cast(ColumnElement[str], Library.id)))
-            .order_by(Library.sort_order.asc(), Library.created_at.desc(), Library.id.desc())
+            .where(
+                library_visibility_predicate(
+                    context, cast(ColumnElement[str], Library.id)
+                )
+            )
+            .order_by(
+                Library.sort_order.asc(), Library.created_at.desc(), Library.id.desc()
+            )
         )
         return tuple(LibraryNavigationSource(row.id, row.name) for row in rows)
 
@@ -78,37 +84,59 @@ class SqlAlchemyLibraryFilterQueries:
         )
 
     def _resource_options(
-        self, context: AuthorizationContext,
+        self,
+        context: AuthorizationContext,
     ) -> tuple[tuple[LibraryFilterOption, ...], tuple[LibraryFilterOption, ...]]:
         # Both selectors describe the same authorized readable resources.
         # Aggregate their compact index once instead of fetching resource rows.
         source_format = func.trim(func.coalesce(LibraryReadableResource.format, ""))
-        import_state = func.trim(func.coalesce(LibraryReadableResource.import_state, ""))
+        import_state = func.trim(
+            func.coalesce(LibraryReadableResource.import_state, "")
+        )
         rows = self._db.execute(
-            select(source_format.label("source_format"), import_state.label("import_state"), func.count().label("option_count"))
+            select(
+                source_format.label("source_format"),
+                import_state.label("import_state"),
+                func.count().label("option_count"),
+            )
             .where(resource_visibility_predicate(context))
             .group_by(source_format, import_state)
         ).all()
         formats: dict[str, int] = {}
         statuses: dict[str, int] = {}
         for row in rows:
-            for counts, value in [(formats, row.source_format), (statuses, row.import_state)]:
+            for counts, value in [
+                (formats, row.source_format),
+                (statuses, row.import_state),
+            ]:
                 if value:
                     counts[value] = counts.get(value, 0) + int(row.option_count)
 
         def options(counts: dict[str, int]) -> tuple[LibraryFilterOption, ...]:
             # Match SQLite's built-in ASCII lower() ordering for wire identifiers.
-            ascii_lower = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
-            return tuple(LibraryFilterOption(value, value, counts[value]) for value in sorted(
-                counts, key=lambda value: (-counts[value], value.translate(ascii_lower), value),
-            ))
+            ascii_lower = str.maketrans(
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz"
+            )
+            return tuple(
+                LibraryFilterOption(value, value, counts[value])
+                for value in sorted(
+                    counts,
+                    key=lambda value: (
+                        -counts[value],
+                        value.translate(ascii_lower),
+                        value,
+                    ),
+                )
+            )
 
         return options(formats), options(statuses)
 
     def _library_options(
         self, context: AuthorizationContext
     ) -> tuple[LibraryFilterOption, ...]:
-        statement = select(Library.id, Library.name, Library.root_path).where(Library.deletion_requested_at.is_(None))
+        statement = select(Library.id, Library.name, Library.root_path).where(
+            Library.deletion_requested_at.is_(None)
+        )
         if not context.is_admin:
             if not context.library_ids:
                 return ()

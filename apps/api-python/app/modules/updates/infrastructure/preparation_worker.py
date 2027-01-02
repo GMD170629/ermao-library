@@ -148,7 +148,8 @@ class PreparationWorker:
             state = self._read()
             if state.phase in ACTIVE:
                 record_exception(
-                    LOGGER, "application_update.preparation_owner_missing",
+                    LOGGER,
+                    "application_update.preparation_owner_missing",
                     PreparationOwnerMissing(
                         f"Persisted preparation phase is {state.phase}, but the exclusive worker lock is available; interruption cause was not provided"
                     ),

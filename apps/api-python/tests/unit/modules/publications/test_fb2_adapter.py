@@ -226,7 +226,10 @@ def test_fb2_large_image_is_retained_and_readable(
     encoded = "aGVsbG8="
     payload = b"x" * (21 * 1024 * 1024 + 1)
     import base64
-    path.write_text(path.read_text().replace(encoded, base64.b64encode(payload).decode()))
+
+    path.write_text(
+        path.read_text().replace(encoded, base64.b64encode(payload).decode())
+    )
     original_hash = hashlib.sha256(path.read_bytes()).hexdigest()
     adapter = Fb2PublicationAdapter(tmp_path)
     source = _source(path)
@@ -246,9 +249,12 @@ def test_fb2_large_image_is_retained_and_readable(
 def test_fb2_xml_deeper_than_previous_limit_remains_readable(tmp_path: Path) -> None:
     path = tmp_path / "deep.fb2"
     path.write_text(
-        "<FictionBook><body><section>" + "<wrapper>" * 129
-        + "<p>text</p>" + "</wrapper>" * 129
-        + "</section></body></FictionBook>", encoding="utf-8",
+        "<FictionBook><body><section>"
+        + "<wrapper>" * 129
+        + "<p>text</p>"
+        + "</wrapper>" * 129
+        + "</section></body></FictionBook>",
+        encoding="utf-8",
     )
     adapter = Fb2PublicationAdapter(tmp_path)
     publication = adapter.open(_source(path))

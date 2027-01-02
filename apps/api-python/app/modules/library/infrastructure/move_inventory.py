@@ -46,7 +46,9 @@ def inspect_move_source(root: Path, relative_path: str) -> MoveInventory:
         entries.append(MoveInventoryEntry(path, is_directory, identity))
         if is_directory:
             descriptor = os.open(
-                name, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW, dir_fd=directory_fd
+                name,
+                os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW,
+                dir_fd=directory_fd,
             )
             try:
                 if file_identity(os.fstat(descriptor)) != identity:
@@ -134,7 +136,9 @@ def inspect_move_destination(
                 if matches != [name] or index == len(parts) - 1:
                     raise FileMoveError("DESTINATION_EXISTS")
                 descriptor = os.open(
-                    name, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW, dir_fd=directory
+                    name,
+                    os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW,
+                    dir_fd=directory,
                 )
                 descriptors.append(descriptor)
                 if os.fstat(descriptor).st_dev != os.fstat(root_fd).st_dev:

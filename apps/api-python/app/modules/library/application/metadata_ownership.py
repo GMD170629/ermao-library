@@ -29,4 +29,6 @@ def manual_field_state(
     """User edits, including clears, take precedence over generated metadata."""
     changed = set(fields)
     remaining = set(_FIELDS.validate_json(generated or "[]")) - changed
-    return protect_fields(protected, changed), _FIELDS.dump_json(sorted(remaining)).decode()
+    return protect_fields(protected, changed), _FIELDS.dump_json(
+        sorted(remaining)
+    ).decode()

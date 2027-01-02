@@ -43,6 +43,7 @@ class SqlAlchemyExpiredMetadataCacheStore:
         )
         return result.rowcount
 
+
 def external_metadata_cache_ready(db: Session) -> bool:
     del db
     return True

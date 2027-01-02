@@ -338,7 +338,7 @@ class ReaderControlsVisualInstrumentedTest {
                         composeRule.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
                 }
                 scenario.onActivity { assertEquals(null, it.controllerForTesting?.contentError?.value) }
-                composeRule.onNodeWithText(context.getString(R.string.retry_action)).performTouchInput { click() }
+                composeRule.onNodeWithText(context.getString(R.string.reader_comic_retry, 2)).performTouchInput { click() }
                 composeRule.waitForIdle()
                 assertEquals(1, comicPageIndex(scenario))
                 scenario.onActivity { assertFalse(it.controlsVisibleForTesting) }
@@ -573,6 +573,8 @@ class ReaderControlsVisualInstrumentedTest {
             scenario.keepReaderTestFixtureVisible()
             awaitReaderReady(scenario)
             lateinit var page: ImageView
+            fun renderedBounds() = android.graphics.RectF(page.drawable.bounds).also { page.imageMatrix.mapRect(it) }
+            var initialWidth = 0f
             composeRule.waitUntil(READER_READY_TIMEOUT_MILLIS) {
                 var rendered = false
                 scenario.onActivity { activity ->
@@ -580,7 +582,8 @@ class ReaderControlsVisualInstrumentedTest {
                         .filterIsInstance<PdfiumNavigatorFragment>().singleOrNull()?.view as? ViewGroup
                     view?.descendants?.filterIsInstance<ImageView>()?.firstOrNull { it.drawable != null }?.let {
                         page = it
-                        rendered = true
+                        initialWidth = renderedBounds().width()
+                        rendered = initialWidth > 0f
                     }
                 }
                 rendered
@@ -595,17 +598,21 @@ class ReaderControlsVisualInstrumentedTest {
             }
             var before = 0f
             scenario.onActivity {
-                assertTrue("Pinch did not enlarge the page", page.scaleX > 1f)
+                assertTrue("Pinch did not enlarge the page", renderedBounds().width() > initialWidth)
                 assertFalse("The stationary finger opened the controls", it.controlsVisibleForTesting)
-                before = page.translationX
+                before = renderedBounds().left
             }
             viewport.performTouchInput { swipeRight() }
             scenario.onActivity {
-                assertTrue("The enlarged page did not pan", page.translationX > before)
+                assertTrue("The enlarged page did not pan", renderedBounds().left > before)
                 assertFalse(it.controlsVisibleForTesting)
             }
             viewport.performTouchInput { click() }
-            scenario.onActivity { assertTrue("Center tap did not open controls", it.controlsVisibleForTesting) }
+            composeRule.waitUntil(READER_READY_TIMEOUT_MILLIS) {
+                var visible = false
+                scenario.onActivity { visible = it.controlsVisibleForTesting }
+                visible
+            }
         }
     }
 
@@ -780,8 +787,14 @@ class ReaderControlsVisualInstrumentedTest {
                     ReaderPanelCapture.Settings -> openPanel(READER_SETTINGS_TEST_TAG)
                     ReaderPanelCapture.AdvancedSettings -> {
                         openPanel("reader-appearance")
-                        composeRule.onNodeWithTag("reader-advanced-settings").performScrollTo().performClick()
-                        composeRule.onNodeWithTag("reader-preference-detail-advanced").assertIsDisplayed()
+                        val sheet = when (source) {
+                            comicSource -> "comicAppearance"
+                            pdfSource -> "pdfAppearance"
+                            else -> "advanced"
+                        }
+                        val tag = if (sheet == "advanced") "reader-advanced-settings" else "reader-setting-sheet-$sheet"
+                        composeRule.onNodeWithTag(tag).performScrollTo().performClick()
+                        composeRule.onNodeWithTag("reader-preference-detail-$sheet").assertIsDisplayed()
                         composeRule.waitForIdle()
                     }
                     ReaderPanelCapture.Contents -> openPanel(READER_CONTENTS_TEST_TAG)

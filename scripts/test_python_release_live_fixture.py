@@ -527,7 +527,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 const source = fs.readFileSync('e2e/release-live.spec.ts', 'utf8');
 const ast = ts.createSourceFile('release-live.spec.ts', source, ts.ScriptTarget.Latest, true);
-const names = new Set(['record', 'redact', 'readJson', 'safeFixtureError', 'combineFixtureErrors', 'stopFixture', 'startFixture']);
+const names = new Set(['record', 'redact', 'readJson', 'safeFixtureError', 'combineFixtureErrors', 'stopFixture', 'startFixture', 'setupLiveCatalog', 'livePassword']);
 const functionSource = ast.statements.filter(node => ts.isFunctionDeclaration(node) && names.has(node.name?.text)).map(node => node.getText(ast)).join('\n');
 const compile = text => ts.transpileModule(text, {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
 const files = new Map();
@@ -591,7 +591,8 @@ async function startupFailure(nextMode){
   await assert.rejects(sandbox.stopFixture(pending),/still running/);
   assert.equal(clock,120000);
 
-  const declaration=ast.statements.find(node=>ts.isExpressionStatement(node)&&ts.isCallExpression(node.expression)&&node.expression.expression.getText(ast)==='test');
+  const declaration=ast.statements.find(node=>ts.isExpressionStatement(node)&&ts.isCallExpression(node.expression)&&node.expression.expression.getText(ast)==='test'
+    && node.expression.arguments[0].getText(ast).includes('release live fresh install resumes EPUB'));
   assert.ok(declaration);
   const callback=declaration.expression.arguments[1];
   sandbox.startFixture=async()=>({artifactDir:'synthetic-final',manifest:{ffprobeAvailable:false,webOrigin:env.PLAYWRIGHT_BASE_URL,apiOrigin:'http://127.0.0.1:18081'}});

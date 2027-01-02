@@ -767,17 +767,18 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
         )
         return None if row is None else self._to_resource(row)
 
-    def current_resource_template(
-        self, resource_id: str, template: str | None
-    ) -> bool:
-        return self._session.scalar(
-            select(LibraryReadableResource.id)
-            .join(Library, Library.id == LibraryReadableResource.library_id)
-            .where(
-                LibraryReadableResource.id == resource_id,
-                Library.filename_template == template,
+    def current_resource_template(self, resource_id: str, template: str | None) -> bool:
+        return (
+            self._session.scalar(
+                select(LibraryReadableResource.id)
+                .join(Library, Library.id == LibraryReadableResource.library_id)
+                .where(
+                    LibraryReadableResource.id == resource_id,
+                    Library.filename_template == template,
+                )
             )
-        ) is not None
+            is not None
+        )
 
     def get_resource(self, resource_id: str) -> ReadableResourceRecord | None:
         row = self._session.get(LibraryReadableResource, resource_id)
@@ -793,14 +794,22 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
         node = LibrarySourceNode
         return (
             select(
-                resource.adapter_version, node.observed_size_bytes, node.observed_mtime_ns,
-                Library.filename_template, Library.organization_mode, resource.library_id,
+                resource.adapter_version,
+                node.observed_size_bytes,
+                node.observed_mtime_ns,
+                Library.filename_template,
+                Library.organization_mode,
+                resource.library_id,
             )
             .select_from(resource)
             .join(node, node.id == source_node_id)
-            .outerjoin(Library, and_(
-                Library.id == resource.library_id, Library.deletion_requested_at.is_(None),
-            ))
+            .outerjoin(
+                Library,
+                and_(
+                    Library.id == resource.library_id,
+                    Library.deletion_requested_at.is_(None),
+                ),
+            )
             .where(resource.id == resource_id)
         )
 
@@ -825,11 +834,22 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
         node = LibrarySourceNode
         asset = LibraryResourceAsset
         row = self._session.execute(
-            self._import_version_query(resource_id, source_node_id).add_columns(
-                resource.book_id, resource.source_node_id, resource.adapter_id, resource.format,
-                node.relative_path, node.physical_kind, Library.root_path,
-                asset.import_state.label("asset_state"), asset.processed_source_version,
-            ).outerjoin(asset, and_(asset.resource_id == resource.id, asset.source_node_id == node.id))
+            self._import_version_query(resource_id, source_node_id)
+            .add_columns(
+                resource.book_id,
+                resource.source_node_id,
+                resource.adapter_id,
+                resource.format,
+                node.relative_path,
+                node.physical_kind,
+                Library.root_path,
+                asset.import_state.label("asset_state"),
+                asset.processed_source_version,
+            )
+            .outerjoin(
+                asset,
+                and_(asset.resource_id == resource.id, asset.source_node_id == node.id),
+            )
         ).one_or_none()
         if row is None:
             return None
@@ -843,11 +863,18 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                 return None
         version = self._import_version(row)
         return ResourceImportInputs(
-            id=resource_id, library_id=row.library_id, book_id=row.book_id,
-            source_node_id=row.source_node_id, adapter_id=row.adapter_id, format=row.format,
-            node_id=source_node_id, physical_kind=SourceNodePhysicalKind(row.physical_kind),
-            relative_path=row.relative_path, resource_relative_path=anchor_path,
-            root_path=Path(row.root_path), version=version,
+            id=resource_id,
+            library_id=row.library_id,
+            book_id=row.book_id,
+            source_node_id=row.source_node_id,
+            adapter_id=row.adapter_id,
+            format=row.format,
+            node_id=source_node_id,
+            physical_kind=SourceNodePhysicalKind(row.physical_kind),
+            relative_path=row.relative_path,
+            resource_relative_path=anchor_path,
+            root_path=Path(row.root_path),
+            version=version,
             metadata_priority=SqlAlchemyLocalMetadataPriority(self._session).load(),
             asset_ready=row.asset_state == AssetImportState.READY.value,
             processed_source_version=row.processed_source_version,
@@ -889,14 +916,17 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
         library_id: str,
         source_node_id: str,
     ) -> bool:
-        return self._session.scalar(
-            select(LibraryReadableResource.id).where(
-                LibraryReadableResource.id == resource_id,
-                LibraryReadableResource.book_id == book_id,
-                LibraryReadableResource.library_id == library_id,
-                LibraryReadableResource.source_node_id == source_node_id,
+        return (
+            self._session.scalar(
+                select(LibraryReadableResource.id).where(
+                    LibraryReadableResource.id == resource_id,
+                    LibraryReadableResource.book_id == book_id,
+                    LibraryReadableResource.library_id == library_id,
+                    LibraryReadableResource.source_node_id == source_node_id,
+                )
             )
-        ) is not None
+            is not None
+        )
 
     def create_pending_resource(
         self,
@@ -1055,7 +1085,8 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                     )
                 )
             elif "title" not in protected_fields(metadata.protected_fields) and not (
-                metadata.external_entries and has_bibliographic_value("title", metadata.title)
+                metadata.external_entries
+                and has_bibliographic_value("title", metadata.title)
             ):
                 metadata.title = title
         self._session.flush()
@@ -1079,22 +1110,37 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
             return False
         return resource.format == "PDF"
 
-    def refresh_resource_local_metadata(self, resource_id: str, priority: tuple[LocalMetadataSource, ...]) -> None:
+    def refresh_resource_local_metadata(
+        self, resource_id: str, priority: tuple[LocalMetadataSource, ...]
+    ) -> None:
         """Resolve persisted ready-asset observations in canonical resource order."""
         resource = LibraryReadableResource
         asset = LibraryResourceAsset
-        assets = list(self._session.execute(
-            select(
-                resource.format, asset.id, asset.sort_key,
-                asset.local_metadata_candidates, asset.local_cover_path,
+        assets = list(
+            self._session.execute(
+                select(
+                    resource.format,
+                    asset.id,
+                    asset.sort_key,
+                    asset.local_metadata_candidates,
+                    asset.local_cover_path,
+                )
+                .select_from(resource)
+                .outerjoin(
+                    asset,
+                    and_(
+                        asset.resource_id == resource.id,
+                        asset.import_state == "READY",
+                    ),
+                )
+                .where(resource.id == resource_id)
+                .order_by(
+                    asset.sequence_index.asc().nulls_last(),
+                    func.lower(asset.sort_key),
+                    asset.id,
+                )
             )
-            .select_from(resource)
-            .outerjoin(asset, and_(
-                asset.resource_id == resource.id, asset.import_state == "READY",
-            ))
-            .where(resource.id == resource_id)
-            .order_by(asset.sequence_index.asc().nulls_last(), func.lower(asset.sort_key), asset.id)
-        ))
+        )
         if not assets:
             raise LookupError(resource_id)
         # A resource without a ready asset still receives the empty observation set.
@@ -1135,24 +1181,44 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
         resource = LibraryReadableResource
         local = LibraryReadableResourceMetadata
         columns: list[InstrumentedAttribute[Any]] = [
-            local.title, local.subtitle, local.publisher,
-            local.published_at, local.published_partial,
+            local.title,
+            local.subtitle,
+            local.publisher,
+            local.published_at,
+            local.published_partial,
         ]
         if not filename_only:
-            columns.extend((
-                local.description, local.language, local.identifier, local.isbn, local.narrator,
-                local.abridged, local.resource_index,
-            ))
+            columns.extend(
+                (
+                    local.description,
+                    local.language,
+                    local.identifier,
+                    local.isbn,
+                    local.narrator,
+                    local.abridged,
+                    local.resource_index,
+                )
+            )
         row = self._session.execute(
             select(resource.book_id, LibraryBookMetadata.title, local)
             .select_from(resource)
             .outerjoin(LibraryBook, LibraryBook.id == resource.book_id)
-            .outerjoin(LibraryBookMetadata, LibraryBookMetadata.book_id == LibraryBook.id)
+            .outerjoin(
+                LibraryBookMetadata, LibraryBookMetadata.book_id == LibraryBook.id
+            )
             .outerjoin(local, local.resource_id == resource.id)
-            .options(load_only(
-                local.protected_fields, local.external_entries, *columns,
-                *((local.cover_path, local.cover_status) if not filename_only else ()),
-            ))
+            .options(
+                load_only(
+                    local.protected_fields,
+                    local.external_entries,
+                    *columns,
+                    *(
+                        (local.cover_path, local.cover_status)
+                        if not filename_only
+                        else ()
+                    ),
+                )
+            )
             .where(resource.id == resource_id)
             .execution_options(populate_existing=True)
         ).one_or_none()
@@ -1172,12 +1238,19 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
         if resource_metadata.external_entries:
             # A resource can have an independent link, even when its book has none.
             protected = protected.union(
-                column.key for column in columns
-                if has_bibliographic_value(column.key, getattr(resource_metadata, column.key))
+                column.key
+                for column in columns
+                if has_bibliographic_value(
+                    column.key, getattr(resource_metadata, column.key)
+                )
             )
             if resource_metadata.published_partial:
                 protected = protected.union({"published_at"})
-            if not filename_only and resource_metadata.cover_status == "READY" and resource_metadata.cover_path:
+            if (
+                not filename_only
+                and resource_metadata.cover_status == "READY"
+                and resource_metadata.cover_path
+            ):
                 protected = protected.union({"cover_path"})
         if "title" not in protected:
             resource_metadata.title = resource_title
@@ -1327,7 +1400,11 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
             row.local_cover_path = cover_path
         self._session.flush()
         if metadata is not None:
-            metadata_row = None if new_asset else self._session.get(LibraryResourceAssetMetadata, row.id)
+            metadata_row = (
+                None
+                if new_asset
+                else self._session.get(LibraryResourceAssetMetadata, row.id)
+            )
             if metadata_row is None:
                 metadata_row = LibraryResourceAssetMetadata(asset_id=row.id)
                 self._session.add(metadata_row)
@@ -1393,15 +1470,21 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                 (LibraryResourceAsset.source_node_id == LibrarySourceNode.id)
                 & (LibraryResourceAsset.resource_id == resource_id),
             )
-            .options(load_only(
-                LibrarySourceNode.id, LibrarySourceNode.library_id,
-                LibrarySourceNode.parent_id, LibrarySourceNode.relative_path,
-                LibrarySourceNode.path_key, LibrarySourceNode.name,
-                LibrarySourceNode.physical_kind,
-                LibrarySourceNode.observed_size_bytes,
-                LibrarySourceNode.observed_mtime_ns, LibrarySourceNode.observed_at,
-                raiseload=True,
-            ))
+            .options(
+                load_only(
+                    LibrarySourceNode.id,
+                    LibrarySourceNode.library_id,
+                    LibrarySourceNode.parent_id,
+                    LibrarySourceNode.relative_path,
+                    LibrarySourceNode.path_key,
+                    LibrarySourceNode.name,
+                    LibrarySourceNode.physical_kind,
+                    LibrarySourceNode.observed_size_bytes,
+                    LibrarySourceNode.observed_mtime_ns,
+                    LibrarySourceNode.observed_at,
+                    raiseload=True,
+                )
+            )
             .order_by(LibrarySourceNode.id)
         ).all()
         members = tuple(
@@ -1429,7 +1512,9 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                 adapter_id=resource.adapter_id,
             )
         )
-        return DirectoryMemberPage(members, rows[-1][0].id if rows else None, len(rows) == limit)
+        return DirectoryMemberPage(
+            members, rows[-1][0].id if rows else None, len(rows) == limit
+        )
 
     def directory_failure_summary(self, resource_id: str) -> str | None:
         failures = self._session.execute(
@@ -1443,13 +1528,19 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
         summaries: list[str] = []
         for asset_id, reason in failures:
             if reason is None:
-                raise ValueError(f"Failed directory asset {asset_id} has no recorded failure reason")
+                raise ValueError(
+                    f"Failed directory asset {asset_id} has no recorded failure reason"
+                )
             if reason not in summaries:
                 summaries.append(reason)
         return "\n".join(summaries) if summaries else None
 
     def page_ready_directory_cover_candidates(
-        self, resource_id: str, *, after_asset_id: str | None, limit: int,
+        self,
+        resource_id: str,
+        *,
+        after_asset_id: str | None,
+        limit: int,
     ) -> tuple[DirectoryCoverCandidate, ...]:
         if limit < 1 or limit > 16:
             raise ValueError("INVALID_DIRECTORY_COVER_PAGE_SIZE")
@@ -1487,13 +1578,15 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
             else:
                 cursor_sort_key = cursor.sort_key or ""
         if after_asset_id is not None and cursor_sort_key is not None:
-            query = query.where(or_(
-                order_key > cursor_sort_key,
-                and_(
-                    order_key == cursor_sort_key,
-                    LibraryResourceAsset.id > after_asset_id,
-                ),
-            ))
+            query = query.where(
+                or_(
+                    order_key > cursor_sort_key,
+                    and_(
+                        order_key == cursor_sort_key,
+                        LibraryResourceAsset.id > after_asset_id,
+                    ),
+                )
+            )
         rows = self._session.execute(
             query.order_by(order_key, LibraryResourceAsset.id).limit(limit)
         ).all()
@@ -1766,9 +1859,13 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                 LibraryResourceAsset.import_state == "READY",
             )
             .order_by(
-                func.coalesce(func.nullif(LibraryResourceAssetMetadata.disc_number, 0), 1),
+                func.coalesce(
+                    func.nullif(LibraryResourceAssetMetadata.disc_number, 0), 1
+                ),
                 func.coalesce(LibraryResourceAssetMetadata.track_number, 10**9),
-                collate(func.coalesce(LibraryResourceAsset.sort_key, ""), "ERMAO_NATURAL"),
+                collate(
+                    func.coalesce(LibraryResourceAsset.sort_key, ""), "ERMAO_NATURAL"
+                ),
                 LibraryResourceAsset.id,
             )
             .execution_options(yield_per=128)
@@ -1780,9 +1877,12 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                 if previous is None:
                     merged[candidate.source] = candidate
                 else:
-                    metadata = merge_observations((previous, candidate))[candidate.source]
+                    metadata = merge_observations((previous, candidate))[
+                        candidate.source
+                    ]
                     merged[candidate.source] = LocalMetadataObservation(
-                        candidate.source, metadata,
+                        candidate.source,
+                        metadata,
                         previous.cover_path or candidate.cover_path,
                     )
         return tuple(merged.values())
@@ -1857,22 +1957,30 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
                 LibraryResourceAsset.role == AssetRole.TRACK.value,
             )
         )
-        chapter_count = int(self._session.scalar(
-            select(func.count()).select_from(ReadableResourceNavigationUnit)
-            .where(ReadableResourceNavigationUnit.id.in_(ready_units))
-        ) or 0)
+        chapter_count = int(
+            self._session.scalar(
+                select(func.count())
+                .select_from(ReadableResourceNavigationUnit)
+                .where(ReadableResourceNavigationUnit.id.in_(ready_units))
+            )
+            or 0
+        )
         if chapter_count:
             ranked = (
                 select(
                     ReadableResourceNavigationUnit.id.label("unit_id"),
-                    func.row_number().over(order_by=(
-                        LibraryResourceAsset.sequence_index,
-                        func.coalesce(
-                            ReadableResourceNavigationUnit.start_ms,
-                            ReadableResourceNavigationUnit.sort_order,
-                        ),
-                        ReadableResourceNavigationUnit.id,
-                    )).label("position"),
+                    func.row_number()
+                    .over(
+                        order_by=(
+                            LibraryResourceAsset.sequence_index,
+                            func.coalesce(
+                                ReadableResourceNavigationUnit.start_ms,
+                                ReadableResourceNavigationUnit.sort_order,
+                            ),
+                            ReadableResourceNavigationUnit.id,
+                        )
+                    )
+                    .label("position"),
                 )
                 .join(
                     LibraryResourceAsset,
@@ -1901,9 +2009,7 @@ class SqlAlchemyBookResourceRepository(BookResourceRepositoryPort):
             raise LookupError(resource_id)
         resource_metadata.track_count = track_count
         resource_metadata.duration_ms = (
-            total_duration
-            if track_count and durations_complete
-            else None
+            total_duration if track_count and durations_complete else None
         )
         resource_metadata.chapter_count = chapter_count
         self._session.flush()

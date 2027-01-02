@@ -234,7 +234,13 @@ class LibraryImportTask(Base):
             "libraryId",
         ),
         Index("LibraryImportTask_libraryId_kind_idx", "libraryId", "kind", "state"),
-        Index("LibraryImportTask_library_state_page_idx", "libraryId", "state", "createdAt", "id"),
+        Index(
+            "LibraryImportTask_library_state_page_idx",
+            "libraryId",
+            "state",
+            "createdAt",
+            "id",
+        ),
         Index("LibraryImportTask_library_page_idx", "libraryId", "createdAt", "id"),
         Index("LibraryImportTask_library_state_totals_idx", "libraryId", "state"),
     )
@@ -251,7 +257,10 @@ class LibraryImportTask(Base):
     scan_scopes: Mapped[str | None] = mapped_column("scanScopes", Text, nullable=True)
     # The scan has persisted a round's exact incomplete ranges.
     scan_round_started: Mapped[bool] = mapped_column(
-        "scanRoundStarted", Boolean, nullable=False, default=False,
+        "scanRoundStarted",
+        Boolean,
+        nullable=False,
+        default=False,
         server_default="0",
     )
     book_metadata_revision: Mapped[int | None] = mapped_column(

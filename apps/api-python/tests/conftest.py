@@ -72,7 +72,9 @@ def empty_schema(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture()
-def db_session(test_settings: Settings, empty_schema: Path) -> Generator[Session, None, None]:
+def db_session(
+    test_settings: Settings, empty_schema: Path
+) -> Generator[Session, None, None]:
     # Each test still owns a real database with independent worker connections.
     path = test_settings.resolved_storage_root.parent / "test.sqlite3"
     shutil.copyfile(empty_schema, path)
@@ -118,4 +120,7 @@ def client(
 @pytest.fixture(autouse=True)
 def isolated_daily_logs(tmp_path_factory, monkeypatch):
     from app.modules.system.infrastructure import log_files
-    monkeypatch.setattr(log_files, "_root", tmp_path_factory.mktemp("daily-log-output") / "logs")
+
+    monkeypatch.setattr(
+        log_files, "_root", tmp_path_factory.mktemp("daily-log-output") / "logs"
+    )

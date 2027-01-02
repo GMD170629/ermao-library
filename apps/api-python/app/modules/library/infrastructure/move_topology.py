@@ -259,7 +259,9 @@ class SqlAlchemyMoveTopology:
         )
         target_resources = tuple(
             self._db.execute(
-                select(LibraryReadableResource.id, LibraryReadableResource.source_node_id)
+                select(
+                    LibraryReadableResource.id, LibraryReadableResource.source_node_id
+                )
                 .where(LibraryReadableResource.source_node_id.in_(ancestor_ids))
                 .order_by(LibraryReadableResource.id)
             )
@@ -269,7 +271,11 @@ class SqlAlchemyMoveTopology:
         revision = hashlib.sha256(
             json.dumps(
                 {
-                    "library": [library.id, library.root_path, library.organization_mode],
+                    "library": [
+                        library.id,
+                        library.root_path,
+                        library.organization_mode,
+                    ],
                     "books": [tuple(row) for row in target_books],
                     "resources": [tuple(row) for row in target_resources],
                 },

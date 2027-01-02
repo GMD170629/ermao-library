@@ -658,8 +658,7 @@ def _execute_item(
     item: HealthRunItem,
     settings: Settings,
 ) -> tuple[str, str, dict[str, Any]]:
-    with deferred_exception_persistence(
-    ) as pending:
+    with deferred_exception_persistence() as pending:
         before = len(pending)
         result = _execute_item_result(factory, close_sessions, item, settings)
         status, message_code, details = result
@@ -704,8 +703,7 @@ def run_health_checks(
 ) -> None:
     pending: list[DiagnosticSnapshot] = []
     try:
-        with deferred_exception_persistence(
-        ) as pending:
+        with deferred_exception_persistence() as pending:
             _run_health_checks(factory, close_sessions, settings, run_id)
     finally:
         for snapshot in pending:

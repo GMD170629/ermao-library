@@ -31,18 +31,31 @@ def test_sdk_upload_disconnect_server_restart_cover_and_redaction(
 ):
     caplog.set_level(logging.INFO)
     access, root = upload_access(db_session, tmp_path, monkeypatch, test_settings)
-    build_automation_settings(db_session).update(access.user_id, AutomationServiceSettings(True, ALL_SCOPES, "http://localhost"))
-    grant = build_grant_manager(db_session).create(user_id=access.user_id, name="six scopes SDK", permissions=replace(access.permissions, scopes=ALL_SCOPES))
-    access = replace(access, grant_id=grant.grant.id, permissions=grant.grant.permissions)
+    build_automation_settings(db_session).update(
+        access.user_id, AutomationServiceSettings(True, ALL_SCOPES, "http://localhost")
+    )
+    grant = build_grant_manager(db_session).create(
+        user_id=access.user_id,
+        name="six scopes SDK",
+        permissions=replace(access.permissions, scopes=ALL_SCOPES),
+    )
+    access = replace(
+        access, grant_id=grant.grant.id, permissions=grant.grant.permissions
+    )
     comic = BytesIO()
     with ZipFile(comic, "w") as archive:
-        archive.writestr("ComicInfo.xml", "<ComicInfo><Title>Original</Title></ComicInfo>")
+        archive.writestr(
+            "ComicInfo.xml", "<ComicInfo><Title>Original</Title></ComicInfo>"
+        )
         archive.writestr("page.png", b"page-bytes")
     (root / "allowed/sdk.cbz").write_bytes(comic.getvalue())
     add_file(db_session, "sdk-replace", "allowed/sdk.cbz")
     observed = (root / "allowed/sdk.cbz").stat()
     node = db_session.get(LibrarySourceNode, "sdk-replace")
-    node.observed_size_bytes, node.observed_mtime_ns = observed.st_size, observed.st_mtime_ns
+    node.observed_size_bytes, node.observed_mtime_ns = (
+        observed.st_size,
+        observed.st_mtime_ns,
+    )
     db_session.commit()
     token = build_grant_manager(db_session).reveal(
         user_id=access.user_id, grant_id=access.grant_id
@@ -107,31 +120,101 @@ def test_sdk_upload_disconnect_server_restart_cover_and_redaction(
                 "get_operation",
                 "cancel_operation",
             } <= names
-            assert {"update_site_settings", "plan_file_deletions", "execute_file_deletions", "update_shelf", "delete_shelf"} <= names
+            assert {
+                "update_site_settings",
+                "plan_file_deletions",
+                "execute_file_deletions",
+                "update_shelf",
+                "delete_shelf",
+            } <= names
             await call(client, "list_import_queue", {})
             await call(client, "get_system_queue_status", {})
             await call(client, "list_system_logs", {})
-            await call(client, "update_site_settings", {"settings": {"language": "en-US"}})
-            assert (await call(client, "get_system_configuration", {"group": "site"}))["language"] == "en-US"
-            smart = await call(client, "create_shelf", {"request_id": "sdk-smart", "name": "Smart", "kind": "SMART", "rules": {"search": "二毛"}})
-            await call(client, "update_shelf", {"request_id": "sdk-smart-update", "shelf_id": smart["shelf_id"], "name": "Updated", "kind": "SMART", "rules": {"search": "none"}})
-            await call(client, "delete_shelf", {"request_id": "sdk-smart-delete", "shelf_id": smart["shelf_id"]})
-            nodes = await call(client, "list_source_nodes", {"library_id": "test-library", "parent_id": "allowed-node"})
-            version = next(node["source_version"] for node in nodes["nodes"] if node["node_id"] == "sdk-replace")
+            await call(
+                client, "update_site_settings", {"settings": {"language": "en-US"}}
+            )
+            assert (await call(client, "get_system_configuration", {"group": "site"}))[
+                "language"
+            ] == "en-US"
+            smart = await call(
+                client,
+                "create_shelf",
+                {
+                    "request_id": "sdk-smart",
+                    "name": "Smart",
+                    "kind": "SMART",
+                    "rules": {"search": "二毛"},
+                },
+            )
+            await call(
+                client,
+                "update_shelf",
+                {
+                    "request_id": "sdk-smart-update",
+                    "shelf_id": smart["shelf_id"],
+                    "name": "Updated",
+                    "kind": "SMART",
+                    "rules": {"search": "none"},
+                },
+            )
+            await call(
+                client,
+                "delete_shelf",
+                {"request_id": "sdk-smart-delete", "shelf_id": smart["shelf_id"]},
+            )
+            nodes = await call(
+                client,
+                "list_source_nodes",
+                {"library_id": "test-library", "parent_id": "allowed-node"},
+            )
+            version = next(
+                node["source_version"]
+                for node in nodes["nodes"]
+                if node["node_id"] == "sdk-replace"
+            )
             replacement = BytesIO()
             with ZipFile(replacement, "w") as archive:
-                archive.writestr("ComicInfo.xml", "<ComicInfo><Title>Replacement</Title></ComicInfo>")
+                archive.writestr(
+                    "ComicInfo.xml", "<ComicInfo><Title>Replacement</Title></ComicInfo>"
+                )
                 archive.writestr("page.png", b"page-bytes")
             replacement_bytes = replacement.getvalue()
-            transfer = await call(client, "begin_upload", {"request_id": "sdk-replace", "purpose": "replace", "filename": "sdk.cbz", "library_id": "test-library", "source_node_id": "sdk-replace", "expected_source_version": version, "size_bytes": len(replacement_bytes), "sha256": hashlib.sha256(replacement_bytes).hexdigest()})
-            await call(client, "upload_chunk", {"upload_id": transfer["upload_id"], "offset": 0, "data_base64": base64.b64encode(replacement_bytes).decode()})
-            replaced = await call(client, "complete_upload", {"upload_id": transfer["upload_id"]})
+            transfer = await call(
+                client,
+                "begin_upload",
+                {
+                    "request_id": "sdk-replace",
+                    "purpose": "replace",
+                    "filename": "sdk.cbz",
+                    "library_id": "test-library",
+                    "source_node_id": "sdk-replace",
+                    "expected_source_version": version,
+                    "size_bytes": len(replacement_bytes),
+                    "sha256": hashlib.sha256(replacement_bytes).hexdigest(),
+                },
+            )
+            await call(
+                client,
+                "upload_chunk",
+                {
+                    "upload_id": transfer["upload_id"],
+                    "offset": 0,
+                    "data_base64": base64.b64encode(replacement_bytes).decode(),
+                },
+            )
+            replaced = await call(
+                client, "complete_upload", {"upload_id": transfer["upload_id"]}
+            )
             assert replaced["file_saved"]
             with ZipFile(root / "allowed/sdk.cbz") as archive:
                 assert b"Replacement" in archive.read("ComicInfo.xml")
                 assert archive.read("page.png") == b"page-bytes"
-            deletion = await call(client, "plan_file_deletions", {"source_node_ids": ["sdk-replace"]})
-            deleted = await call(client, "execute_file_deletions", {"plan_id": deletion["plan_id"]})
+            deletion = await call(
+                client, "plan_file_deletions", {"source_node_ids": ["sdk-replace"]}
+            )
+            deleted = await call(
+                client, "execute_file_deletions", {"plan_id": deletion["plan_id"]}
+            )
             assert deleted["targets"][0]["stage"] == "INDEX_PENDING"
             assert not (root / "allowed/sdk.cbz").exists()
             limits = (await call(client, "get_context", {}))["limits"]

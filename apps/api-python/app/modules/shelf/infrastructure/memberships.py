@@ -26,8 +26,12 @@ class SqlAlchemyShelfBookMembership(ShelfBookMembershipPort):
             shelf_ids, parameters_per_row=1, fixed_parameters=2
         ):
             owned = self._db.scalar(
-                select(func.count()).select_from(Shelf).where(
-                    Shelf.id.in_(chunk), Shelf.owner_user_id == user_id, Shelf.kind == "STATIC"
+                select(func.count())
+                .select_from(Shelf)
+                .where(
+                    Shelf.id.in_(chunk),
+                    Shelf.owner_user_id == user_id,
+                    Shelf.kind == "STATIC",
                 )
             )
             if owned != len(chunk):
@@ -39,9 +43,9 @@ class SqlAlchemyShelfBookMembership(ShelfBookMembershipPort):
     ) -> tuple[str, ...]:
         return tuple(
             self._db.scalars(
-                select(ShelfBook.book_id).where(
-                    ShelfBook.shelf_id == shelf_id, ShelfBook.book_id.in_(book_ids)
-                ).order_by(ShelfBook.book_id)
+                select(ShelfBook.book_id)
+                .where(ShelfBook.shelf_id == shelf_id, ShelfBook.book_id.in_(book_ids))
+                .order_by(ShelfBook.book_id)
             )
         )
 

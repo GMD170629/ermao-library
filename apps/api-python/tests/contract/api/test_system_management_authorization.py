@@ -139,9 +139,15 @@ def test_admin_and_delegated_system_manager_can_read_system_settings(
 
 
 @pytest.mark.parametrize("role,can_manage_system", [("admin", False), ("member", True)])
-def test_log_export_preserves_original_files(client, db_session, role, can_manage_system):
-    user = _create_user(db_session, account="log-export@example.com", role=role,
-                        can_manage_system=can_manage_system)
+def test_log_export_preserves_original_files(
+    client, db_session, role, can_manage_system
+):
+    user = _create_user(
+        db_session,
+        account="log-export@example.com",
+        role=role,
+        can_manage_system=can_manage_system,
+    )
     _login(client, user.account)
     today = datetime.now().astimezone().date()
     originals = {}
@@ -152,16 +158,24 @@ def test_log_export_preserves_original_files(client, db_session, role, can_manag
             name = f"{today - timedelta(days=age)}.jsonl"
             # Deliberately includes noncanonical JSON, CRLF and an incomplete line.
             # Export must copy bytes, never parse/reformat/drop original evidence.
-            raw = ('{ "message": "秘密-test-token", "stack": "' + 'frame\\n' * 10000 + '" }\r\npartial').encode()
+            raw = (
+                '{ "message": "秘密-test-token", "stack": "'
+                + "frame\\n" * 10000
+                + '" }\r\npartial'
+            ).encode()
             (directory / name).write_bytes(raw)
             if age < 3:
                 originals[f"{runtime}/{name}"] = raw
     (log_files.log_directory() / "settings.json").write_text(
-        '{"retentionDays":3,"minimumLevel":"error"}', encoding="utf-8")
+        '{"retentionDays":3,"minimumLevel":"error"}', encoding="utf-8"
+    )
     response = client.get("/api/management/events/export?search=no-match&level=debug")
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/zip"
-    assert response.headers["content-disposition"] == 'attachment; filename="shuku-system-logs.zip"'
+    assert (
+        response.headers["content-disposition"]
+        == 'attachment; filename="shuku-system-logs.zip"'
+    )
     with ZipFile(BytesIO(response.content)) as archive:
         assert set(archive.namelist()) == set(originals)
         for name, raw in originals.items():
@@ -261,7 +275,6 @@ def test_delegated_system_manager_keeps_system_management_success_contracts(
     assert client.get("/api/management/events").json()["data"]["total"] == 0
 
 
-
 def _schema_references(value: object) -> set[str]:
     if isinstance(value, dict):
         references = {
@@ -316,16 +329,23 @@ def test_system_management_openapi_documents_requests_and_forbidden_contracts(
 def test_retired_archive_endpoints_do_not_read_or_change_existing_files(
     client: TestClient, test_settings, db_session: Session
 ) -> None:
-    admin = _create_user(db_session, account="retired-archives@example.com", role="admin")
+    admin = _create_user(
+        db_session, account="retired-archives@example.com", role="admin"
+    )
     _login(client, admin.account)
     directory = test_settings.resolved_storage_root / "backups"
     directory.mkdir(parents=True, exist_ok=True)
     retained = directory / "previous.zip"
     retained.write_bytes(b"keep")
     for method, suffix in (
-        ("GET", ""), ("POST", ""), ("POST", "/upload"), ("GET", "/previous"),
-        ("GET", "/previous/download"), ("POST", "/previous/preview"),
-        ("POST", "/previous/restore"), ("DELETE", "/previous"),
+        ("GET", ""),
+        ("POST", ""),
+        ("POST", "/upload"),
+        ("GET", "/previous"),
+        ("GET", "/previous/download"),
+        ("POST", "/previous/preview"),
+        ("POST", "/previous/restore"),
+        ("DELETE", "/previous"),
     ):
         response = client.request(method, "/api/backups" + suffix)
         assert response.status_code == 404, (method, suffix)

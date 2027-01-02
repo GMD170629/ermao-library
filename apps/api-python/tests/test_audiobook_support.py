@@ -238,7 +238,11 @@ def test_ffprobe_output_reader_supports_windows_anonymous_pipes() -> None:
 
 def test_ffprobe_output_reader_accepts_large_metadata() -> None:
     returncode, stdout, stderr = audio_metadata_module._run_process(
-        [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'x' * (1024 * 1024 + 1))"],
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.stdout.buffer.write(b'x' * (1024 * 1024 + 1))",
+        ],
         timeout_seconds=5,
     )
     assert returncode == 0
@@ -246,7 +250,9 @@ def test_ffprobe_output_reader_accepts_large_metadata() -> None:
     assert stderr == b""
 
 
-def test_missing_audio_metadata_is_unknown_without_ffprobe(tmp_path, monkeypatch) -> None:
+def test_missing_audio_metadata_is_unknown_without_ffprobe(
+    tmp_path, monkeypatch
+) -> None:
     source = tmp_path / "chapter.flac"
     source.write_bytes(b"audio")
     monkeypatch.setattr(audio_metadata_module, "_read_with_mutagen", lambda _path: {})
@@ -408,14 +414,24 @@ def test_audiobook_resource_is_published_through_canonical_book_api(
     assert client.get("/api/works/audio-book").status_code == 404
 
 
-def test_audio_metadata_accepts_large_existing_source_and_many_chapters(tmp_path, monkeypatch) -> None:
+def test_audio_metadata_accepts_large_existing_source_and_many_chapters(
+    tmp_path, monkeypatch
+) -> None:
     source = tmp_path / "existing.m4b"
     with source.open("wb") as stream:
         stream.truncate(2 * 1024**3 + 1)
-    chapters = [{"start_ms": index, "end_ms": index + 1, "title": str(index)} for index in range(10_001)]
-    monkeypatch.setattr(audio_metadata_module, "_read_with_mutagen", lambda _path: {
-        "duration_ms": 10_001, "chapters": chapters,
-    })
+    chapters = [
+        {"start_ms": index, "end_ms": index + 1, "title": str(index)}
+        for index in range(10_001)
+    ]
+    monkeypatch.setattr(
+        audio_metadata_module,
+        "_read_with_mutagen",
+        lambda _path: {
+            "duration_ms": 10_001,
+            "chapters": chapters,
+        },
+    )
     metadata = parse_audio_metadata(source)
     assert len(metadata.chapters) == 10_001
     assert metadata.chapters[-1].end_ms == 10_001
@@ -424,5 +440,6 @@ def test_audio_metadata_accepts_large_existing_source_and_many_chapters(tmp_path
 def test_probe_timeout_terminates_the_child() -> None:
     with pytest.raises(ValueError, match="超时"):
         audio_metadata_module._run_process(
-            [sys.executable, "-c", "import time; time.sleep(10)"], timeout_seconds=1,
+            [sys.executable, "-c", "import time; time.sleep(10)"],
+            timeout_seconds=1,
         )

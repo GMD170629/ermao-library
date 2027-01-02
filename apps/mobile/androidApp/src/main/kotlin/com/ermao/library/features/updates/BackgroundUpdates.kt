@@ -1,5 +1,6 @@
 package com.ermao.library.features.updates
 
+import androidx.core.content.edit
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -101,7 +102,7 @@ internal class BackgroundUpdates(private val app: ErmaoLibraryApplication) {
 
     private fun save(next: PendingUpdate?) {
         pending = next
-        preferences.edit().putString("pending", next?.let { Json.encodeToString(it) }).apply()
+        preferences.edit { putString("pending", next?.let { Json.encodeToString(it) }) }
     }
 
     private fun directory(request: PendingUpdate) =
@@ -197,7 +198,7 @@ internal class BackgroundUpdates(private val app: ErmaoLibraryApplication) {
 
     fun updateSettings(settings: MobileUpdatePreferences, chinese: Boolean) {
         val old = mutable.value.preferences
-        preferences.edit().putString("settings", Json.encodeToString(settings)).apply()
+        preferences.edit { putString("settings", Json.encodeToString(settings)) }
         mutable.update { it.copy(preferences = settings) }
         if (!settings.notifyReady) cancelUpdateNotification(app)
         if (!old.autoCheck && settings.autoCheck) checkLatest(chinese)

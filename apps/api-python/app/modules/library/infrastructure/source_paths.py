@@ -19,7 +19,11 @@ def resolve_existing_library_file(root_value: str, relative_value: str) -> Path 
         return None
     except (OSError, ValueError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.library.infrastructure.source_paths.resolve_existing_library_file.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.library.infrastructure.source_paths.resolve_existing_library_file.failed",
+            error,
+        )
         return None
     if resolved != candidate or not resolved.is_file():
         return None

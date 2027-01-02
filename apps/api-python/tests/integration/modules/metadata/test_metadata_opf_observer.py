@@ -73,7 +73,9 @@ class _LibrariesResources(BookResourceRepositoryPort):
             return self.resource
         return None
 
-    def regular_file_import_version(self, inputs: ResourceImportInputs) -> ResourceImportVersion:
+    def regular_file_import_version(
+        self, inputs: ResourceImportInputs
+    ) -> ResourceImportVersion:
         return self.resource.version
 
     def mark_resource_ready(self, *, resource_id, title=None):
@@ -182,14 +184,22 @@ class _Log(PipelineLogPort):
 def _pipeline(source: Path, sidecar: SidecarWritebackPort, uow: _Uow):
     adapter = ADAPTER_SPECS[2]
     resource = ResourceImportInputs(
-        id="sidecar-resource", library_id="test-library", book_id="sidecar-book",
-        source_node_id="sidecar-node", node_id="sidecar-node",
-        adapter_id=adapter.adapter_id.value, format=adapter.format_label,
+        id="sidecar-resource",
+        library_id="test-library",
+        book_id="sidecar-book",
+        source_node_id="sidecar-node",
+        node_id="sidecar-node",
+        adapter_id=adapter.adapter_id.value,
+        format=adapter.format_label,
         physical_kind=SourceNodePhysicalKind.REGULAR_FILE,
-        relative_path="books/sidecar.txt", resource_relative_path="books/sidecar.txt",
+        relative_path="books/sidecar.txt",
+        resource_relative_path="books/sidecar.txt",
         root_path=Path("/library"),
         version=ResourceImportVersion(
-            adapter.adapter_version, source.stat().st_size, source.stat().st_mtime_ns, None,
+            adapter.adapter_version,
+            source.stat().st_size,
+            source.stat().st_mtime_ns,
+            None,
         ),
     )
     task = LibraryImportTaskRecord(

@@ -77,7 +77,11 @@ def _library_asset_path(file_row: dict[str, Any]) -> Path | None:
             return resolved
     except OSError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "services.kindle_queue._library_asset_path.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "services.kindle_queue._library_asset_path.failed",
+            error,
+        )
         return None
     return None
 
@@ -256,7 +260,11 @@ def _send_task(db: Session, _settings: Settings, task: dict[str, Any]) -> None:
                 client.quit()
             except (OSError, smtplib.SMTPException) as error:
                 capture_exception(error, persist=False)
-                record_exception(logging.getLogger(__name__), "services.kindle_queue._send_task.failed", error)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "services.kindle_queue._send_task.failed",
+                    error,
+                )
                 client.close()
 
 
@@ -283,7 +291,6 @@ def process_next_kindle_send_task(db: Session, settings: Settings) -> bool:
                     level="warning",
                     source="kindle",
                     action="kindle.task_failed",
-
                 )
                 error = (
                     exc
@@ -322,7 +329,10 @@ def process_next_kindle_send_task(db: Session, settings: Settings) -> bool:
                         action="send.failed",
                         level="error",
                         message=f"Kindle 发送失败：{task.get('bookTitle')}",
-                        metadata={"attemptCount": attempt_count, "errorMessage": str(error)},
+                        metadata={
+                            "attemptCount": attempt_count,
+                            "errorMessage": str(error),
+                        },
                     )
                     fail_kindle_send_task_command(
                         db,
@@ -357,7 +367,8 @@ def recover_interrupted_tasks(db: Session) -> int:
     now = datetime.now(UTC)
     for task in rows:
         record_exception(
-            LOGGER, "kindle.send_result_unknown",
+            LOGGER,
+            "kindle.send_result_unknown",
             KindleSendError(
                 "Startup observed persisted sending state without a terminal SMTP result; delivery outcome and interruption cause were not provided"
             ),

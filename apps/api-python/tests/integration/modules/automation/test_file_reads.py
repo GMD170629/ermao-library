@@ -167,10 +167,10 @@ def test_embedded_epub_comic_pdf_read_without_extracting(db_session, tmp_path):
         'xmlns:dc="http://purl.org/dc/elements/1.1/">'
         '<rdf:RDF><rdf:Description rdf:about="">'
         '<dc:description><rdf:Alt><rdf:li xml:lang="x-default">XMP 简介'
-        '</rdf:li></rdf:Alt></dc:description>'
-        '<dc:subject><rdf:Bag><rdf:li>幻想\\冒险-成长</rdf:li></rdf:Bag></dc:subject>'
-        '<dc:language><rdf:Bag><rdf:li>zh-CN</rdf:li></rdf:Bag></dc:language>'
-        '</rdf:Description></rdf:RDF></x:xmpmeta>'
+        "</rdf:li></rdf:Alt></dc:description>"
+        "<dc:subject><rdf:Bag><rdf:li>幻想\\冒险-成长</rdf:li></rdf:Bag></dc:subject>"
+        "<dc:language><rdf:Bag><rdf:li>zh-CN</rdf:li></rdf:Bag></dc:language>"
+        "</rdf:Description></rdf:RDF></x:xmpmeta>"
     ).encode()
     output = BytesIO()
     writer.write(output)

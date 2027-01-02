@@ -169,7 +169,9 @@ class UpdateSourceNodePresentation:
         if not normalized_title:
             raise InvalidSourceNodeTitle("title must not be empty")
         if cover_content is not None and remove_cover:
-            raise InvalidSourceNodeCover("cover cannot be replaced and removed together")
+            raise InvalidSourceNodeCover(
+                "cover cannot be replaced and removed together"
+            )
         state = self._port.get_state(
             book_id=book_id,
             source_node_id=source_node_id,

@@ -9,9 +9,7 @@ class DiagnosticHandle(Protocol):
 
 
 class FailureDiagnostics(Protocol):
-    def prepare(
-        self, error: BaseException, *, event: str
-    ) -> DiagnosticHandle:
+    def prepare(self, error: BaseException, *, event: str) -> DiagnosticHandle:
         """Capture the original failure before rollback or error conversion."""
         ...
 

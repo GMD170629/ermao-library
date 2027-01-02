@@ -82,5 +82,7 @@ def file_operation_blocks_library(
         deletion,
         replacement,
         LibraryFileMoveOperation.blocks_library(library_id),
-        standard_write_blocks_library(library_id, now if now is not None else datetime.now(UTC)),
+        standard_write_blocks_library(
+            library_id, now if now is not None else datetime.now(UTC)
+        ),
     )

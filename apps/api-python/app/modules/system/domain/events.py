@@ -117,6 +117,10 @@ def prepare_event_metadata(metadata: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def validate_log_retention_days(days: int) -> int:
-    if isinstance(days, bool) or not isinstance(days, int) or not MIN_RETENTION_DAYS <= days <= MAX_RETENTION_DAYS:
+    if (
+        isinstance(days, bool)
+        or not isinstance(days, int)
+        or not MIN_RETENTION_DAYS <= days <= MAX_RETENTION_DAYS
+    ):
         raise ValueError("log-retention-days-out-of-range")
     return days

@@ -169,8 +169,10 @@ def parse_opf_metadata(content: bytes) -> PublicationMetadata:
 
     metadata = _meta_values(root)
     subtitle_refs = {
-        node.get("refines") for node in root.iter()
-        if isinstance(node.tag, str) and _local_name(node) == "meta"
+        node.get("refines")
+        for node in root.iter()
+        if isinstance(node.tag, str)
+        and _local_name(node) == "meta"
         and node.get("property") == "title-type"
         and (node.text or "").strip().lower() == "subtitle"
     }
@@ -264,7 +266,8 @@ def serialize_opf_metadata(metadata: PublicationMetadata) -> bytes:
         (
             f'    <dc:title id="ermao-subtitle">{escape(metadata.subtitle)}</dc:title>\n'
             '    <meta refines="#ermao-subtitle" property="title-type">subtitle</meta>\n'
-            if metadata.subtitle else ""
+            if metadata.subtitle
+            else ""
         ),
         *(element("creator", author) for author in metadata.authors),
         *(

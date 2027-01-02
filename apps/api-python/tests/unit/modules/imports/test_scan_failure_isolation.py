@@ -112,9 +112,7 @@ def _resource(
 
 
 def _book(db: Session, book_id: str, node_id: str, library_id: str = "library") -> None:
-    db.add(
-        LibraryBook(id=book_id, library_id=library_id, source_node_id=node_id)
-    )
+    db.add(LibraryBook(id=book_id, library_id=library_id, source_node_id=node_id))
     db.flush()
 
 
@@ -208,7 +206,10 @@ def test_unrelated_incomplete_range_does_not_block_directory_resource(
     selected = queue.claim_next_book(started_at=datetime(2026, 9, 13, tzinfo=UTC))
 
     assert selected is not None and selected.id == blocked.id
-    assert queue.claim_next_book(started_at=datetime(2026, 9, 13, tzinfo=UTC)).id == good.id
+    assert (
+        queue.claim_next_book(started_at=datetime(2026, 9, 13, tzinfo=UTC)).id
+        == good.id
+    )
 
 
 def test_completed_scan_range_clears_gap_without_restarting_book(
@@ -234,7 +235,10 @@ def test_completed_scan_range_clears_gap_without_restarting_book(
         requested_at=datetime(2026, 9, 13, tzinfo=UTC),
     )
     db.flush()
-    assert queue.claim_next_book(started_at=datetime(2026, 9, 13, tzinfo=UTC)).id == task.id
+    assert (
+        queue.claim_next_book(started_at=datetime(2026, 9, 13, tzinfo=UTC)).id
+        == task.id
+    )
 
     # A completed scan is the only operation that clears the range.
     queue.apply_scan_round(
@@ -286,7 +290,10 @@ def test_cleaning_failed_task_record_does_not_release_gap(db: Session) -> None:
     )
 
     assert queue.book_requires_scan("bad-book")
-    assert queue.claim_next_book(started_at=datetime(2026, 9, 13, tzinfo=UTC)).id == task.id
+    assert (
+        queue.claim_next_book(started_at=datetime(2026, 9, 13, tzinfo=UTC)).id
+        == task.id
+    )
     assert db.get(LibraryImportTask, task.id).state == "RUNNING"  # type: ignore[union-attr]
 
 
@@ -370,7 +377,10 @@ def test_full_scan_gap_preserves_independent_directory_book_work(db: Session) ->
     db.flush()
 
     assert queue.book_requires_scan("book")
-    assert queue.claim_next_book(started_at=datetime(2026, 9, 13, tzinfo=UTC)).book_id == "book"
+    assert (
+        queue.claim_next_book(started_at=datetime(2026, 9, 13, tzinfo=UTC)).book_id
+        == "book"
+    )
 
 
 def test_root_non_recursive_completion_does_not_clear_recursive_gap(
@@ -397,7 +407,9 @@ def test_root_non_recursive_completion_does_not_clear_recursive_gap(
     assert decode_scan_scopes(gap.scopes) == (ScanScope("", True),)
 
 
-@pytest.mark.parametrize("scope", [ScanScope("", True), ScanScope("zone", True), ScanScope("zone", False)])
+@pytest.mark.parametrize(
+    "scope", [ScanScope("", True), ScanScope("zone", True), ScanScope("zone", False)]
+)
 @pytest.mark.parametrize("historical_gate", [None, False, True])
 def test_claim_ignores_historical_gate_without_reading_gap(db, scope, historical_gate):
     queue = SqlAlchemyLibraryImportTaskQueue(db)
@@ -405,13 +417,21 @@ def test_claim_ignores_historical_gate_without_reading_gap(db, scope, historical
     _node(db, "node", "zone", "DIRECTORY")
     _book(db, "book", "node")
     queue.apply_scan_round(None, "library", resolved=(), incomplete=(scope,))
-    first = queue.request_book_work(book_id="book", work=BookWork(identify=True), requested_at=now)
+    first = queue.request_book_work(
+        book_id="book", work=BookWork(identify=True), requested_at=now
+    )
     db.get(LibraryImportTask, first.id).scan_gate_blocked = historical_gate
-    second = queue.request_book_work(book_id="book", work=BookWork(identify=True), requested_at=now + timedelta(seconds=1))
+    second = queue.request_book_work(
+        book_id="book",
+        work=BookWork(identify=True),
+        requested_at=now + timedelta(seconds=1),
+    )
     db.commit()
     statements = []
+
     def capture(_conn, _cursor, statement, _parameters, _context, _many):
         statements.append(statement)
+
     event.listen(db.get_bind(), "before_cursor_execute", capture)
     try:
         assert queue.claim_next_book(started_at=now).id == first.id
@@ -420,7 +440,9 @@ def test_claim_ignores_historical_gate_without_reading_gap(db, scope, historical
     finally:
         event.remove(db.get_bind(), "before_cursor_execute", capture)
     assert all("LibraryImportScanGap" not in statement for statement in statements)
-    assert decode_scan_scopes(db.get(LibraryImportScanGap, "library").scopes) == (scope,)
+    assert decode_scan_scopes(db.get(LibraryImportScanGap, "library").scopes) == (
+        scope,
+    )
 
 
 def test_gap_survives_restart_without_blocking_or_rewriting_queued_work(db):
@@ -430,18 +452,26 @@ def test_gap_survives_restart_without_blocking_or_rewriting_queued_work(db):
     for index in range(205):
         _node(db, f"node-{index}", f"zone/book-{index}", "DIRECTORY")
         _book(db, f"book-{index}", f"node-{index}")
-        task = queue.request_book_work(book_id=f"book-{index}", work=BookWork(identify=True), requested_at=now)
+        task = queue.request_book_work(
+            book_id=f"book-{index}", work=BookWork(identify=True), requested_at=now
+        )
         ids.add(task.id)
-    queue.apply_scan_round(None, "library", resolved=(), incomplete=(ScanScope("zone", True),))
+    queue.apply_scan_round(
+        None, "library", resolved=(), incomplete=(ScanScope("zone", True),)
+    )
     db.commit()
     with Session(db.get_bind()) as resumed:
         restored = SqlAlchemyLibraryImportTaskQueue(resumed)
         assert {restored.claim_next_book(started_at=now).id for _ in range(205)} == ids
         assert restored.claim_next_book(started_at=now) is None
         assert restored.book_requires_scan("book-0")
-        restored.apply_scan_round(None, "library", resolved=(ScanScope("zone", True),), incomplete=())
+        restored.apply_scan_round(
+            None, "library", resolved=(ScanScope("zone", True),), incomplete=()
+        )
         assert not restored.book_requires_scan("book-0")
-        assert all(row.state == "RUNNING" for row in resumed.scalars(select(LibraryImportTask)))
+        assert all(
+            row.state == "RUNNING" for row in resumed.scalars(select(LibraryImportTask))
+        )
 
 
 def test_gap_scope_paths_treat_percent_and_underscore_literally(db):
@@ -449,7 +479,9 @@ def test_gap_scope_paths_treat_percent_and_underscore_literally(db):
     for path in ("A_%/inner", "Axy/inner"):
         _node(db, f"node-{path}", path, "DIRECTORY")
         _book(db, f"book-{path}", f"node-{path}")
-    queue.apply_scan_round(None, "library", resolved=(), incomplete=(ScanScope("A_%", True),))
+    queue.apply_scan_round(
+        None, "library", resolved=(), incomplete=(ScanScope("A_%", True),)
+    )
     assert queue.book_requires_scan("book-A_%/inner")
     assert not queue.book_requires_scan("book-Axy/inner")
 
@@ -457,13 +489,28 @@ def test_gap_scope_paths_treat_percent_and_underscore_literally(db):
 def test_new_scan_request_does_not_supersede_running_resource_work(db):
     _node(db, "node", "book", "DIRECTORY")
     _book(db, "book", "node")
-    _resource(db, resource_id="resource", node_id="node", book_id="book", file_format="IMAGE_DIR", adapter_id="image_dir")
+    _resource(
+        db,
+        resource_id="resource",
+        node_id="node",
+        book_id="book",
+        file_format="IMAGE_DIR",
+        adapter_id="image_dir",
+    )
     queue = SqlAlchemyLibraryImportTaskQueue(db)
     now = datetime(2026, 9, 13, tzinfo=UTC)
-    first = queue.request_book_work(book_id="book", work=BookWork(resource_ids=("resource",)), requested_at=now)
+    first = queue.request_book_work(
+        book_id="book", work=BookWork(resource_ids=("resource",)), requested_at=now
+    )
     assert queue.claim_next_book(started_at=now).id == first.id
-    queue.apply_scan_round(None, "library", resolved=(), incomplete=(ScanScope("book", True),))
-    second = queue.request_book_work(book_id="book", work=BookWork(scan_scopes=(ScanScope("book", True),)), requested_at=now)
+    queue.apply_scan_round(
+        None, "library", resolved=(), incomplete=(ScanScope("book", True),)
+    )
+    second = queue.request_book_work(
+        book_id="book",
+        work=BookWork(scan_scopes=(ScanScope("book", True),)),
+        requested_at=now,
+    )
     assert second.id != first.id and second.execution_version is None
     assert queue.get_book_task(first.id).work.resource_ids == ("resource",)
     assert queue.get_book_task(first.id).state == "RUNNING"
@@ -474,23 +521,42 @@ def test_relocation_preserves_gap_at_new_path_without_gating_tasks(db):
     _node(db, "node", "old/book", "DIRECTORY")
     _book(db, "book", "node")
     queue = SqlAlchemyLibraryImportTaskQueue(db)
-    queue.apply_scan_round(None, "library", resolved=(), incomplete=(ScanScope("old/book", True),))
+    queue.apply_scan_round(
+        None, "library", resolved=(), incomplete=(ScanScope("old/book", True),)
+    )
     node = db.get(LibrarySourceNode, "node")
     node.relative_path = "new/book"
     node.path_key = SourceNodeRelativePath("new/book").path_key
     db.flush()
-    queue.reconcile_relocation(SourceRelocation("library", "old/book", "library", "new/book", ("node",), ("book",)))
-    assert decode_scan_scopes(db.get(LibraryImportScanGap, "library").scopes) == (ScanScope("new/book", True),)
+    queue.reconcile_relocation(
+        SourceRelocation(
+            "library", "old/book", "library", "new/book", ("node",), ("book",)
+        )
+    )
+    assert decode_scan_scopes(db.get(LibraryImportScanGap, "library").scopes) == (
+        ScanScope("new/book", True),
+    )
     assert queue.book_requires_scan("book")
-    queue.apply_scan_round(None, "library", resolved=(ScanScope("new/book", True),), incomplete=())
+    queue.apply_scan_round(
+        None, "library", resolved=(ScanScope("new/book", True),), incomplete=()
+    )
     assert not queue.book_requires_scan("book")
 
 
 def test_releasing_shared_gap_preserves_independent_gap(db):
     queue = SqlAlchemyLibraryImportTaskQueue(db)
-    queue.apply_scan_round(None, "library", resolved=(), incomplete=(ScanScope("shared", True), ScanScope("other/two", True)))
-    queue.apply_scan_round(None, "library", resolved=(ScanScope("shared", True),), incomplete=())
-    assert decode_scan_scopes(db.get(LibraryImportScanGap, "library").scopes) == (ScanScope("other/two", True),)
+    queue.apply_scan_round(
+        None,
+        "library",
+        resolved=(),
+        incomplete=(ScanScope("shared", True), ScanScope("other/two", True)),
+    )
+    queue.apply_scan_round(
+        None, "library", resolved=(ScanScope("shared", True),), incomplete=()
+    )
+    assert decode_scan_scopes(db.get(LibraryImportScanGap, "library").scopes) == (
+        ScanScope("other/two", True),
+    )
 
 
 def test_failed_full_book_scan_records_only_its_anchor(db: Session) -> None:
@@ -505,7 +571,9 @@ def test_failed_full_book_scan_records_only_its_anchor(db: Session) -> None:
     claimed = queue.claim_next_book(started_at=now)
     assert claimed is not None and claimed.execution_version == 1
     queue.fail_book_run(
-        failed.id, execution_version=1, error_summary="SCAN_FAILED",
+        failed.id,
+        execution_version=1,
+        error_summary="SCAN_FAILED",
         failed_at=now,
     )
     assert decode_scan_scopes(db.get(LibraryImportScanGap, "library").scopes) == (

@@ -42,6 +42,7 @@ class WarmPageActionsTest {
 
     @Test
     fun compactWorkDetailActionsKeepLocalizedLabelsAndIconsIntact() {
+        var expectedIconSize = 0.dp
         lateinit var activeScenario: MutableState<ActionScenario>
         compose.setContent {
             val deviceDensity = LocalDensity.current
@@ -54,6 +55,7 @@ class WarmPageActionsTest {
                 ),
             ) {
                 WarmPageTheme(darkTheme = false) {
+                    expectedIconSize = WarmPageThemeValues.components.controls.iconSize
                     ActionPair(scenario)
                 }
             }
@@ -62,11 +64,11 @@ class WarmPageActionsTest {
         actionScenarios.forEach { scenario ->
             compose.runOnIdle { activeScenario.value = scenario }
             compose.waitForIdle()
-            assertActionPair(scenario)
+            assertActionPair(scenario, expectedIconSize)
         }
     }
 
-    private fun assertActionPair(scenario: ActionScenario) {
+    private fun assertActionPair(scenario: ActionScenario, expectedIconSize: Dp) {
         val secondary = compose.onNodeWithTag(SECONDARY_ACTION_TAG).assertIsDisplayed()
         val primary = compose.onNodeWithTag(PRIMARY_ACTION_TAG).assertIsDisplayed()
         val leadingIcon = compose.onNode(
@@ -110,10 +112,11 @@ class WarmPageActionsTest {
         val secondaryReferenceWidth = secondaryReference.right - secondaryReference.left
         val primaryReferenceWidth = primaryReference.right - primaryReference.left
 
-        assertTrue("${scenario.name}: leading icon width collapsed", leadingIconWidth >= 23.dp)
-        assertTrue("${scenario.name}: leading icon height collapsed", leadingIconHeight >= 23.dp)
-        assertTrue("${scenario.name}: trailing icon width collapsed", trailingIconWidth >= 23.dp)
-        assertTrue("${scenario.name}: trailing icon height collapsed", trailingIconHeight >= 23.dp)
+        val expectedPixels = with(compose.density) { expectedIconSize.roundToPx() }
+        assertTrue("${scenario.name}: leading icon width collapsed", with(compose.density) { leadingIconWidth.roundToPx() } == expectedPixels)
+        assertTrue("${scenario.name}: leading icon height collapsed", with(compose.density) { leadingIconHeight.roundToPx() } == expectedPixels)
+        assertTrue("${scenario.name}: trailing icon width collapsed", with(compose.density) { trailingIconWidth.roundToPx() } == expectedPixels)
+        assertTrue("${scenario.name}: trailing icon height collapsed", with(compose.density) { trailingIconHeight.roundToPx() } == expectedPixels)
         assertTrue(
             "${scenario.name}: secondary label was clipped",
             secondaryLabelWidth + 1.dp >= secondaryReferenceWidth,

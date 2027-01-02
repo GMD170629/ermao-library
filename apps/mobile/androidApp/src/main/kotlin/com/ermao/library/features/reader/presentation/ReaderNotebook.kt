@@ -454,7 +454,8 @@ internal fun ColumnScope.ReaderAnnotationList(
             )
             Text(stringResource(R.string.reader_notes_picked).replace("{count}", selection.size.toString()),
                 style = theme.typography.label)
-            WarmPageToolbarIcon(Icons.Outlined.Check, stringResource(R.string.reader_notes_done), onClick = { chosen = null })
+            WarmPageToolbarIcon(Icons.Outlined.Check, stringResource(R.string.reader_notes_done), onClick = { chosen = null },
+                    modifier = Modifier.testTag("reader-notebook-selection-done"))
         }
     } else {
         Column(Modifier.fillMaxWidth()) {

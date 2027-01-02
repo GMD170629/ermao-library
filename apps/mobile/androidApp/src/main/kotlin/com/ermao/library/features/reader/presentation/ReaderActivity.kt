@@ -340,10 +340,7 @@ class ReaderActivity : AppCompatActivity() {
                     source?.sourceFormat == ReaderSourceFormat.Pdf -> { { recreate() } }
                     else -> null
                 },
-                onNavigatorContainerReady = {
-                    navigatorAttachment.markContainerReady()
-                    attachNavigatorIfReady()
-                },
+                onNavigatorContainerReady = ::attachNavigatorIfReady,
             )
             }
         }
@@ -578,7 +575,6 @@ class ReaderActivity : AppCompatActivity() {
         val downloads = launchDownloads ?: return
         val coordinator = launchCoordinator ?: return
         val descriptor = decision.descriptor
-        navigatorAttachment.markContainerUnavailable()
         downloadTransition = decision
         ownsLaunchDownload = downloads.requestReaderDownload(request.resourceId, descriptor)
         downloadObservation = lifecycleScope.launch {
@@ -1623,7 +1619,13 @@ class ReaderActivity : AppCompatActivity() {
 
     private fun attachNavigatorIfReady() {
         if (!isLaunchCurrent()) return
-        val prepared = navigatorAttachment.claim(session, supportFragmentManager.isStateSaved) ?: return
+        // Password and download screens replace the AndroidView. A callback from
+        // its previous instance cannot tell us whether the new container exists.
+        val prepared = navigatorAttachment.claim(
+            session,
+            fragmentStateSaved = supportFragmentManager.isStateSaved,
+            containerReady = findViewById<android.view.View>(READER_NAVIGATOR_CONTAINER_ID) != null,
+        ) ?: return
         supportFragmentManager.commitNow {
             replace(READER_NAVIGATOR_CONTAINER_ID, prepared.navigator, NAVIGATOR_FRAGMENT_TAG)
         }

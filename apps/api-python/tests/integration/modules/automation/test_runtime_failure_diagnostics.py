@@ -36,7 +36,7 @@ def test_runtime_close_failure_is_related_and_original_is_preserved(db_session, 
     with pytest.raises(OSError, match="Input/output error"), runtime._session():
         raise OSError(errno.EIO, "Input/output error", "/private/library/book.epub")
     with Session(db_session.get_bind()) as _db:
-        events = [row for row in log_records() if row.source == 'automation']
+        events = [row for row in log_records() if row.source == "automation"]
     assert len(events) == 2
     primary = next(
         event for event in events if event.action == "automation.invocation_failed"

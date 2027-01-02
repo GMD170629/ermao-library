@@ -52,7 +52,8 @@ def _schema_snapshot(engine: sa.Engine) -> dict[str, object]:
 
 @pytest.mark.parametrize("interrupted_stage", [None, "cleanup", "setting"])
 def test_upgrade_clears_only_unfinished_library_scans(
-    tmp_path: Path, interrupted_stage: str | None,
+    tmp_path: Path,
+    interrupted_stage: str | None,
 ) -> None:
     engine = create_sqlite_engine(tmp_path / "upgrade.sqlite3")
     config = alembic_config_for_engine(engine)
@@ -60,20 +61,33 @@ def test_upgrade_clears_only_unfinished_library_scans(
     try:
         command.upgrade(config, "0039_generated_metadata_fields")
         with Session(engine) as db:
-            historical_library = insert_historical_library(db, root_path=tmp_path / "books")
-            db.add(LibrarySourceNode(
-                id="node", library_id="library", relative_path="book.epub",
-                path_key=SourceNodeRelativePath("book.epub").path_key,
-                name="book.epub", physical_kind="REGULAR_FILE",
-                observed_size_bytes=1, observed_mtime_ns=1, observed_at=now,
-            ))
+            historical_library = insert_historical_library(
+                db, root_path=tmp_path / "books"
+            )
+            db.add(
+                LibrarySourceNode(
+                    id="node",
+                    library_id="library",
+                    relative_path="book.epub",
+                    path_key=SourceNodeRelativePath("book.epub").path_key,
+                    name="book.epub",
+                    physical_kind="REGULAR_FILE",
+                    observed_size_bytes=1,
+                    observed_mtime_ns=1,
+                    observed_at=now,
+                )
+            )
             db.flush()
             db.add(LibraryBook(id="book", library_id="library", source_node_id="node"))
             db.add(LibraryImportScanGap(library_id="library", scopes=None))
-            db.add(SystemSetting(
-                key="libraryScan.intervalMinutes", value="30",
-                created_at=now, updated_at=now,
-            ))
+            db.add(
+                SystemSetting(
+                    key="libraryScan.intervalMinutes",
+                    value="30",
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
             db.commit()
 
         historical = sa.Table("LibraryImportTask", sa.MetaData(), autoload_with=engine)
@@ -81,16 +95,21 @@ def test_upgrade_clears_only_unfinished_library_scans(
             for kind in ("SCAN_LIBRARY", "CONTINUE_SOURCE", "IMPORT_BOOK"):
                 for state in ("QUEUED", "RUNNING", "SUCCEEDED", "FAILED"):
                     values = {
-                        "id": f"{kind}-{state}", "kind": kind,
-                        "libraryId": "library", "state": state,
+                        "id": f"{kind}-{state}",
+                        "kind": kind,
+                        "libraryId": "library",
+                        "state": state,
                     }
                     if kind != "SCAN_LIBRARY":
                         values["sourceNodeId"] = "node"
                     if kind == "IMPORT_BOOK":
-                        values.update({
-                            "bookId": "book", "phase": "IDENTIFY",
-                            "bookWork": '{"scanScopes":[],"resourceIds":[],"identify":true,"reasons":[]}',
-                        })
+                        values.update(
+                            {
+                                "bookId": "book",
+                                "phase": "IDENTIFY",
+                                "bookWork": '{"scanScopes":[],"resourceIds":[],"identify":true,"reasons":[]}',
+                            }
+                        )
                     connection.execute(sa.insert(historical).values(values))
             before = {
                 row["id"]: dict(row)
@@ -100,6 +119,7 @@ def test_upgrade_clears_only_unfinished_library_scans(
         schema_before = _schema_snapshot(engine)
 
         if interrupted_stage:
+
             def fail_cleanup(_connection, statement, *_args):
                 if (
                     interrupted_stage == "cleanup"
@@ -122,15 +142,17 @@ def test_upgrade_clears_only_unfinished_library_scans(
                     sa.event.remove(connection, "before_execute", fail_cleanup)
                     config.attributes.pop("connection")
             with engine.connect() as connection:
-                assert MigrationContext.configure(connection).get_current_revision() == (
-                    "0039_generated_metadata_fields"
-                )
+                assert MigrationContext.configure(
+                    connection
+                ).get_current_revision() == ("0039_generated_metadata_fields")
                 assert {
                     row["id"]: dict(row)
                     for row in connection.execute(sa.select(historical)).mappings()
                 } == before
             with Session(engine) as db:
-                assert db.get(SystemSetting, "libraryScan.intervalMinutes").value == "30"
+                assert (
+                    db.get(SystemSetting, "libraryScan.intervalMinutes").value == "30"
+                )
             assert _schema_snapshot(engine) == schema_before
 
         command.upgrade(config, "0040_periodic_scan_admission")
@@ -141,13 +163,21 @@ def test_upgrade_clears_only_unfinished_library_scans(
                 row["id"]: dict(row)
                 for row in connection.execute(sa.select(current)).mappings()
             }
-        assert set(after) == set(before) - {"SCAN_LIBRARY-QUEUED", "SCAN_LIBRARY-RUNNING"}
+        assert set(after) == set(before) - {
+            "SCAN_LIBRARY-QUEUED",
+            "SCAN_LIBRARY-RUNNING",
+        }
         for task_id, row in after.items():
             assert row == before[task_id]
         with Session(engine) as db:
-            assert db.scalar(sa.select(historical_library.c.id).where(
-                historical_library.c.id == "library",
-            )) == "library"
+            assert (
+                db.scalar(
+                    sa.select(historical_library.c.id).where(
+                        historical_library.c.id == "library",
+                    )
+                )
+                == "library"
+            )
             assert db.get(LibraryBook, "book") is not None
             assert db.get(LibrarySourceNode, "node") is not None
             assert db.get(LibraryImportScanGap, "library") is not None
@@ -155,16 +185,22 @@ def test_upgrade_clears_only_unfinished_library_scans(
 
         # Repeated startup at the new head must not clear newly accepted work.
         with engine.begin() as connection:
-            connection.execute(sa.insert(current).values(
-                id="new-scan", kind="SCAN_LIBRARY", libraryId="library",
-                state="QUEUED",
-            ))
+            connection.execute(
+                sa.insert(current).values(
+                    id="new-scan",
+                    kind="SCAN_LIBRARY",
+                    libraryId="library",
+                    state="QUEUED",
+                )
+            )
         command.upgrade(config, "0040_periodic_scan_admission")
         assert _schema_snapshot(engine) == schema_before
         with engine.connect() as connection:
-            new_scan = connection.execute(
-                sa.select(current).where(current.c.id == "new-scan")
-            ).mappings().one()
+            new_scan = (
+                connection.execute(sa.select(current).where(current.c.id == "new-scan"))
+                .mappings()
+                .one()
+            )
             assert new_scan["state"] == "QUEUED"
     finally:
         engine.dispose()
@@ -172,7 +208,8 @@ def test_upgrade_clears_only_unfinished_library_scans(
 
 @pytest.mark.parametrize("stored_value", [None, "0", "5", "30", "60", "1440"])
 def test_upgrade_normalizes_only_existing_enabled_scan_setting(
-    tmp_path: Path, stored_value: str | None,
+    tmp_path: Path,
+    stored_value: str | None,
 ) -> None:
     engine = create_sqlite_engine(tmp_path / "settings-upgrade.sqlite3")
     config = alembic_config_for_engine(engine)
@@ -184,14 +221,23 @@ def test_upgrade_normalizes_only_existing_enabled_scan_setting(
                 ("libraryScan.watchEnabled", "false"),
                 ("unrelated.setting", '{"value":30}'),
             ):
-                db.add(SystemSetting(
-                    key=key, value=value, created_at=now, updated_at=now,
-                ))
+                db.add(
+                    SystemSetting(
+                        key=key,
+                        value=value,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
             if stored_value is not None:
-                db.add(SystemSetting(
-                    key="libraryScan.intervalMinutes", value=stored_value,
-                    created_at=now, updated_at=now,
-                ))
+                db.add(
+                    SystemSetting(
+                        key="libraryScan.intervalMinutes",
+                        value=stored_value,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
             db.commit()
         settings = sa.Table("SystemSetting", sa.MetaData(), autoload_with=engine)
         with engine.connect() as connection:

@@ -253,7 +253,9 @@ def test_empty_root_policy_is_shared_by_full_and_local_scans(
             assert task is not None
             assert task.state == ("SUCCEEDED" if allow_cleanup else "FAILED")
             assert task.error_summary == (
-                None if allow_cleanup else "app.modules.imports.application.readable_resource.scan_source_tree.EmptyLibraryProtectedError: EMPTY_LIBRARY_PROTECTED"
+                None
+                if allow_cleanup
+                else "app.modules.imports.application.readable_resource.scan_source_tree.EmptyLibraryProtectedError: EMPTY_LIBRARY_PROTECTED"
             )
             assert db.scalar(select(func.count()).select_from(LibrarySourceNode)) == (
                 0 if allow_cleanup else 1
@@ -323,10 +325,15 @@ def test_failed_directory_preserves_data_while_other_scope_updates(
                 "app.modules.imports.application.readable_resource.scan_source_tree.SourceScanIncompleteError: SOURCE_SCAN_INCOMPLETE"
             )
             if failure_mode == "iteration":
-                assert "OSError: interrupted directory enumeration" in task.error_summary
+                assert (
+                    "OSError: interrupted directory enumeration" in task.error_summary
+                )
             # The request scope is immutable; only the unfinished scope stays
             # in the diagnostic gap record after the good sibling completes.
-            assert {scope.relative_path for scope in decode_scan_scopes(task.scan_scopes) or ()} == {"bad", "good"}
+            assert {
+                scope.relative_path
+                for scope in decode_scan_scopes(task.scan_scopes) or ()
+            } == {"bad", "good"}
             gap = db.get(LibraryImportScanGap, "lib-1")
             assert gap is not None
             recorded = decode_scan_scopes(gap.scopes)
@@ -562,9 +569,7 @@ def test_direct_file_rescan_refreshes_observation_and_reimports_asset(
             node = db.scalar(select(LibrarySourceNode))
             asset = db.scalar(select(LibraryResourceAsset))
             asset_task = db.scalar(
-                select(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_BOOK"
-                )
+                select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
             )
             assert node is not None and asset is not None and asset_task is not None
             original_ids = (node.id, asset.id, asset_task.id)
@@ -616,9 +621,7 @@ def test_automatic_scan_preserves_missing_disk_file(tmp_path: Path) -> None:
             resource = db.scalar(select(LibraryReadableResource))
             asset = db.scalar(select(LibraryResourceAsset))
             task = db.scalar(
-                select(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_BOOK"
-                )
+                select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
             )
             assert node and resource and asset and task
             assert resource.import_state == "READY"
@@ -773,7 +776,10 @@ def test_direct_rescan_of_missing_file_fails_without_deleting_data(
             failed = db.get(LibraryImportTask, result.task_id)
             assert failed is not None
             assert failed.state == "FAILED"
-            assert failed.error_summary == "app.modules.imports.application.readable_resource.scan_source_tree.SourceScanStartUnavailableError: SOURCE_SCAN_START_UNAVAILABLE"
+            assert (
+                failed.error_summary
+                == "app.modules.imports.application.readable_resource.scan_source_tree.SourceScanStartUnavailableError: SOURCE_SCAN_START_UNAVAILABLE"
+            )
     finally:
         engine.dispose()
 
@@ -822,7 +828,10 @@ def test_direct_rescan_of_missing_directory_fails_without_deleting_subtree(
             failed = db.get(LibraryImportTask, result.task_id)
             assert failed is not None
             assert failed.state == "FAILED"
-            assert failed.error_summary == "app.modules.imports.application.readable_resource.scan_source_tree.SourceScanStartUnavailableError: SOURCE_SCAN_START_UNAVAILABLE"
+            assert (
+                failed.error_summary
+                == "app.modules.imports.application.readable_resource.scan_source_tree.SourceScanStartUnavailableError: SOURCE_SCAN_START_UNAVAILABLE"
+            )
     finally:
         engine.dispose()
 
@@ -856,7 +865,10 @@ def test_manual_scan_of_missing_library_root_fails_without_deleting_data(
             failed = db.get(LibraryImportTask, result.task_id)
             assert failed is not None
             assert failed.state == "FAILED"
-            assert failed.error_summary == "app.modules.imports.application.readable_resource.scan_source_tree.SourceScanStartUnavailableError: SOURCE_SCAN_START_UNAVAILABLE"
+            assert (
+                failed.error_summary
+                == "app.modules.imports.application.readable_resource.scan_source_tree.SourceScanStartUnavailableError: SOURCE_SCAN_START_UNAVAILABLE"
+            )
     finally:
         engine.dispose()
 

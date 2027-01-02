@@ -23,13 +23,15 @@ def decode_txt_bytes(content: bytes, *, final: bool = True) -> DecodedTxt:
     else:
         try:
             text = codecs.getincrementaldecoder("utf-8")(errors="strict").decode(
-                content, final=final,
+                content,
+                final=final,
             )
             return DecodedTxt(text, "utf-8")
         except UnicodeDecodeError as error:
             capture_exception(error, level="debug")
         encoding, codec, payload = "gb18030", "gb18030", content
     text = codecs.getincrementaldecoder(codec)(errors="replace").decode(
-        payload, final=final,
+        payload,
+        final=final,
     )
     return DecodedTxt(text, encoding)

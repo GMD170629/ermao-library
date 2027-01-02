@@ -19,7 +19,9 @@ def test_finished_job_shows_actual_sources_instead_of_the_provider_order():
     assert metadata_sources(lookup, []) == ["douban", "bangumi", "ai"]
     lookup["status"] = "COMPLETED"
     assert metadata_sources(lookup, []) == []
-    assert metadata_sources({**lookup, "resultSource": "bangumi"}, ["bangumi"]) == ["bangumi"]
+    assert metadata_sources({**lookup, "resultSource": "bangumi"}, ["bangumi"]) == [
+        "bangumi"
+    ]
     assert metadata_sources({**lookup, "status": "FAILED"}, ["douban"]) == ["douban"]
 
 
@@ -37,7 +39,9 @@ def _enable_source(db_session):
     db_session.commit()
 
 
-def test_job_actions_and_counts_follow_current_library_scope(client, db_session, test_settings):
+def test_job_actions_and_counts_follow_current_library_scope(
+    client, db_session, test_settings
+):
     user = _login(client, db_session, manager=True)
     _enable_source(db_session)
     grant = UserLibraryAccess(user_id=user.id, library_id="test-library")
@@ -56,7 +60,10 @@ def test_job_actions_and_counts_follow_current_library_scope(client, db_session,
     job = client.get(path, params=params).json()["data"]["jobs"][0]
     assert job["book"]["coverUrl"].startswith("/api/books/b1/cover?v=")
     cover.unlink()
-    assert client.get(path, params=params).json()["data"]["jobs"][0]["book"]["coverUrl"] == ""
+    assert (
+        client.get(path, params=params).json()["data"]["jobs"][0]["book"]["coverUrl"]
+        == ""
+    )
     detail = f"{path}/{job['id']}"
     assert client.get(detail).status_code == 200
     db_session.delete(grant)

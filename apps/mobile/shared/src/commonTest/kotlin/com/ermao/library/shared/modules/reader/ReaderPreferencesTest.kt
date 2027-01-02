@@ -228,7 +228,8 @@ class ReaderPreferencesTest {
     fun speechIsOptionalSharedAndMergedWithoutLosingOtherEdits() {
         val sections = ReaderSettingsCatalog.androidSections.map { it.id }
         val index = sections.indexOf("layout")
-        assertEquals(listOf("layout", "speech", "optimization"), sections.subList(index, index + 3))
+        val expected = listOf("layout", "turning", "interface", "screen", "automatic", "speech", "optimization")
+        assertEquals(expected, sections.subList(index, index + expected.size))
         assertEquals(sections, ReaderSettingsCatalog.sections.map { it.id })
         assertEquals(ReaderSettingsCatalog.androidSettings.filter { it.section == "speech" },
             ReaderSettingsCatalog.settings.filter { it.section == "speech" })

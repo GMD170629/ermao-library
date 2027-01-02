@@ -53,6 +53,7 @@ def test_http_conversion_validation_and_rejection_capture_causes(
 
     with caplog.at_level(logging.WARNING), TestClient(app) as client:
         from app.modules.system.infrastructure.log_files import save_log_settings
+
         save_log_settings(3, "debug")
         converted_response = client.get(
             "/diagnostic-conversion", headers={"X-Request-Id": "request-original-io"}
@@ -74,8 +75,18 @@ def test_http_conversion_validation_and_rejection_capture_causes(
             assert "X-Request-Id" not in response.headers
         events = list(log_records())
         for expected in ("OSError", "BasicConflictError", "RequestValidationError"):
-            assert any(expected in row.metadata_json.get("diagnostics", {}).get("exceptionType", "") for row in events)
-        event = next(row for row in events if row.metadata_json.get("diagnostics", {}).get("message", "").startswith("[Errno 30]"))
+            assert any(
+                expected
+                in row.metadata_json.get("diagnostics", {}).get("exceptionType", "")
+                for row in events
+            )
+        event = next(
+            row
+            for row in events
+            if row.metadata_json.get("diagnostics", {})
+            .get("message", "")
+            .startswith("[Errno 30]")
+        )
         assert "requestId" not in event.metadata_json
         diagnostic = event.metadata_json["diagnostics"]
         assert diagnostic["exceptionType"] == "OSError"
@@ -88,10 +99,7 @@ def test_http_conversion_validation_and_rejection_capture_causes(
         )
         assert found.total == 1
         assert found.events[0]["id"] == event.id
-        assert (
-            len([row for row in log_records() if row.id == event.id])
-            == 1
-        )
+        assert len([row for row in log_records() if row.id == event.id]) == 1
     assert "[Errno 30] Read-only file system" in caplog.text
 
 
@@ -141,11 +149,23 @@ def test_loopback_http_failure_can_be_queried_by_message_and_event_id_without_co
         "OSError: [Errno 28] No space left on device: '/private/library/book.epub'"
     )
     with factory() as db:
-        page = list_system_events_page(db, page=1, page_size=20, search="No space left on device")
+        page = list_system_events_page(
+            db, page=1, page_size=20, search="No space left on device"
+        )
         assert page.total == 1
         diagnostic_id = page.events[0]["id"]
-        assert list_system_events_page(db, page=1, page_size=20, search=diagnostic_id).total == 1
-        assert list_system_events_page(db, page=1, page_size=20, search="real-http-disk-failure").total == 0
+        assert (
+            list_system_events_page(
+                db, page=1, page_size=20, search=diagnostic_id
+            ).total
+            == 1
+        )
+        assert (
+            list_system_events_page(
+                db, page=1, page_size=20, search="real-http-disk-failure"
+            ).total
+            == 0
+        )
         diagnostic = find_log(diagnostic_id).metadata_json["diagnostics"]
     assert diagnostic["directException"]["errno"] == errno.ENOSPC
     assert "No space left on device" in diagnostic["message"]
@@ -202,7 +222,16 @@ def test_unknown_value_error_is_internal_failure_not_request_validation(
         "ValueError: unexpected invariant failure /private/library/private-book.epub"
     )
     assert "X-Error-Id" not in response.headers
-    event = next(iter([row for row in log_records() if 'unexpected invariant failure' in row.message]), None)
+    event = next(
+        iter(
+            [
+                row
+                for row in log_records()
+                if "unexpected invariant failure" in row.message
+            ]
+        ),
+        None,
+    )
     assert event is not None
     assert event.metadata_json["diagnostics"]["directException"]["type"] == "ValueError"
     assert (

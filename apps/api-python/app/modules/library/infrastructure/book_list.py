@@ -105,10 +105,12 @@ def _predicates(
     # Resolve the requested ID inside the authorized library set once. An
     # absent or unauthorized library yields NULL and cannot match a book.
     scope = (
-        LibraryBook.library_id == visible_library_ids_statement(context)
+        LibraryBook.library_id
+        == visible_library_ids_statement(context)
         .where(Library.id == single_library_id)
         .scalar_subquery()
-        if single_library_id is not None else book_visibility_predicate(context)
+        if single_library_id is not None
+        else book_visibility_predicate(context)
     )
     predicates: list[ColumnElement[bool]] = [
         LibraryBook.visibility_state == "VISIBLE",
@@ -190,7 +192,9 @@ def book_list_order(
     reverse: bool = False,
 ) -> list[ColumnElement[object]]:
     if query.sort == "title":
-        return _title_order(query, LibraryBookMetadata.title, LibraryBook.id, reverse=reverse)
+        return _title_order(
+            query, LibraryBookMetadata.title, LibraryBook.id, reverse=reverse
+        )
     descending = (query.sort_direction or "").lower() == "desc" or (
         not query.sort_direction
         and query.sort in {"updated", "recent_read", "recent_import", "progress"}
@@ -389,7 +393,9 @@ def _project_books(
         include_formats=projection == "admin",
     )
     tags_by_book = (
-        _tag_names(db, book_ids=book_ids) if projection in {"management", "admin"} else {}
+        _tag_names(db, book_ids=book_ids)
+        if projection in {"management", "admin"}
+        else {}
     )
     projected: list[dict[str, Any]] = []
     for book, metadata in rows:
@@ -450,11 +456,16 @@ _PageKeys = tuple[int, tuple[str, ...]]
 
 
 def _matching_page(
-    db: Session, context: AuthorizationContext, query: BookListQuery, statement: Select[Any],
+    db: Session,
+    context: AuthorizationContext,
+    query: BookListQuery,
+    statement: Select[Any],
 ) -> _PageKeys:
     def read() -> _PageKeys:
         rows = db.execute(statement.execution_options(sqlite_bulk_read=True)).all()
-        return int(rows[0].total), tuple(str(row.id) for row in rows if row.id is not None)
+        return int(rows[0].total), tuple(
+            str(row.id) for row in rows if row.id is not None
+        )
 
     # Only the page keys are immutable. Hydrate reader data in each session.
     if query.requested_page_size is None:
@@ -463,55 +474,103 @@ def _matching_page(
 
 
 def _title_totals(
-    scope: list[ColumnElement[bool]], limit: int, offset: int,
+    scope: list[ColumnElement[bool]],
+    limit: int,
+    offset: int,
 ) -> CTE:
     # For K authorized books out of N, at worst we skip N-K other titles
     # before finding offset+limit authorized titles. Otherwise sorting only
     # the K scoped keys costs fewer lookups. Count only the excess over K
     # on the same visibility index, stopping once the title plan loses.
-    counts = select(func.count().label("total")).select_from(LibraryBook).where(
-        *scope
-    ).cte("title_counts").prefix_with("MATERIALIZED")
+    counts = (
+        select(func.count().label("total"))
+        .select_from(LibraryBook)
+        .where(*scope)
+        .cte("title_counts")
+        .prefix_with("MATERIALIZED")
+    )
     total = select(counts.c.total).scalar_subquery()
     budget = total - offset - limit
-    tail = select(LibraryBook.library_id).order_by(
-        LibraryBook.library_id, LibraryBook.visibility_state
-    ).offset(total).limit(budget + 1).subquery()
-    checked = select(
-        counts.c.total,
-        case(
-            (counts.c.total > max(limit, offset + limit - 1), select(func.count()).select_from(tail).scalar_subquery()),
-        ).label("excess"),
-    ).cte("title_scope").prefix_with("MATERIALIZED")
+    tail = (
+        select(LibraryBook.library_id)
+        .order_by(LibraryBook.library_id, LibraryBook.visibility_state)
+        .offset(total)
+        .limit(budget + 1)
+        .subquery()
+    )
+    checked = (
+        select(
+            counts.c.total,
+            case(
+                (
+                    counts.c.total > max(limit, offset + limit - 1),
+                    select(func.count()).select_from(tail).scalar_subquery(),
+                ),
+            ).label("excess"),
+        )
+        .cte("title_scope")
+        .prefix_with("MATERIALIZED")
+    )
     # Metadata has a unique, non-null FK to Book. A missing row means NULL
     # belongs in the ordering, so the title index alone cannot supply the page.
     # Counting the non-null title uses the ordered cover. COUNT(*) on
     # SQLite 3.40 reads the unrelated, often fragmented primary key.
     metadata = select(func.count(LibraryBookMetadata.title)).scalar_subquery()
-    return select(
-        checked.c.total, case(
-            (checked.c.excess <= checked.c.total - offset - limit, checked.c.total + checked.c.excess == metadata),
-            else_=False,
-        ).label("indexed"),
-    ).cte("matching_total").prefix_with("MATERIALIZED")
+    return (
+        select(
+            checked.c.total,
+            case(
+                (
+                    checked.c.excess <= checked.c.total - offset - limit,
+                    checked.c.total + checked.c.excess == metadata,
+                ),
+                else_=False,
+            ).label("indexed"),
+        )
+        .cte("matching_total")
+        .prefix_with("MATERIALIZED")
+    )
 
 
 def _indexed_title_page(
-    query: BookListQuery, scope: list[ColumnElement[bool]], totals: CTE, scoped_sort: Select[Any],
-    *, limit: int, offset: int,
+    query: BookListQuery,
+    scope: list[ColumnElement[bool]],
+    totals: CTE,
+    scoped_sort: Select[Any],
+    *,
+    limit: int,
+    offset: int,
 ) -> CTE:
     # LIMIT 0 skips the unselected query entirely. Keep both alternatives
     # in the same snapshot as the count, and authorize before pagination.
     indexed = select(totals.c.indexed).scalar_subquery()
-    authorized = exists(select(LibraryBook.id).where(
-        LibraryBook.id == LibraryBookMetadata.book_id, *scope,
-    ))
-    ordered = select(LibraryBookMetadata.book_id.label("id")).where(authorized).order_by(
-        *_title_order(query, LibraryBookMetadata.title, LibraryBookMetadata.book_id)
-    ).limit(case((indexed, limit), else_=0)).offset(offset).subquery()
-    scoped = scoped_sort.limit(case(
-        (indexed, 0), (select(totals.c.total).scalar_subquery() <= offset, 0), else_=limit,
-    )).offset(offset).subquery()
+    authorized = exists(
+        select(LibraryBook.id).where(
+            LibraryBook.id == LibraryBookMetadata.book_id,
+            *scope,
+        )
+    )
+    ordered = (
+        select(LibraryBookMetadata.book_id.label("id"))
+        .where(authorized)
+        .order_by(
+            *_title_order(query, LibraryBookMetadata.title, LibraryBookMetadata.book_id)
+        )
+        .limit(case((indexed, limit), else_=0))
+        .offset(offset)
+        .subquery()
+    )
+    scoped = (
+        scoped_sort.limit(
+            case(
+                (indexed, 0),
+                (select(totals.c.total).scalar_subquery() <= offset, 0),
+                else_=limit,
+            )
+        )
+        .offset(offset)
+        .subquery()
+    )
     return select(ordered.c.id).union_all(select(scoped.c.id)).cte("matching_page")
 
 
@@ -529,7 +588,11 @@ def list_books(
     single_library_id = None
     if filters is not None and len(filters.conditions) == 1:
         condition = filters.conditions[0]
-        if condition.field == "library" and condition.operator == "equals" and isinstance(condition.value, str):
+        if (
+            condition.field == "library"
+            and condition.operator == "equals"
+            and isinstance(condition.value, str)
+        ):
             single_library_id = condition.value
     predicates = _predicates(context, user, query, reader_queries, single_library_id)
     if query.library_id is not None:
@@ -539,26 +602,43 @@ def list_books(
     # without metadata. Other searches drive identity lookup from their index.
     candidates = (
         matching_search_book_ids(term)
-        if query.visibility != "ignored" and term and term.strip("%") else None
+        if query.visibility != "ignored" and term and term.strip("%")
+        else None
     )
     hydration_predicates = (
-        [*predicates, book_matches_search(LibraryBook.id, term)] if candidates is not None else predicates
+        [*predicates, book_matches_search(LibraryBook.id, term)]
+        if candidates is not None
+        else predicates
     )
     page = max(1, query.page)
     complete_match_ids: tuple[str, ...] = ()
     # A single library equality leaves the date index in page order. Reuse
     # the indexed count and nearer-end traversal instead of sorting every ID.
-    if query.sort == "title" or (query.sort == "recent_read" and bool(query.search)) or (
-        query.sort in {"recent_import", "updated"}
-        and (query.search or query.keyword or (filters is not None and single_library_id is None))
+    if (
+        query.sort == "title"
+        or (query.sort == "recent_read" and bool(query.search))
+        or (
+            query.sort in {"recent_import", "updated"}
+            and (
+                query.search
+                or query.keyword
+                or (filters is not None and single_library_id is None)
+            )
+        )
     ):
         # Count and page the same authorized set, retaining only required sort
         # keys. Display metadata is read after selecting the page.
         date_sort = query.sort not in {"title", "recent_read"}
-        order_date = LibraryBook.created_at if query.sort == "recent_import" else LibraryBook.updated_at
+        order_date = (
+            LibraryBook.created_at
+            if query.sort == "recent_import"
+            else LibraryBook.updated_at
+        )
         if candidates is not None:
             matches = selected_book_ids_statement(
-                candidates, predicates, order_date=order_date if date_sort else None,
+                candidates,
+                predicates,
+                order_date=order_date if date_sort else None,
             ).prefix_with("MATERIALIZED")
         else:
             identities = book_ids_statement(predicates)
@@ -569,72 +649,137 @@ def list_books(
                 # uses a date index. Only the final page is in display order.
                 identities = identities.order_by(LibraryBook.id)
             matches = identities.cte("matching_books").prefix_with("MATERIALIZED")
-        limit = resolve_page_size(query.requested_page_size, 0) if query.requested_page_size is not None else None
+        limit = (
+            resolve_page_size(query.requested_page_size, 0)
+            if query.requested_page_size is not None
+            else None
+        )
         # Use the ordered metadata index only for a plain visibility/library
         # scope. Searches and additional predicates retain candidate ordering.
         plain_title = (
-            query.sort == "title" and not term and query.visibility == "active"
+            query.sort == "title"
+            and not term
+            and query.visibility == "active"
             and (filters is None or single_library_id is not None)
-            and not any((query.status, query.tag, query.missing_cover, query.new_import,
-                         query.series_name, query.facet_kind, query.facet_id))
+            and not any(
+                (
+                    query.status,
+                    query.tag,
+                    query.missing_cover,
+                    query.new_import,
+                    query.series_name,
+                    query.facet_kind,
+                    query.facet_id,
+                )
+            )
         )
         if plain_title and limit is not None:
             totals = _title_totals(predicates, limit, (page - 1) * limit)
         else:
-            totals = select(func.count().label("total")).select_from(matches).cte("matching_total")
+            totals = (
+                select(func.count().label("total"))
+                .select_from(matches)
+                .cte("matching_total")
+            )
         if date_sort:
             descending = (query.sort_direction or "desc").lower() == "desc"
             page_query = select(matches.c.id).order_by(
-                matches.c.ordered_at.desc() if descending else matches.c.ordered_at.asc(),
+                matches.c.ordered_at.desc()
+                if descending
+                else matches.c.ordered_at.asc(),
                 matches.c.id.desc() if descending else matches.c.id.asc(),
             )
         elif query.sort == "recent_read":
-            latest_read = cast(ColumnElement[object], reader_queries.latest_read_at_expression(
-                context=context, user_id=user.id, book_id_expression=matches.c.id,
-            ))
+            latest_read = cast(
+                ColumnElement[object],
+                reader_queries.latest_read_at_expression(
+                    context=context,
+                    user_id=user.id,
+                    book_id_expression=matches.c.id,
+                ),
+            )
             page_query = select(matches.c.id).order_by(
-                latest_read.asc() if (query.sort_direction or "desc").lower() == "asc" else latest_read.desc(),
+                latest_read.asc()
+                if (query.sort_direction or "desc").lower() == "asc"
+                else latest_read.desc(),
                 matches.c.id.asc(),
             )
         elif limit is not None:
             # A covering lookup yields NULL for missing metadata. Sort on it
             # directly instead of indexing and joining a second copy of every
             # match. A single-page result is already sorted during hydration.
-            title = select(LibraryBookMetadata.title).where(
-                LibraryBookMetadata.book_id.between(matches.c.id, matches.c.id),
-            ).correlate(matches).scalar_subquery()
+            title = (
+                select(LibraryBookMetadata.title)
+                .where(
+                    LibraryBookMetadata.book_id.between(matches.c.id, matches.c.id),
+                )
+                .correlate(matches)
+                .scalar_subquery()
+            )
             sort_key = case((select(totals.c.total).scalar_subquery() > limit, title))
-            page_query = select(matches.c.id).order_by(*_title_order(query, sort_key, matches.c.id))
+            page_query = select(matches.c.id).order_by(
+                *_title_order(query, sort_key, matches.c.id)
+            )
         else:
             page_query = select(matches.c.id)
         if plain_title and limit is not None:
             page_ids = _indexed_title_page(
-                query, predicates, totals, page_query, limit=limit, offset=(page - 1) * limit,
+                query,
+                predicates,
+                totals,
+                page_query,
+                limit=limit,
+                offset=(page - 1) * limit,
             )
         else:
             page_ids = (
-                page_query
-                .limit(limit)
-                .offset((page - 1) * (limit if limit is not None else select(totals.c.total).scalar_subquery()))
+                page_query.limit(limit)
+                .offset(
+                    (page - 1)
+                    * (
+                        limit
+                        if limit is not None
+                        else select(totals.c.total).scalar_subquery()
+                    )
+                )
                 .cte("matching_page")
             )
         total, complete_match_ids = _matching_page(
-            db, context, query,
-            select(totals.c.total, page_ids.c.id).select_from(totals.outerjoin(page_ids, true())),
+            db,
+            context,
+            query,
+            select(totals.c.total, page_ids.c.id).select_from(
+                totals.outerjoin(page_ids, true())
+            ),
         )
     elif query.search and page == 1 and query.requested_page_size is not None:
         # Reuse counting to return only a complete, page-sized identity set.
         # A selective search must not walk the full date index to find its
         # oldest matching book. Large searches still return only the count.
-        matches = book_ids_statement(predicates, candidates=candidates).cte("matching_books").prefix_with("MATERIALIZED")
-        totals = select(func.count().label("total")).select_from(matches).cte("matching_total")
+        matches = (
+            book_ids_statement(predicates, candidates=candidates)
+            .cte("matching_books")
+            .prefix_with("MATERIALIZED")
+        )
+        totals = (
+            select(func.count().label("total"))
+            .select_from(matches)
+            .cte("matching_total")
+        )
         count_rows = db.execute(
             select(totals.c.total, matches.c.id)
-            .select_from(totals.outerjoin(matches, totals.c.total <= resolve_page_size(query.requested_page_size, 0)))
+            .select_from(
+                totals.outerjoin(
+                    matches,
+                    totals.c.total <= resolve_page_size(query.requested_page_size, 0),
+                )
+            )
             .execution_options(sqlite_bulk_read=True)
         ).all()
         total = int(count_rows[0].total)
-        complete_match_ids = tuple(str(row.id) for row in count_rows if row.id is not None)
+        complete_match_ids = tuple(
+            str(row.id) for row in count_rows if row.id is not None
+        )
     else:
         identities = book_ids_statement(predicates, candidates=candidates)
         count = select(func.count()).select_from(identities.subquery())
@@ -656,14 +801,17 @@ def list_books(
     page_limit = min(page_size, total - offset)
     reverse = offset > total // 2
     page_order = (
-        book_list_order(query, context=context, reader_queries=reader_queries, reverse=True)
-        if reverse else order
+        book_list_order(
+            query, context=context, reader_queries=reader_queries, reverse=True
+        )
+        if reverse
+        else order
     )
     page_offset = total - offset - page_limit if reverse else offset
     selected_page = (
         selected_book_ids_statement(complete_match_ids, hydration_predicates)
-        if complete_match_ids else
-        book_ids_statement(predicates, page_order, candidates=candidates)
+        if complete_match_ids
+        else book_ids_statement(predicates, page_order, candidates=candidates)
         .limit(page_limit)
         .offset(page_offset)
         .subquery()
@@ -698,6 +846,7 @@ def list_books(
     elif query.projection == "full":
         metadata_columns += [
             LibraryBookMetadata.description,
+            LibraryBookMetadata.external_entries,
             LibraryBookMetadata.generated_fields,
             LibraryBookMetadata.protected_fields,
             LibraryBookMetadata.series_name,
@@ -712,9 +861,9 @@ def list_books(
         metadata_columns += [LibraryBookMetadata.series_name]
         if query.projection == "admin":
             metadata_columns.append(LibraryBookMetadata.series_index)
-            row_query = row_query.join(Library, Library.id == LibraryBook.library_id).add_columns(
-                Library.name.label("library_name")
-            )
+            row_query = row_query.join(
+                Library, Library.id == LibraryBook.library_id
+            ).add_columns(Library.name.label("library_name"))
     row_query = row_query.options(load_only(*metadata_columns, raiseload=True))
     if query.projection != "full":
         book_columns: list[InstrumentedAttribute[Any]] = [LibraryBook.id]
@@ -743,7 +892,8 @@ def list_books(
             rows=normalized_rows,
             cover_paths=cover_paths,
             library_names={row[0].id: row.library_name for row in rows}
-            if query.projection == "admin" else {},
+            if query.projection == "admin"
+            else {},
             projection=query.projection,
             reader_queries=reader_queries,
         ),

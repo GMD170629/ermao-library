@@ -86,18 +86,24 @@ def prepare_avatar_publication(
                 AVATAR_SIZE,
                 AVATAR_SIZE,
             ):
-                raise RuntimeError("Generated avatar failed WEBP format or dimension verification")
+                raise RuntimeError(
+                    "Generated avatar failed WEBP format or dimension verification"
+                )
     except Exception as error:
         capture_exception(error, persist=False)
         record_exception(
-            logging.getLogger(__name__), "auth.avatar_stage_failed", error,
+            logging.getLogger(__name__),
+            "auth.avatar_stage_failed",
+            error,
         )
         try:
             publication.discard()
         except OSError as cleanup_error:
             capture_exception(cleanup_error, persist=False)
             record_exception(
-                logging.getLogger(__name__), "auth.avatar_cleanup_failed", cleanup_error,
+                logging.getLogger(__name__),
+                "auth.avatar_cleanup_failed",
+                cleanup_error,
             )
         raise
     finally:

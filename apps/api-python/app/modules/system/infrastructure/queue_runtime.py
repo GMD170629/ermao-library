@@ -153,14 +153,16 @@ class QueueHeartbeatPump:
             # thread can publish the last success without another writer per
             # book. Status changes, errors and the periodic pulse write now.
             if (
-                self._queue_name == "import" and status == self._status == "running"
-                and error is None and self._thread is not None and self._thread.is_alive()
+                self._queue_name == "import"
+                and status == self._status == "running"
+                and error is None
+                and self._thread is not None
+                and self._thread.is_alive()
             ):
                 if processed:
                     self._pending_processed_at = recorded_at
                 return
-            with deferred_exception_persistence(
-            ) as pending:
+            with deferred_exception_persistence() as pending:
                 if status is not None:
                     self._status = status
                 prepared = prepare_queue_heartbeat(
@@ -172,8 +174,13 @@ class QueueHeartbeatPump:
                     error=error,
                     status=self._status,
                 )
-                if prepared.processed_at is None and self._pending_processed_at is not None:
-                    prepared = replace(prepared, processed_at=self._pending_processed_at)
+                if (
+                    prepared.processed_at is None
+                    and self._pending_processed_at is not None
+                ):
+                    prepared = replace(
+                        prepared, processed_at=self._pending_processed_at
+                    )
                 prepared_write = prepare_queue_heartbeat_write(prepared)
                 try:
                     with self._session_factory() as db, SystemWriteTransaction(db):
@@ -206,8 +213,7 @@ class QueueHeartbeatPump:
                 now=now_timestamp_ms(),
                 processed_at=self._pending_processed_at,
             )
-            with deferred_exception_persistence(
-            ) as pending:
+            with deferred_exception_persistence() as pending:
                 try:
                     with self._session_factory() as db, SystemWriteTransaction(db):
                         write_prepared_queue_runtime(db, prepared_stop)

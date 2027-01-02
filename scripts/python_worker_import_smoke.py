@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -96,10 +97,9 @@ def wait_for_ready(ready_file: Path, process: LoggedProcess) -> None:
     while time.time() < deadline:
         if process.poll() is not None:
             raise RuntimeError(f"worker exited early with code {process.returncode}")
-        if (
-            ready_file.is_file()
-            and ready_file.read_text(encoding="utf-8").strip().isdigit()
-        ):
+        if ready_file.is_file() and (marker := ready_file.read_text(encoding="utf-8").strip()):
+            if json.loads(marker)["pid"] != process.process.pid:
+                raise RuntimeError("ready file belongs to a different worker")
             return
         time.sleep(0.2)
     raise RuntimeError("worker did not create ready file")

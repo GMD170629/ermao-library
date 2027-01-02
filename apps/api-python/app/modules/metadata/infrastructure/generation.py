@@ -62,7 +62,11 @@ def complete_missing_metadata(
     resource = None
     if scope == "resource":
         resource = db.get(LibraryReadableResource, resource_id) if resource_id else None
-        if resource is None or resource.book_id != book_id or resource.source_node_id != source_node_id:
+        if (
+            resource is None
+            or resource.book_id != book_id
+            or resource.source_node_id != source_node_id
+        ):
             return result
         target = db.get(LibraryReadableResourceMetadata, resource.id)
         if target is None:

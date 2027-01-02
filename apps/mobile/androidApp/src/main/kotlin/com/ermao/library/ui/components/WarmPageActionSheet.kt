@@ -90,7 +90,7 @@ fun WarmPageActionSheet(
                     .then(if (expanded) Modifier.fillMaxHeight() else Modifier)
                     .semantics { paneTitle = title },
             ) {
-                WarmPageSheetHeader(title, closeLayer, closeLabel, closeTag, dismissEnabled, titleModifier, actions)
+                WarmPageSheetHeader(title, closeLayer, titleModifier, closeLabel, closeTag, dismissEnabled, actions)
                 Box(Modifier.weight(1f, fill = expanded).fillMaxWidth()
                     .padding(horizontal = contentInset, vertical = theme.spacing.one)) {
                     content()
@@ -104,10 +104,10 @@ fun WarmPageActionSheet(
 internal fun WarmPageSheetHeader(
     title: String,
     onClose: () -> Unit,
+    modifier: Modifier = Modifier,
     closeLabel: String = stringResource(R.string.close_action),
     closeTag: String = "settings-action-close",
     enabled: Boolean = true,
-    titleModifier: Modifier = Modifier,
     actions: @Composable () -> Unit = {},
 ) {
     val theme = WarmPageThemeValues
@@ -115,7 +115,7 @@ internal fun WarmPageSheetHeader(
     Box(Modifier.fillMaxWidth().padding(horizontal = theme.spacing.one), contentAlignment = Alignment.Center) {
         Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) { actions() }
         Text(
-            title, titleModifier.padding(horizontal = slot).semantics { heading() },
+            title, modifier.padding(horizontal = slot).semantics { heading() },
             style = theme.typography.sectionTitle,
             fontSize = GeneratedDesignTokens.ReaderControls.SettingTitleSize.sp,
             textAlign = TextAlign.Center,

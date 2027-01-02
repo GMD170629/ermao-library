@@ -1438,7 +1438,9 @@ test('all-books shelves load the next batch while scrolling down', async ({ page
   const shelves = page.getByTestId('library-book-bookshelves');
   await expect(shelves.locator('[data-book-cover="true"]')).toHaveCount(50);
   await expect.poll(() => coverRequestUrls.some((url) => url.includes('/continuous-book-1/cover?size=small'))).toBe(true);
-  await shelves.locator('[data-book-cover="true"]').last().scrollIntoViewIfNeeded();
+  // Loading the cover can replace its placeholder. Scroll the book title,
+  // which remains mounted while the cover image is decoded.
+  await shelves.getByText(books[49].title, { exact: true }).scrollIntoViewIfNeeded();
   await expect.poll(() => requestedPages.includes('2')).toBe(true);
   await expect(shelves.locator('[data-book-cover="true"]')).toHaveCount(75);
   await expect(page.getByText('已加载 75 / 75 本')).toBeVisible();

@@ -52,7 +52,11 @@ def prepare_local_metadata_priority(
         return validate_local_metadata_priority(parsed)
     except (TypeError, ValueError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "infrastructure.local_metadata_policy.prepare_local_metadata_priority.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "infrastructure.local_metadata_policy.prepare_local_metadata_priority.failed",
+            error,
+        )
         return DEFAULT_LOCAL_METADATA_PRIORITY
 
 

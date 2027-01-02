@@ -36,91 +36,198 @@ def seed_delete_graph(db, library_id, *, record_prefix=None):
     table = sa.Table("Library", sa.MetaData(), autoload_with=db.connection())
     now = int(datetime.now(UTC).timestamp() * 1000)
     if db.scalar(sa.select(table.c.id).where(table.c.id == library_id)) is None:
-        db.execute(table.insert().values(id=library_id, name=library_id,
-            rootPath=f"/{library_id}", organizationMode="FLAT", createdAt=now, updatedAt=now))
+        db.execute(
+            table.insert().values(
+                id=library_id,
+                name=library_id,
+                rootPath=f"/{library_id}",
+                organizationMode="FLAT",
+                createdAt=now,
+                updatedAt=now,
+            )
+        )
     db.flush()
     prefix = record_prefix or library_id
-    graph = _book_graph(book_id=f"{prefix}-book", library_id=library_id,
-                        title=record_prefix or "Book")
+    graph = _book_graph(
+        book_id=f"{prefix}-book", library_id=library_id, title=record_prefix or "Book"
+    )
     for row in graph:
-        if isinstance(row, LibraryReadableResourceMetadata):
-            # Insert only the populated fields, including on schemas before 0059.
-            db.execute(sa.insert(LibraryReadableResourceMetadata), [{
-                attr.key: getattr(row, attr.key)
-                for attr in sa.inspect(row).mapper.column_attrs if attr.key in vars(row)
-            }])
+        if isinstance(row, (LibraryBookMetadata, LibraryReadableResourceMetadata)):
+            # Historical schemas must not receive current ORM column defaults.
+            metadata_table = sa.Table(
+                row.__tablename__, sa.MetaData(), autoload_with=db.connection()
+            )
+            db.execute(
+                metadata_table.insert().values(
+                    {
+                        "createdAt": now,
+                        "updatedAt": now,
+                        **{
+                            attr.columns[0].name: getattr(row, attr.key)
+                            for attr in sa.inspect(row).mapper.column_attrs
+                            if attr.key in vars(row)
+                        },
+                    }
+                )
+            )
             continue
         db.add(row)
         db.flush()
     node, book, _, _, resource, _, asset = graph
-    task = LibraryImportTask(id=f"{prefix}-import", kind="IMPORT_BOOK",
-                             library_id=library_id, book_id=book.id,
-                             source_node_id=node.id, state="RUNNING",
-                             phase="IDENTIFY", book_work="{}")
+    task = LibraryImportTask(
+        id=f"{prefix}-import",
+        kind="IMPORT_BOOK",
+        library_id=library_id,
+        book_id=book.id,
+        source_node_id=node.id,
+        state="RUNNING",
+        phase="IDENTIFY",
+        book_work="{}",
+    )
     db.add(task)
     db.flush()
-    job = OrganizeJob(id=f"{prefix}-job", book_id=book.id, resource_id=resource.id,
-                      asset_id=asset.id, import_task_id=task.id, trigger="MANUAL",
-                      status="RUNNING", issue_codes="[]")
+    job = OrganizeJob(
+        id=f"{prefix}-job",
+        book_id=book.id,
+        resource_id=resource.id,
+        asset_id=asset.id,
+        import_task_id=task.id,
+        trigger="MANUAL",
+        status="RUNNING",
+        issue_codes="[]",
+    )
     db.add(job)
     db.flush()
-    lookup = MetadataLookupTask(id=f"{prefix}-lookup", book_id=book.id,
-                                resource_id=resource.id, asset_id=asset.id,
-                                import_task_id=task.id, organize_job_id=job.id,
-                                provider_order='["douban"]', status="RUNNING")
+    lookup = MetadataLookupTask(
+        id=f"{prefix}-lookup",
+        book_id=book.id,
+        resource_id=resource.id,
+        asset_id=asset.id,
+        import_task_id=task.id,
+        organize_job_id=job.id,
+        provider_order='["douban"]',
+        status="RUNNING",
+    )
     db.add(lookup)
     db.flush()
     operation = MetadataWritebackOperation(
-        id=f"{prefix}-operation", book_id=book.id, source_node_id=node.id,
-        resource_id=resource.id, asset_id=asset.id, lookup_task_id=lookup.id,
-        source="AUTOMATIC")
+        id=f"{prefix}-operation",
+        book_id=book.id,
+        source_node_id=node.id,
+        resource_id=resource.id,
+        asset_id=asset.id,
+        lookup_task_id=lookup.id,
+        source="AUTOMATIC",
+    )
     db.add(operation)
     db.flush()
-    db.add_all([
-        MetadataWritebackPreparation(
-            id=f"{prefix}-preparation", book_id=book.id, source_node_id=node.id,
-            resource_id=resource.id, asset_id=asset.id, lookup_task_id=lookup.id,
-            operation_id=operation.id, source="AUTOMATIC",
-            idempotency_key=f"{prefix}-intent", source_revision="1",
-            snapshot_json='{"title":"Book"}'),
-        MetadataWritebackTarget(
-            id=f"{prefix}-target", operation_id=operation.id, asset_id=asset.id,
-            target_key=f"{prefix}-target", source_path="/book.epub", format="EPUB",
-            payload_json='{"title":"Book"}'),
-        MetadataProviderExecution(id=f"{prefix}-provider", job_id=job.id,
-                                  lookup_task_id=lookup.id, provider_id="douban"),
-        MetadataProviderExecution(id=f"{prefix}-job-provider", job_id=job.id,
-                                  provider_id="bangumi"),
-        MetadataSuggestion(id=f"{prefix}-suggestion", job_id=job.id, field="title",
-                           suggested_value="Book", source="douban", reason="match"),
-        KindleSendTask(id=f"{prefix}-kindle", book_id=book.id,
-                       resource_id=resource.id, asset_id=asset.id, book_title="Book",
-                       file_name="book.epub", format="EPUB", mime_type="application/epub+zip",
-                       recipient_email="reader@example.com", subject="Book", status="sent"),
-    ])
+    db.add_all(
+        [
+            MetadataWritebackPreparation(
+                id=f"{prefix}-preparation",
+                book_id=book.id,
+                source_node_id=node.id,
+                resource_id=resource.id,
+                asset_id=asset.id,
+                lookup_task_id=lookup.id,
+                operation_id=operation.id,
+                source="AUTOMATIC",
+                idempotency_key=f"{prefix}-intent",
+                source_revision="1",
+                snapshot_json='{"title":"Book"}',
+            ),
+            MetadataWritebackTarget(
+                id=f"{prefix}-target",
+                operation_id=operation.id,
+                asset_id=asset.id,
+                target_key=f"{prefix}-target",
+                source_path="/book.epub",
+                format="EPUB",
+                payload_json='{"title":"Book"}',
+            ),
+            MetadataProviderExecution(
+                id=f"{prefix}-provider",
+                job_id=job.id,
+                lookup_task_id=lookup.id,
+                provider_id="douban",
+            ),
+            MetadataProviderExecution(
+                id=f"{prefix}-job-provider", job_id=job.id, provider_id="bangumi"
+            ),
+            MetadataSuggestion(
+                id=f"{prefix}-suggestion",
+                job_id=job.id,
+                field="title",
+                suggested_value="Book",
+                source="douban",
+                reason="match",
+            ),
+            KindleSendTask(
+                id=f"{prefix}-kindle",
+                book_id=book.id,
+                resource_id=resource.id,
+                asset_id=asset.id,
+                book_title="Book",
+                file_name="book.epub",
+                format="EPUB",
+                mime_type="application/epub+zip",
+                recipient_email="reader@example.com",
+                subject="Book",
+                status="sent",
+            ),
+        ]
+    )
     # Historical schemas predate transfer and WiFi columns.
     downloads = sa.Table("DownloadTask", sa.MetaData(), autoload_with=db.connection())
-    db.execute(downloads.insert().values(
-        id=f"{prefix}-download", bookId=book.id, type="http", status="downloaded",
-        displayName="Book", createdAt=now, updatedAt=now,
-    ))
+    db.execute(
+        downloads.insert().values(
+            id=f"{prefix}-download",
+            bookId=book.id,
+            type="http",
+            status="downloaded",
+            displayName="Book",
+            createdAt=now,
+            updatedAt=now,
+        )
+    )
     db.commit()
 
 
 def graph_snapshot(db):
-    tables = [sa.Table(name, sa.MetaData(), autoload_with=db.connection())
-              for name in ("Library", "LibraryReadableResourceMetadata", "DownloadTask")]
-    tables.extend(sa.inspect(model).local_table for model in (
-        LibraryBook, LibraryBookMetadata, LibraryReadableResource,
-        LibraryResourceAsset, LibrarySourceNode,
-        LibraryImportTask, OrganizeJob, MetadataLookupTask, MetadataProviderExecution,
-        MetadataSuggestion, MetadataWritebackOperation, MetadataWritebackPreparation,
-        MetadataWritebackTarget, KindleSendTask,
-    ))
-    return {table.name: sorted(
-        [dict(row) for row in db.execute(sa.select(table)).mappings()],
-        key=lambda row: tuple(row[column.name] for column in table.primary_key),
-    ) for table in tables}
+    tables = [
+        sa.Table(name, sa.MetaData(), autoload_with=db.connection())
+        for name in (
+            "Library",
+            "LibraryBookMetadata",
+            "LibraryReadableResourceMetadata",
+            "DownloadTask",
+        )
+    ]
+    tables.extend(
+        sa.inspect(model).local_table
+        for model in (
+            LibraryBook,
+            LibraryReadableResource,
+            LibraryResourceAsset,
+            LibrarySourceNode,
+            LibraryImportTask,
+            OrganizeJob,
+            MetadataLookupTask,
+            MetadataProviderExecution,
+            MetadataSuggestion,
+            MetadataWritebackOperation,
+            MetadataWritebackPreparation,
+            MetadataWritebackTarget,
+            KindleSendTask,
+        )
+    )
+    return {
+        table.name: sorted(
+            [dict(row) for row in db.execute(sa.select(table)).mappings()],
+            key=lambda row: tuple(row[column.name] for column in table.primary_key),
+        )
+        for table in tables
+    }
 
 
 def row_id(row):
@@ -129,21 +236,30 @@ def row_id(row):
 
 @pytest.mark.parametrize(("book_count", "batch_size"), [(2, 1), (3, 2)])
 def test_cleanup_batch_owns_whole_books_and_resumes_after_rollback(
-    db_session, monkeypatch, book_count, batch_size,
+    db_session,
+    monkeypatch,
+    book_count,
+    batch_size,
 ):
     from sqlalchemy.orm import Session
 
     from app.bootstrap.library_cleanup import build_library_cleanup
 
     monkeypatch.setattr(
-        "app.modules.imports.infrastructure.library_cleanup._BOOK_BATCH_SIZE", batch_size,
+        "app.modules.imports.infrastructure.library_cleanup._BOOK_BATCH_SIZE",
+        batch_size,
     )
     for index in range(book_count):
         seed_delete_graph(db_session, "remove", record_prefix=f"remove-{index}")
     seed_delete_graph(db_session, "keep")
-    db_session.add(LibraryImportTask(
-        id="remove-scan", kind="SCAN_LIBRARY", library_id="remove", state="QUEUED",
-    ))
+    db_session.add(
+        LibraryImportTask(
+            id="remove-scan",
+            kind="SCAN_LIBRARY",
+            library_id="remove",
+            state="QUEUED",
+        )
+    )
     library = db_session.get(Library, "remove")
     library.deletion_requested_at = datetime.now(UTC)
     library.enabled = False
@@ -160,7 +276,10 @@ def test_cleanup_batch_owns_whole_books_and_resumes_after_rollback(
 
     sa.event.listen(engine, "after_cursor_execute", interrupt_batch)
     try:
-        with Session(engine) as cleanup, pytest.raises(RuntimeError, match="inside book batch"):
+        with (
+            Session(engine) as cleanup,
+            pytest.raises(RuntimeError, match="inside book batch"),
+        ):
             build_library_cleanup(cleanup).execute()
     finally:
         sa.event.remove(engine, "after_cursor_execute", interrupt_batch)
@@ -170,28 +289,47 @@ def test_cleanup_batch_owns_whole_books_and_resumes_after_rollback(
     with Session(engine) as cleanup:
         assert build_library_cleanup(cleanup).execute()
     db_session.expire_all()
-    assert db_session.scalar(sa.select(sa.func.count()).select_from(LibraryBook).where(
-        LibraryBook.library_id == "remove",
-    )) == book_count - batch_size
+    assert (
+        db_session.scalar(
+            sa.select(sa.func.count())
+            .select_from(LibraryBook)
+            .where(
+                LibraryBook.library_id == "remove",
+            )
+        )
+        == book_count - batch_size
+    )
     assert db_session.get(Library, "remove") is not None
     assert db_session.get(LibraryImportTask, "remove-scan") is not None
     first = graph_snapshot(db_session)
     for table, rows in first.items():
         # A book in the next batch and the other library are wholly untouched.
-        untouched = (f"remove-{batch_size}", f"source-remove-{batch_size}", "keep", "source-keep")
+        untouched = (
+            f"remove-{batch_size}",
+            f"source-remove-{batch_size}",
+            "keep",
+            "source-keep",
+        )
         assert [r for r in rows if row_id(r).startswith(untouched)] == [
             r for r in before[table] if row_id(r).startswith(untouched)
         ]
         if table in {"DownloadTask", "KindleSendTask", "LibrarySourceNode"}:
             continue
-        assert not any(row_id(r).startswith(tuple(
-            f"remove-{index}" for index in range(batch_size)
-        )) for r in rows)
+        assert not any(
+            row_id(r).startswith(
+                tuple(f"remove-{index}" for index in range(batch_size))
+            )
+            for r in rows
+        )
     # Each selected book has two provider rows: the book limit must not cap
     # dependent-table deletes and leave part of a selected book behind.
-    assert db_session.scalar(sa.select(sa.func.count()).select_from(
-        MetadataProviderExecution,
-    ).where(MetadataProviderExecution.id.like("remove-%"))) == 2 * (book_count - batch_size)
+    assert db_session.scalar(
+        sa.select(sa.func.count())
+        .select_from(
+            MetadataProviderExecution,
+        )
+        .where(MetadataProviderExecution.id.like("remove-%"))
+    ) == 2 * (book_count - batch_size)
     db_session.commit()
 
     # Resume using a new session; the last book batch also removes the library.
@@ -227,7 +365,9 @@ def test_delete_graph_is_scoped_resumable_and_preserves_external_tasks(
     )
 
     admin = _login_admin(client, db_session)
-    monkeypatch.setattr("app.modules.imports.infrastructure.library_cleanup._BOOK_BATCH_SIZE", 1)
+    monkeypatch.setattr(
+        "app.modules.imports.infrastructure.library_cleanup._BOOK_BATCH_SIZE", 1
+    )
     seed_delete_graph(db_session, "remove")
     seed_delete_graph(db_session, "keep")
     source_file = tmp_path / "Book.epub"
@@ -236,7 +376,10 @@ def test_delete_graph_is_scoped_resumable_and_preserves_external_tasks(
     db_session.add(UserLibraryAccess(user_id=admin.id, library_id="remove"))
     db_session.commit()
     for table, columns in (
-        ("MetadataLookupTask", '"resourceId", "assetId", "importTaskId", "organizeJobId"'),
+        (
+            "MetadataLookupTask",
+            '"resourceId", "assetId", "importTaskId", "organizeJobId"',
+        ),
         ("OrganizeJob", '"resourceId", "assetId", "importTaskId"'),
         ("MetadataWritebackPreparation", '"assetId", "lookupTaskId"'),
         ("MetadataWritebackOperation", '"assetId", "lookupTaskId"'),
@@ -252,9 +395,11 @@ def test_delete_graph_is_scoped_resumable_and_preserves_external_tasks(
     original_delete = SqlAlchemyLibraryWriteStore.delete
 
     if failure_stage == "removal":
+
         def fail_removal(self, prepared):
             original_delete(self, prepared)
             raise RuntimeError("injected before removal commit")
+
         monkeypatch.setattr(SqlAlchemyLibraryWriteStore, "delete", fail_removal)
         response = client.delete("/api/libraries/remove")
         assert response.status_code == 500
@@ -273,9 +418,15 @@ def test_delete_graph_is_scoped_resumable_and_preserves_external_tasks(
     assert "remove" not in {row["id"] for row in list_libraries(db_session)}
     assert not can_access_library(db_session, admin, "remove")
     context = authorization_context(db_session, admin)
-    assert db_session.scalar(sa.select(LibraryBook.id).where(
-        LibraryBook.id == "remove-book", book_visibility_predicate(context),
-    )) is None
+    assert (
+        db_session.scalar(
+            sa.select(LibraryBook.id).where(
+                LibraryBook.id == "remove-book",
+                book_visibility_predicate(context),
+            )
+        )
+        is None
+    )
     assert not lookup_queue.lookup_task_is_active(db_session, "remove-lookup")
     from app.modules.imports.infrastructure.readable_resource.task_queue import (
         SqlAlchemyLibraryImportTaskQueue,
@@ -291,13 +442,23 @@ def test_delete_graph_is_scoped_resumable_and_preserves_external_tasks(
     imports = SqlAlchemyLibraryImportTaskQueue(db_session)
     assert imports.get_task("remove-import") is None
     assert not imports.book_run_is_current("remove-import", execution_version=1)
-    resource_id = db_session.scalar(sa.select(LibraryReadableResource.id).where(
-        LibraryReadableResource.library_id == "remove",
-    ))
-    assert SqlAlchemyReaderResourceCatalogRepository(db_session).get_context(resource_id) is None
-    assert SqlAlchemyMediaResourceRepository(db_session).first_resource_asset(resource_id) is None
+    resource_id = db_session.scalar(
+        sa.select(LibraryReadableResource.id).where(
+            LibraryReadableResource.library_id == "remove",
+        )
+    )
+    assert (
+        SqlAlchemyReaderResourceCatalogRepository(db_session).get_context(resource_id)
+        is None
+    )
+    assert (
+        SqlAlchemyMediaResourceRepository(db_session).first_resource_asset(resource_id)
+        is None
+    )
     with pytest.raises(ValueError, match="书库不存在"):
-        writeback_queue.load_metadata_writeback_projection(db_session, book_id="remove-book")
+        writeback_queue.load_metadata_writeback_projection(
+            db_session, book_id="remove-book"
+        )
     assert source_file.read_bytes() == b"untouched source"
     assert db_session.get(User, admin.id).authz_version == (version or 1) + 1
     assert client.delete("/api/libraries/remove").status_code == 404
@@ -307,12 +468,17 @@ def test_delete_graph_is_scoped_resumable_and_preserves_external_tasks(
         removed_snapshot = graph_snapshot(db_session)
         db_session.commit()
         original_advance = SqlAlchemyLibraryCleanupStore.advance
+
         def fail_batch(self):
             original_advance(self)
             raise RuntimeError("injected after cleanup batch")
+
         with monkeypatch.context() as scoped:
             scoped.setattr(SqlAlchemyLibraryCleanupStore, "advance", fail_batch)
-            with Session(db_session.get_bind()) as cleanup, pytest.raises(RuntimeError, match="injected"):
+            with (
+                Session(db_session.get_bind()) as cleanup,
+                pytest.raises(RuntimeError, match="injected"),
+            ):
                 build_library_cleanup(cleanup).execute()
         assert graph_snapshot(db_session) == removed_snapshot
         db_session.commit()
@@ -327,11 +493,13 @@ def test_delete_graph_is_scoped_resumable_and_preserves_external_tasks(
     db_session.expire_all()
     after = graph_snapshot(db_session)
     for table, rows in before.items():
-        assert [r for r in after[table] if row_id(r).startswith(("keep", "source-keep"))] == [
-            r for r in rows if row_id(r).startswith(("keep", "source-keep"))
-        ]
+        assert [
+            r for r in after[table] if row_id(r).startswith(("keep", "source-keep"))
+        ] == [r for r in rows if row_id(r).startswith(("keep", "source-keep"))]
         if table not in {"DownloadTask", "KindleSendTask"}:
-            assert not any(row_id(r).startswith(("remove", "source-remove")) for r in after[table])
+            assert not any(
+                row_id(r).startswith(("remove", "source-remove")) for r in after[table]
+            )
     assert db_session.get(DownloadTask, "remove-download").book_id is None
     kindle = db_session.get(KindleSendTask, "remove-kindle")
     assert (kindle.book_id, kindle.resource_id, kindle.asset_id) == (None, None, None)
@@ -385,5 +553,7 @@ def test_removal_and_inflight_result_writes_are_serialized(db_session):
     )
 
     with pytest.raises(LookupError):
-        queue.request_library_scan("race", missing_entry_policy=MissingEntryPolicy.PRESERVE)
+        queue.request_library_scan(
+            "race", missing_entry_policy=MissingEntryPolicy.PRESERVE
+        )
     db_session.rollback()

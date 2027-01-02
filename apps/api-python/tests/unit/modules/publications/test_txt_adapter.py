@@ -74,12 +74,17 @@ def test_txt_adapter_has_fixed_encoding_and_newline_policy(
     assert path.read_bytes() == encoded
 
 
-@pytest.mark.parametrize("content, expected", [
-    (b"A\xffB", "A�B"),
-    (b"\xef\xbb\xbfA\xffB", "A�B"),
-    (b"\xff\xfeA\x00\x00\xd8B\x00", "A�B"),
-])
-def test_txt_publication_keeps_normal_text_and_original_bytes(tmp_path, content, expected):
+@pytest.mark.parametrize(
+    "content, expected",
+    [
+        (b"A\xffB", "A�B"),
+        (b"\xef\xbb\xbfA\xffB", "A�B"),
+        (b"\xff\xfeA\x00\x00\xd8B\x00", "A�B"),
+    ],
+)
+def test_txt_publication_keeps_normal_text_and_original_bytes(
+    tmp_path, content, expected
+):
     path = tmp_path / "damaged.txt"
     path.write_bytes(content)
     adapter = TxtPublicationAdapter(tmp_path)

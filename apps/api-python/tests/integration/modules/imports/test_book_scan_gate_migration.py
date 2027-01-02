@@ -31,7 +31,8 @@ from tests.historical_library import insert_historical_library
 
 @pytest.mark.parametrize("partial_schema", [False, True])
 def test_upgrade_keeps_directory_book_unknown_until_gap_reconciled(
-    tmp_path: Path, partial_schema: bool,
+    tmp_path: Path,
+    partial_schema: bool,
 ) -> None:
     engine = create_sqlite_engine(tmp_path / "upgrade.sqlite3")
     config = alembic_config_for_engine(engine)

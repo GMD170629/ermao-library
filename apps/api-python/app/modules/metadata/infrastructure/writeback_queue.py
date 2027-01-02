@@ -314,7 +314,9 @@ def load_metadata_writeback_projection(
                 language=resource_metadata_by_id[resource.id].language,
                 publisher=resource_metadata_by_id[resource.id].publisher,
                 subtitle=resource_metadata_by_id[resource.id].subtitle,
-                published_partial=resource_metadata_by_id[resource.id].published_partial,
+                published_partial=resource_metadata_by_id[
+                    resource.id
+                ].published_partial,
                 published_at=resource_metadata_by_id[resource.id].published_at,
                 identifier=resource_metadata_by_id[resource.id].identifier,
                 isbn=resource_metadata_by_id[resource.id].isbn,
@@ -691,7 +693,7 @@ def claim_next_preparation(
                     (MetadataWritebackPreparation.status == "RUNNING")
                     & (MetadataWritebackPreparation.lease_expires_at <= now)
                 ),
-            )
+            ),
         )
         .order_by(
             MetadataWritebackPreparation.created_at.asc(),
@@ -1055,10 +1057,12 @@ def claim_next_target(
     candidate_id = (
         select(MetadataWritebackTarget.id)
         .where(
-            select(MetadataWritebackOperation.id).where(
+            select(MetadataWritebackOperation.id)
+            .where(
                 MetadataWritebackOperation.id == MetadataWritebackTarget.operation_id,
                 active_book(MetadataWritebackOperation.book_id),
-            ).exists(),
+            )
+            .exists(),
             ~standard_busy,
             or_(
                 MetadataWritebackTarget.status.in_(("RUNNING", "PREPARED")),
@@ -1217,10 +1221,13 @@ def mark_prepared(
                 MetadataWritebackTarget.id == target_id,
                 MetadataWritebackTarget.status == "RUNNING",
                 MetadataWritebackTarget.lease_owner_id == owner_id,
-                select(MetadataWritebackOperation.id).where(
-                    MetadataWritebackOperation.id == MetadataWritebackTarget.operation_id,
+                select(MetadataWritebackOperation.id)
+                .where(
+                    MetadataWritebackOperation.id
+                    == MetadataWritebackTarget.operation_id,
                     active_book(MetadataWritebackOperation.book_id),
-                ).exists(),
+                )
+                .exists(),
             )
             .values(
                 status="PREPARED",
@@ -1293,10 +1300,12 @@ def complete_target(
             MetadataWritebackTarget.operation_id,
             MetadataWritebackTarget.asset_id,
         ).where(
-            select(MetadataWritebackOperation.id).where(
+            select(MetadataWritebackOperation.id)
+            .where(
                 MetadataWritebackOperation.id == MetadataWritebackTarget.operation_id,
                 active_book(MetadataWritebackOperation.book_id),
-            ).exists(),
+            )
+            .exists(),
             MetadataWritebackTarget.id == target_id,
             MetadataWritebackTarget.lease_owner_id == owner_id,
         )
@@ -1319,19 +1328,27 @@ def complete_target(
 
 
 def lock_target_for_publication(
-    db: Session, target_id: str, owner_id: str, *, now: datetime,
+    db: Session,
+    target_id: str,
+    owner_id: str,
+    *,
+    now: datetime,
 ) -> bool:
     """Serialize the final file rename with library removal."""
     result = db.execute(
-        update(MetadataWritebackTarget).where(
+        update(MetadataWritebackTarget)
+        .where(
             MetadataWritebackTarget.id == target_id,
             MetadataWritebackTarget.lease_owner_id == owner_id,
             MetadataWritebackTarget.status == "PREPARED",
-            select(MetadataWritebackOperation.id).where(
+            select(MetadataWritebackOperation.id)
+            .where(
                 MetadataWritebackOperation.id == MetadataWritebackTarget.operation_id,
                 active_book(MetadataWritebackOperation.book_id),
-            ).exists(),
-        ).values(updated_at=now)
+            )
+            .exists(),
+        )
+        .values(updated_at=now)
     )
     return bool(cast(CursorResult[Any], result).rowcount)
 

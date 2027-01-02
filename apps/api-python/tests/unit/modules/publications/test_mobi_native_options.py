@@ -21,7 +21,9 @@ class _NativeOptions(ctypes.Structure):
     ]
 
 
-def test_open_supplies_native_defaults_and_observed_large_source(tmp_path: Path) -> None:
+def test_open_supplies_native_defaults_and_observed_large_source(
+    tmp_path: Path,
+) -> None:
     source = tmp_path / "book.mobi"
     with source.open("wb") as stream:
         stream.truncate(2 * 1024**3 + 1)

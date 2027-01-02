@@ -83,7 +83,7 @@ def test_changing_roots_keeps_existing_recursive_watch(tmp_path: Path) -> None:
         assert _reconcile(watcher, (first,))
         observer = watcher._observer
         assert observer is not None
-        emitter, = observer.emitters
+        (emitter,) = observer.emitters
         assert _reconcile(watcher, (first, alias, second))
         assert not _reconcile(watcher, (second, alias, first))
         assert _reconcile(watcher, (first,))
@@ -97,7 +97,9 @@ def test_changing_roots_keeps_existing_recursive_watch(tmp_path: Path) -> None:
         watcher.shutdown()
 
 
-def test_registration_does_not_block_imports_or_queue_obsolete_roots(tmp_path, monkeypatch):
+def test_registration_does_not_block_imports_or_queue_obsolete_roots(
+    tmp_path, monkeypatch
+):
     watcher = LibraryScanWatcher(LibraryEventBuffer(quiet_seconds=0))
     library = WatchedLibrary("a", tmp_path)
     started, release = Event(), Event()
@@ -129,6 +131,7 @@ def test_registration_failure_is_observed_and_retried(tmp_path, monkeypatch):
     library = WatchedLibrary("a", tmp_path)
     try:
         with monkeypatch.context() as patch:
+
             def fail(*args, **kwargs):
                 raise OSError("registration failed")
 
@@ -164,7 +167,7 @@ def test_stop_during_recursive_registration_releases_observer(tmp_path, monkeypa
     finally:
         resume.set()
         watcher.shutdown()
-    observer, = observers
+    (observer,) = observers
     assert not observer.is_alive() and not observer.emitters
     assert watcher._registration is None and watcher._observer is None
 

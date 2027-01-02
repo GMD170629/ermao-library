@@ -45,12 +45,17 @@ def _name_parts(name: str) -> list[_NamePart] | None:
                         stack.append((current, index))
                     elif current in _CLOSERS:
                         opener, opening_index = stack.pop()
-                        if _BRACKETS[opener] != current or not name[opening_index + 1:index].strip():
+                        if (
+                            _BRACKETS[opener] != current
+                            or not name[opening_index + 1 : index].strip()
+                        ):
                             return None
                     index += 1
                 if stack:
                     return None
-                parts.append(_NamePart(group_start, name[group_start + 1:index - 1], True))
+                parts.append(
+                    _NamePart(group_start, name[group_start + 1 : index - 1], True)
+                )
                 start = index
                 continue
             start = index + 1
@@ -60,15 +65,13 @@ def _name_parts(name: str) -> list[_NamePart] | None:
     return parts
 
 
-def _explicit_title_author(
-    name: str, parts: list[_NamePart]
-) -> tuple[str, str] | None:
+def _explicit_title_author(name: str, parts: list[_NamePart]) -> tuple[str, str] | None:
     for part in parts:
         marker = _AUTHOR.search(part.text)
         if marker is None:
             continue
-        author = part.text[marker.end():].strip()
-        prefix = name[:part.start] + part.text[:marker.start()]
+        author = part.text[marker.end() :].strip()
+        prefix = name[: part.start] + part.text[: marker.start()]
         title = prefix.strip().rstrip("".join(_SEPARATORS)).strip()
         if not title or not author:
             continue
@@ -124,7 +127,8 @@ def validate_filename_template(template: str) -> str:
     pieces = _PLACEHOLDER.split(template)
     literals, names = pieces[::2], pieces[1::2]
     if (
-        not names or len(names) != len(set(names))
+        not names
+        or len(names) != len(set(names))
         or any("{" in text or "}" in text for text in literals)
         or any(not text for text in literals[1:-1])
     ):
@@ -145,7 +149,8 @@ def match_filename_template(
     for index in range(1, len(parts), 2):
         delimiter = parts[index + 1]
         end = (
-            len(stem) - len(delimiter) if index + 2 == len(parts)
+            len(stem) - len(delimiter)
+            if index + 2 == len(parts)
             else stem.find(delimiter, start)
         )
         if end <= start:
@@ -159,14 +164,19 @@ def match_filename_template(
     if year and (len(year) != 4 or not validated_publication_date(year)):
         return None
     return PublicationMetadata(
-        title=values.get("title"), volume_title=values.get("title"),
-        subtitle=values.get("subtitle"), publisher=values.get("publisher"),
+        title=values.get("title"),
+        volume_title=values.get("title"),
+        subtitle=values.get("subtitle"),
+        publisher=values.get("publisher"),
         published_at=year,
     )
 
 
 def metadata_from_source_name(
-    name: str, *, is_directory: bool, target: Literal["book", "resource"] = "book",
+    name: str,
+    *,
+    is_directory: bool,
+    target: Literal["book", "resource"] = "book",
     template: str | None = None,
 ) -> PublicationMetadata:
     """Interpret the anchor name only. Naming never determines Book placement."""
@@ -174,7 +184,11 @@ def metadata_from_source_name(
     if template:
         matched = match_filename_template(name, template, is_directory=is_directory)
         if matched:
-            return replace(matched, title=matched.title or raw, volume_title=matched.volume_title or raw)
+            return replace(
+                matched,
+                title=matched.title or raw,
+                volume_title=matched.volume_title or raw,
+            )
         return PublicationMetadata(title=raw, volume_title=raw)
     parts = _name_parts(raw)
     explicit = _explicit_title_author(raw, parts) if parts else None

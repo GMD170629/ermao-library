@@ -81,10 +81,10 @@ def test_pdf_write_preview_uses_merged_xmp_value():
         'xmlns:dc="http://purl.org/dc/elements/1.1/">'
         '<rdf:RDF><rdf:Description rdf:about="">'
         '<dc:title><rdf:Alt><rdf:li xml:lang="x-default">XMP 标题'
-        '</rdf:li></rdf:Alt></dc:title>'
+        "</rdf:li></rdf:Alt></dc:title>"
         '<dc:description><rdf:Alt><rdf:li xml:lang="x-default">XMP 简介'
-        '</rdf:li></rdf:Alt></dc:description>'
-        '</rdf:Description></rdf:RDF></x:xmpmeta>'
+        "</rdf:li></rdf:Alt></dc:description>"
+        "</rdf:Description></rdf:RDF></x:xmpmeta>"
     ).encode()
     original = BytesIO()
     writer.write(original)

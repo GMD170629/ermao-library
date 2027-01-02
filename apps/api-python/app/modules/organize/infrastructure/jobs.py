@@ -352,7 +352,9 @@ def latest_job_status_for_book_excluding(
 
 def book_is_curated(db: Session, book_id: str) -> bool:
     state = db.scalar(
-        select(LibraryBook.curation_state).where(LibraryBook.id == book_id, active_book(LibraryBook.id))
+        select(LibraryBook.curation_state).where(
+            LibraryBook.id == book_id, active_book(LibraryBook.id)
+        )
     )
     return str(state or "") not in {"", "PENDING", "UNASSESSED", "DISMISSED"}
 

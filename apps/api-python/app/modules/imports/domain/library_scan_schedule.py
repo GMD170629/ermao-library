@@ -21,7 +21,8 @@ class LibraryScanSettings:
 
     def __post_init__(self) -> None:
         if type(self.interval_minutes) is not int or self.interval_minutes not in (
-            0, DEFAULT_LIBRARY_SCAN_INTERVAL_MINUTES
+            0,
+            DEFAULT_LIBRARY_SCAN_INTERVAL_MINUTES,
         ):
             raise LibraryScanIntervalOutOfRange(self.interval_minutes)
 

@@ -77,11 +77,15 @@ from app.modules.system.infrastructure.settings import (
 )
 
 
-def prune_system_events(db: Session, retention_days: int | None = None) -> dict[str, int]:
+def prune_system_events(
+    db: Session, retention_days: int | None = None
+) -> dict[str, int]:
     return _prune_system_events(db, retention_days)
 
 
-def maintain_system_events(db: Session, retention_days: int | None = None) -> dict[str, int]:
+def maintain_system_events(
+    db: Session, retention_days: int | None = None
+) -> dict[str, int]:
     return _prune_system_events(db, retention_days)
 
 
@@ -145,6 +149,7 @@ def persist_log_settings_update(
 ) -> None:
     save_log_settings(retention_days, minimum_level or log_settings()["minimumLevel"])
     from app.modules.system.infrastructure.events import event_record
+
     append_log_event(event_record(event))
 
 

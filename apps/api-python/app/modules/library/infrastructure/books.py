@@ -62,14 +62,15 @@ def book_ids_statement(
         selected = selected_book_ids_statement(candidates, predicates)
         if not order:
             return select(selected.c.id)
-        statement = select(LibraryBook.id).select_from(selected).join(
-            LibraryBook, LibraryBook.id == selected.c.id
+        statement = (
+            select(LibraryBook.id)
+            .select_from(selected)
+            .join(LibraryBook, LibraryBook.id == selected.c.id)
         )
 
     needs_metadata = any(
-        _needs_outer_metadata(expression) for expression in (
-            (*predicates, *order) if candidates is None else order
-        )
+        _needs_outer_metadata(expression)
+        for expression in ((*predicates, *order) if candidates is None else order)
     )
     if needs_metadata:
         statement = statement.outerjoin(
@@ -79,7 +80,8 @@ def book_ids_statement(
 
 
 def selected_book_ids_statement(
-    book_ids: Collection[str] | Select[tuple[str]], predicates: Collection[ColumnElement[bool]],
+    book_ids: Collection[str] | Select[tuple[str]],
+    predicates: Collection[ColumnElement[bool]],
     *,
     order_date: InstrumentedAttribute[datetime] | None = None,
 ) -> CTE:
@@ -115,16 +117,26 @@ def selected_book_ids_statement(
     projection = select(*fields.values())
     if order_date is not None:
         projection = projection.add_columns(order_date.label("ordered_at"))
-    scoped = projection.select_from(selected).join(
-        LibraryBook, LibraryBook.id.between(selected.c.id, selected.c.id),
-    ).cte("selected_book_scope").prefix_with("MATERIALIZED")
+    scoped = (
+        projection.select_from(selected)
+        .join(
+            LibraryBook,
+            LibraryBook.id.between(selected.c.id, selected.c.id),
+        )
+        .cte("selected_book_scope")
+        .prefix_with("MATERIALIZED")
+    )
     adapter = ClauseAdapter(scoped)
     query = select(scoped.c.id)
     if order_date is not None:
         query = query.add_columns(scoped.c.ordered_at)
     if any(_needs_outer_metadata(predicate) for predicate in predicates):
-        query = query.outerjoin(LibraryBookMetadata, LibraryBookMetadata.book_id == scoped.c.id)
-    return query.where(*(adapter.traverse(predicate) for predicate in predicates)).cte("authorized_selected_books")
+        query = query.outerjoin(
+            LibraryBookMetadata, LibraryBookMetadata.book_id == scoped.c.id
+        )
+    return query.where(*(adapter.traverse(predicate) for predicate in predicates)).cte(
+        "authorized_selected_books"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,7 +197,9 @@ def resource_import_summaries(
     failed_files: dict[str, int] = {}
     if standard_books:
         failed_files.update(
-            {str(book_id): int(count) for book_id, count in db.execute(
+            {
+                str(book_id): int(count)
+                for book_id, count in db.execute(
                     select(
                         LibraryReadableResource.book_id,
                         func.count(LibraryImportTask.id),
@@ -204,7 +218,8 @@ def resource_import_summaries(
                         LibraryImportTask.state == "FAILED",
                     )
                     .group_by(LibraryReadableResource.book_id)
-                ).all()}
+                ).all()
+            }
         )
     if directory_books:
         asset_failures = db.execute(
@@ -263,7 +278,12 @@ def _book_record(
         "title": metadata.title if metadata else "",
         "author": metadata.author if metadata else None,
         "description": metadata.description if metadata else None,
-        "generatedFields": sorted(set(json.loads(metadata.generated_fields or "[]")) - set(json.loads(metadata.protected_fields or "[]"))) if metadata else [],
+        "generatedFields": sorted(
+            set(json.loads(metadata.generated_fields or "[]"))
+            - set(json.loads(metadata.protected_fields or "[]"))
+        )
+        if metadata
+        else [],
         "externalEntries": metadata.external_entries if metadata else [],
         "seriesName": metadata.series_name if metadata else None,
         "seriesIndex": metadata.series_index if metadata else None,
@@ -433,7 +453,12 @@ def update_book_fields(
         metadata.protected_fields = protect_fields(
             metadata.protected_fields, metadata_values.keys()
         )
-        metadata.generated_fields = json.dumps(sorted(set(json.loads(metadata.generated_fields or "[]")) - set(metadata_values)))
+        metadata.generated_fields = json.dumps(
+            sorted(
+                set(json.loads(metadata.generated_fields or "[]"))
+                - set(metadata_values)
+            )
+        )
         for key, value in metadata_values.items():
             setattr(metadata, key, value)
         # Sessions disable autoflush. Facet sync reads the stored columns in

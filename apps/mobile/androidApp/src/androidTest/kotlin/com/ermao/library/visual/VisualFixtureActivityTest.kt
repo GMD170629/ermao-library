@@ -290,11 +290,11 @@ class VisualFixtureActivityTest {
     private fun assertReachabilityTarget(tag: String) {
         when (tag) {
             HOME_LARGE_FONT_LAST_ITEM_TAG -> {
-                composeRule.onNodeWithTag("home-recent-reading-list").performScrollToIndex(HOME_LARGE_FONT_LAST_ITEM_INDEX)
+                composeRule.onNodeWithTag("home-recent-reading-list").performScrollToNode(hasTestTag(tag))
                 composeRule.onNodeWithTag(tag).assertIsDisplayed()
             }
             LIBRARY_LARGE_FONT_LAST_ITEM_TAG -> {
-                composeRule.onNodeWithTag("library-works-grid").performScrollToIndex(LIBRARY_LARGE_FONT_LAST_ITEM_INDEX)
+                composeRule.onNodeWithTag("library-works-list").performScrollToIndex(LIBRARY_LARGE_FONT_LAST_ITEM_INDEX)
                 composeRule.onNodeWithTag(tag).assertIsDisplayed()
             }
             LIBRARY_FILTER_LARGE_FONT_APPLY_TAG -> assertFilterApplyReachable()
@@ -396,7 +396,6 @@ private fun largeFontReachabilityTag(scenario: VisualFixtureScenario): String = 
 }
 
 private const val HOME_LARGE_FONT_LAST_ITEM_TAG = "book-book-3"
-private const val HOME_LARGE_FONT_LAST_ITEM_INDEX = 2
 private const val LIBRARY_LARGE_FONT_LAST_ITEM_TAG = "book-book-6"
 private const val LIBRARY_LARGE_FONT_LAST_ITEM_INDEX = 5
 private const val LIBRARY_FILTER_LARGE_FONT_APPLY_TAG = "library-filter-apply"

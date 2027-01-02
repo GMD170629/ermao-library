@@ -114,11 +114,14 @@ class StandardDeleteFiles:
         with open_library_directory(source.root, parent) as directory:
             observed = os.stat(name, dir_fd=directory, follow_symlinks=False)
             if (observed.st_dev, observed.st_ino, observed.st_mode) != (
-                expected.device, expected.inode, expected.mode
+                expected.device,
+                expected.inode,
+                expected.mode,
             ):
                 raise FileMoveError("SOURCE_CHANGED")
             if not target.inventory.entries[0].directory and (
-                observed.st_size, observed.st_mtime_ns
+                observed.st_size,
+                observed.st_mtime_ns,
             ) != (expected.size, expected.mtime_ns):
                 raise FileMoveError("SOURCE_CHANGED")
 

@@ -53,7 +53,9 @@ def test_absent_optional_metadata_candidates_are_not_failures(tmp_path, caplog):
         observations = filesystem.metadata_input_observations(tmp_path, directory=True)
     assert observations
     assert all(size is None and version is None for _, size, version in observations)
-    records = [record for record in caplog.records if "FileNotFoundError" in record.message]
+    records = [
+        record for record in caplog.records if "FileNotFoundError" in record.message
+    ]
     assert records
     assert all(record.levelno == logging.DEBUG for record in records)
     assert not any(record.levelno >= logging.WARNING for record in caplog.records)

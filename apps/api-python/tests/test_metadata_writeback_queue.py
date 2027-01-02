@@ -212,7 +212,10 @@ def test_uncertain_writeback_preserves_file_and_durable_ownership(
 
 
 def test_removal_after_preparation_prevents_file_publication(
-    db_session, test_settings, tmp_path, monkeypatch,
+    db_session,
+    test_settings,
+    tmp_path,
+    monkeypatch,
 ):
     from dataclasses import replace
 
@@ -225,7 +228,9 @@ def test_removal_after_preparation_prevents_file_publication(
     source = tmp_path / "removed.txt"
     source.write_text("original")
     book, resource, _ = _seed_book_resource(db_session, source)
-    enqueue_writeback(db_session, book_id=book.id, resource_id=resource.id, source="MANUAL")
+    enqueue_writeback(
+        db_session, book_id=book.id, resource_id=resource.id, source="MANUAL"
+    )
     db_session.commit()
     assert process_next_metadata_writeback(db_session, test_settings)
     original = metadata_file_writeback._mark_target_prepared_uow
@@ -236,7 +241,9 @@ def test_removal_after_preparation_prevents_file_publication(
             replace(_prepared_delete(), library_id=book.library_id),
         )
 
-    monkeypatch.setattr(metadata_file_writeback, "_mark_target_prepared_uow", remove_after_preparing)
+    monkeypatch.setattr(
+        metadata_file_writeback, "_mark_target_prepared_uow", remove_after_preparing
+    )
     assert process_next_metadata_writeback(db_session, test_settings)
     assert source.read_text() == "original"
     assert not source.with_suffix(".opf").exists()

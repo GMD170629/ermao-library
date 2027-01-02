@@ -126,9 +126,7 @@ def _silent_paths(statements, recorded_call, error_name, recorded=False):
                 isinstance(node, ast.Call) and recorded_call(node)
                 for node in _direct_nodes(statement)
             )
-            if isinstance(statement, ast.Return):
-                silent |= not observed
-            elif isinstance(statement, ast.Raise):
+            if isinstance(statement, (ast.Return, ast.Raise)):
                 silent |= not observed
             else:
                 remaining.append(observed)
@@ -179,7 +177,11 @@ def _violations(source: str, name: str) -> list[str]:
                     for line in lines[node.lineno - 1 : node.body[0].lineno]
                     if "diagnostics-control-flow:" in line
                 ]
-                if not name.replace("\\", "/").startswith("scripts/") or not explanations or any(len(reason) < 12 for reason in explanations):
+                if (
+                    not name.replace("\\", "/").startswith("scripts/")
+                    or not explanations
+                    or any(len(reason) < 12 for reason in explanations)
+                ):
                     failures.append(
                         f"{name}:{node.lineno}: contextlib.suppress stops errors without diagnostics or a justified control-flow annotation"
                     )
@@ -189,8 +191,15 @@ def _violations(source: str, name: str) -> list[str]:
         # The final OS sink cannot log its own failure when stderr and fd 2 both
         # fail. Only this exact terminal handler is exempt; fault tests exercise it.
         if name.replace("\\", "/").endswith("app/core/exception_diagnostics.py"):
-            sink = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_write_fd_fallback")
-            if handler in ast.walk(sink) and ast.unparse(handler) == "except OSError:\n    return":
+            sink = next(
+                n
+                for n in tree.body
+                if isinstance(n, ast.FunctionDef) and n.name == "_write_fd_fallback"
+            )
+            if (
+                handler in ast.walk(sink)
+                and ast.unparse(handler) == "except OSError:\n    return"
+            ):
                 continue
         # Only an explanation attached to this handler can exempt it; never a directory.
         first_statement = handler.body[0].lineno
@@ -199,7 +208,11 @@ def _violations(source: str, name: str) -> list[str]:
             for line in lines[handler.lineno - 1 : first_statement]
             if "diagnostics-control-flow:" in line
         ]
-        if name.replace("\\", "/").startswith("scripts/") and explanation and all(len(reason) >= 12 for reason in explanation):
+        if (
+            name.replace("\\", "/").startswith("scripts/")
+            and explanation
+            and all(len(reason) >= 12 for reason in explanation)
+        ):
             continue
         nodes = [
             node for statement in handler.body for node in _direct_nodes(statement)
@@ -209,10 +222,16 @@ def _violations(source: str, name: str) -> list[str]:
                 if (
                     isinstance(node, ast.Call)
                     and isinstance(node.func, ast.Attribute)
-                    and node.func.attr in {"exception", "error", "warning", "warn", "debug"}
-                    and any(part in ast.unparse(node.func.value).lower() for part in ("logger", "logging"))
+                    and node.func.attr
+                    in {"exception", "error", "warning", "warn", "debug"}
+                    and any(
+                        part in ast.unparse(node.func.value).lower()
+                        for part in ("logger", "logging")
+                    )
                 ):
-                    failures.append(f"{name}:{node.lineno}: local exception logging must use the unified entry")
+                    failures.append(
+                        f"{name}:{node.lineno}: local exception logging must use the unified entry"
+                    )
 
         def records_original(call, error_name=handler.name):
             call_name = _call_name(call)
@@ -243,11 +262,7 @@ def _violations(source: str, name: str) -> list[str]:
         silent_exit, continuing = _silent_paths(
             handler.body, records_original, handler.name
         )
-        if (
-            not recorded
-            or silent_exit
-            or any(not state for state in continuing)
-        ):
+        if not recorded or silent_exit or any(not state for state in continuing):
             failures.append(
                 f"{name}:{handler.lineno}: {ast.unparse(handler.type) if handler.type else 'bare except'} stops without original-error diagnostics or a justified control-flow annotation"
             )
@@ -261,7 +276,9 @@ def test_server_exception_boundaries_keep_diagnostics() -> None:
     failures = [
         failure
         for path in files
-        for failure in _violations(path.read_text(encoding="utf-8"), str(path.relative_to(ROOT)))
+        for failure in _violations(
+            path.read_text(encoding="utf-8"), str(path.relative_to(ROOT))
+        )
     ]
     assert not failures, "\n".join(failures)
 

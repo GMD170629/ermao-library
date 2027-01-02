@@ -22,10 +22,14 @@ def book_matches_search(
     book_id: ColumnElement[str] | InstrumentedAttribute[str], term: str
 ) -> ColumnElement[bool]:
     """Recheck a selected Book through its searchable covering-index range."""
-    return exists(select(LibraryBookMetadata.book_id).where(
-        LibraryBookMetadata.book_id.between(book_id, book_id),
-        _metadata_search_condition(f"%{term}%"),
-    ).correlate_except(LibraryBookMetadata))
+    return exists(
+        select(LibraryBookMetadata.book_id)
+        .where(
+            LibraryBookMetadata.book_id.between(book_id, book_id),
+            _metadata_search_condition(f"%{term}%"),
+        )
+        .correlate_except(LibraryBookMetadata)
+    )
 
 
 def matching_search_book_ids(term: str) -> Select[tuple[str]]:
@@ -39,11 +43,21 @@ def matching_search_book_ids(term: str) -> Select[tuple[str]]:
         for i in range(len(part) - 2)
     )
     if not trigrams or "\0" in term:
-        return select(LibraryBookMetadata.book_id).where(_metadata_search_condition(pattern))
+        return select(LibraryBookMetadata.book_id).where(
+            _metadata_search_condition(pattern)
+        )
     match = " ".join('"' + token.replace('"', '""') + '"' for token in trigrams)
     return select(book_search_index.c.bookId).where(
         book_search_index.table_valued().match(match),
-        or_(*(book_search_index.c[name].like(pattern) for name in (
-            "title", "author", "seriesName", "description",
-        ))),
+        or_(
+            *(
+                book_search_index.c[name].like(pattern)
+                for name in (
+                    "title",
+                    "author",
+                    "seriesName",
+                    "description",
+                )
+            )
+        ),
     )

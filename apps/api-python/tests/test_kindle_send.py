@@ -356,6 +356,7 @@ def test_worker_submits_resource_asset_and_masks_recipient_in_events(
     client, db_session, test_settings, monkeypatch
 ) -> None:
     from app.modules.system.infrastructure.log_files import save_log_settings
+
     save_log_settings(3, "debug")
     _prepare(client, db_session, test_settings)
     task = _enqueue(client)
@@ -388,7 +389,7 @@ def test_worker_submits_resource_asset_and_masks_recipient_in_events(
     assert fake.messages[0].get_payload()[-1].get_filename() == "book.epub"
     event_metadata = "\n".join(
         str(row.metadata_json)
-        for row in [row for row in log_records() if row.source == 'kindle']
+        for row in [row for row in log_records() if row.source == "kindle"]
     )
     assert "reader_123@kindle.com" not in event_metadata
     assert "r***3@kindle.com" in event_metadata
@@ -456,7 +457,11 @@ def test_worker_retries_transient_failure_and_recovers_interrupted_send(
     stored.status = "sending"
     db_session.commit()
     assert recover_interrupted_tasks(db_session) == 1
-    record = next(record for record in caplog.records if "without a terminal SMTP result" in record.message)
+    record = next(
+        record
+        for record in caplog.records
+        if "without a terminal SMTP result" in record.message
+    )
     assert not hasattr(record, "task_id")
     assert "without a terminal SMTP result" in record.message
     assert "interruption cause were not provided" in record.message
@@ -475,7 +480,9 @@ def test_worker_retries_transient_failure_and_recovers_interrupted_send(
     assert deleted.status_code == 200
 
 
-@pytest.mark.parametrize("competing_failure", ["same_asset_recipient", "unrelated_constraint"])
+@pytest.mark.parametrize(
+    "competing_failure", ["same_asset_recipient", "unrelated_constraint"]
+)
 def test_enqueue_records_actual_constraint_and_only_reuses_matching_conflict(
     client, db_session, test_settings, monkeypatch, caplog, competing_failure
 ):
@@ -494,12 +501,19 @@ def test_enqueue_records_actual_constraint_and_only_reuses_matching_conflict(
                 connection.execute("CREATE TABLE unrelated (value TEXT NOT NULL)")
                 connection.execute("INSERT INTO unrelated VALUES (NULL)")
             except sqlite3.IntegrityError as original_error:
-                raise IntegrityError("INSERT INTO unrelated VALUES (?)", (None,), original_error) from original_error
+                raise IntegrityError(
+                    "INSERT INTO unrelated VALUES (?)", (None,), original_error
+                ) from original_error
             finally:
                 connection.close()
 
-    monkeypatch.setattr(kindle_http, "create_kindle_send_task_command", competing_insert)
-    response = client.post("/api/kindle-send-tasks", json={"bookId": "book-kindle", "assetId": "asset-kindle"})
+    monkeypatch.setattr(
+        kindle_http, "create_kindle_send_task_command", competing_insert
+    )
+    response = client.post(
+        "/api/kindle-send-tasks",
+        json={"bookId": "book-kindle", "assetId": "asset-kindle"},
+    )
     if competing_failure == "same_asset_recipient":
         assert response.status_code == 200, response.text
         assert response.json()["data"]["alreadyQueued"] is True
@@ -509,7 +523,15 @@ def test_enqueue_records_actual_constraint_and_only_reuses_matching_conflict(
         assert response.json()["error"]["code"] == "IntegrityError"
         expected = "SQLITE_CONSTRAINT_NOTNULL"
     events = log_records()
-    failures = [row for row in events if row.metadata_json and row.metadata_json.get("diagnostics", {}).get("rootCause", {}).get("databaseErrorName") == expected]
+    failures = [
+        row
+        for row in events
+        if row.metadata_json
+        and row.metadata_json.get("diagnostics", {})
+        .get("rootCause", {})
+        .get("databaseErrorName")
+        == expected
+    ]
     assert len(failures) == 1
     assert failures[0].message in caplog.text
     assert "requestId" not in failures[0].metadata_json

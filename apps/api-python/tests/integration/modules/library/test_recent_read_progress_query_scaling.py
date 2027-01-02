@@ -111,7 +111,14 @@ def test_reading_state_batch_selects_only_required_scalars(recent_read_session):
         _progress(db, user_id=user.id, index=index, when=now)
     _progress(db, user_id=other.id, index=4, when=now)
     for index, status in [(0, "UNREAD"), (1, "FINISHED"), (2, "FINISHED")]:
-        db.add(ReaderResourceReadingStatusV5(user_id=user.id, resource_id=f"scale-resource-{index:06d}", status=status, updated_at=now))
+        db.add(
+            ReaderResourceReadingStatusV5(
+                user_id=user.id,
+                resource_id=f"scale-resource-{index:06d}",
+                status=status,
+                updated_at=now,
+            )
+        )
     db.commit()
     statements = []
 
@@ -122,12 +129,22 @@ def test_reading_state_batch_selects_only_required_scalars(recent_read_session):
     event.listen(engine, "before_cursor_execute", before)
     try:
         states = SqlAlchemyReaderV5LibraryPresentationQueries(db).list_reading_states(
-            user_id=user.id, resource_ids=[*(f"scale-resource-{i:06d}" for i in range(5)), "missing"],
+            user_id=user.id,
+            resource_ids=[*(f"scale-resource-{i:06d}" for i in range(5)), "missing"],
         )
     finally:
         event.remove(engine, "before_cursor_execute", before)
     assert len(statements) == 1
-    assert not any(name in statements[0] for name in ("presentationJson", "locatorJson", "clientId", "mutationId", "chapterTitle"))
+    assert not any(
+        name in statements[0]
+        for name in (
+            "presentationJson",
+            "locatorJson",
+            "clientId",
+            "mutationId",
+            "chapterTitle",
+        )
+    )
     assert len(states) == 5
     assert states["scale-resource-000000"].percent == 40
     assert states["scale-resource-000000"].display_percent == 0
@@ -138,7 +155,9 @@ def test_reading_state_batch_selects_only_required_scalars(recent_read_session):
 
 
 @pytest.mark.parametrize("role", ["admin", "member"])
-def test_recent_reading_resource_identities_use_covering_point_lookups(recent_read_session, role):
+def test_recent_reading_resource_identities_use_covering_point_lookups(
+    recent_read_session, role
+):
     db = recent_read_session
     user = _actor(db, role=role)
     _seed_manual_library(db, book_count=1_000)
@@ -147,7 +166,9 @@ def test_recent_reading_resource_identities_use_covering_point_lookups(recent_re
         _progress(db, user_id=user.id, index=index, when=now)
     db.get(LibraryBook, "scale-book-000002").visibility_state = "HIDDEN"
     db.get(LibraryReadableResource, "scale-resource-000003").import_state = "FAILED"
-    db.get(LibraryReadableResource, "scale-resource-000004").enablement_state = "DISABLED"
+    db.get(
+        LibraryReadableResource, "scale-resource-000004"
+    ).enablement_state = "DISABLED"
     db.commit()
     context = authorization_context(db, user)
     statements = []
@@ -158,7 +179,12 @@ def test_recent_reading_resource_identities_use_covering_point_lookups(recent_re
     engine = db.get_bind()
     event.listen(engine, "before_cursor_execute", before)
     try:
-        result, steps = _sqlite_vm_steps(db, lambda: SqlAlchemyReaderV5LibraryPresentationQueries(db).recent_reading_book_ids(context=context, user_id=user.id, limit=10))
+        result, steps = _sqlite_vm_steps(
+            db,
+            lambda: SqlAlchemyReaderV5LibraryPresentationQueries(
+                db
+            ).recent_reading_book_ids(context=context, user_id=user.id, limit=10),
+        )
     finally:
         event.remove(engine, "before_cursor_execute", before)
     assert result == ("scale-book-000001", "scale-book-000000")
@@ -166,11 +192,16 @@ def test_recent_reading_resource_identities_use_covering_point_lookups(recent_re
     assert len(statements) == 1
     sql, args = statements[0]
     plan = db.connection().exec_driver_sql("EXPLAIN QUERY PLAN " + sql, args).all()
-    assert any("COVERING INDEX LibraryReadableResource_identity_cover_idx" in row[3] for row in plan), plan
+    assert any(
+        "COVERING INDEX LibraryReadableResource_identity_cover_idx" in row[3]
+        for row in plan
+    ), plan
 
 
 @pytest.mark.parametrize("role", ["admin", "member"])
-def test_continue_reading_selects_actor_scalars_before_resource_metadata(recent_read_session, role):
+def test_continue_reading_selects_actor_scalars_before_resource_metadata(
+    recent_read_session, role
+):
     db = recent_read_session
     user = _actor(db, role=role)
     other = _actor(db, user_id="other-continue-reader")
@@ -179,10 +210,14 @@ def test_continue_reading_selects_actor_scalars_before_resource_metadata(recent_
     for index in range(100):
         _progress(db, user_id=user.id, index=index, when=now + timedelta(seconds=index))
         _progress(db, user_id=other.id, index=index + 100, when=now + timedelta(days=1))
-    db.get(LibraryReadableResource, "scale-resource-000099").enablement_state = "DISABLED"
+    db.get(
+        LibraryReadableResource, "scale-resource-000099"
+    ).enablement_state = "DISABLED"
     db.get(LibraryReadableResource, "scale-resource-000098").import_state = "FAILED"
     db.get(LibraryBook, "scale-book-000097").visibility_state = "HIDDEN"
-    db.get(ReaderResourceProgressV5, f"recent-progress-{user.id}-96").display_percent = 100
+    db.get(
+        ReaderResourceProgressV5, f"recent-progress-{user.id}-96"
+    ).display_percent = 100
     db.commit()
     context = authorization_context(db, user)
     statements = []
@@ -193,7 +228,12 @@ def test_continue_reading_selects_actor_scalars_before_resource_metadata(recent_
     engine = db.get_bind()
     event.listen(engine, "before_cursor_execute", before)
     try:
-        result, steps = _sqlite_vm_steps(db, lambda: SqlAlchemyReaderV5LibraryPresentationQueries(db).latest_continue_reading(context=context, user_id=user.id))
+        result, steps = _sqlite_vm_steps(
+            db,
+            lambda: SqlAlchemyReaderV5LibraryPresentationQueries(
+                db
+            ).latest_continue_reading(context=context, user_id=user.id),
+        )
     finally:
         event.remove(engine, "before_cursor_execute", before)
     assert result is not None and result.resource_id == "scale-resource-000095"
@@ -201,10 +241,16 @@ def test_continue_reading_selects_actor_scalars_before_resource_metadata(recent_
     assert len(statements) == 1
     sql, args = statements[0]
     assert "MATERIALIZED" in sql
-    assert not any(name in sql for name in ("presentationJson", "locatorJson", "chapterTitle", "coverPath"))
+    assert not any(
+        name in sql
+        for name in ("presentationJson", "locatorJson", "chapterTitle", "coverPath")
+    )
     plan = db.connection().exec_driver_sql("EXPLAIN QUERY PLAN " + sql, args).all()
     assert steps < 20_000, plan
-    assert any("COVERING INDEX LibraryReadableResource_identity_cover_idx" in row[3] for row in plan), plan
+    assert any(
+        "COVERING INDEX LibraryReadableResource_identity_cover_idx" in row[3]
+        for row in plan
+    ), plan
     assert not any("LibraryBook_visible_" in row[3] for row in plan), plan
 
 
@@ -235,8 +281,10 @@ def test_recent_read_work_does_not_multiply_books_by_progress(
         _progress(db, user_id=user.id, index=index, when=now + timedelta(seconds=index))
     db.commit()
     statements = []
+
     def before(_c, _cursor, sql, _parameters, _context, _many):
         statements.append(sql)
+
     event.listen(db.get_bind(), "before_cursor_execute", before)
     try:
         populated, populated_steps = _sqlite_vm_steps(
@@ -326,10 +374,18 @@ def test_recent_read_preserves_resource_visibility_actor_scope_and_pagination(
         reader_queries=reader,
     )
     hit_ascending = list_books(
-        db, user, replace(query, search="Scale book", requested_page_size=20, sort_direction="asc"), reader_queries=reader,
+        db,
+        user,
+        replace(
+            query, search="Scale book", requested_page_size=20, sort_direction="asc"
+        ),
+        reader_queries=reader,
     )
     hit_second = list_books(
-        db, user, replace(query, search="Scale book", page=2), reader_queries=reader,
+        db,
+        user,
+        replace(query, search="Scale book", page=2),
+        reader_queries=reader,
     )
     miss = list_books(
         db,
@@ -352,8 +408,12 @@ def test_recent_read_preserves_resource_visibility_actor_scope_and_pagination(
     assert [book["id"] for book in ascending.books] == [
         f"scale-book-{index:06d}" for index in (3, 4, 5, 6, 7, 8, 1, 2, 0)
     ]
-    assert [book["id"] for book in hit_ascending.books] == [book["id"] for book in ascending.books]
-    assert [book["id"] for book in hit_second.books] == [book["id"] for book in second.books]
+    assert [book["id"] for book in hit_ascending.books] == [
+        book["id"] for book in ascending.books
+    ]
+    assert [book["id"] for book in hit_second.books] == [
+        book["id"] for book in second.books
+    ]
     assert miss.total == 0 and miss.books == []
     if role == "member":
         db.execute(
@@ -365,7 +425,9 @@ def test_recent_read_preserves_resource_visibility_actor_scope_and_pagination(
 
 
 @pytest.mark.parametrize("role", ["admin", "member"])
-def test_dashboard_recent_reading_starts_from_actor_progress(recent_read_session, recent_read_queries, role):
+def test_dashboard_recent_reading_starts_from_actor_progress(
+    recent_read_session, recent_read_queries, role
+):
     from app.core.authorization import authorization_context
     from app.models import LibraryBook
 
@@ -378,18 +440,33 @@ def test_dashboard_recent_reading_starts_from_actor_progress(recent_read_session
         _progress(db, user_id=user.id, index=i, when=now + timedelta(minutes=i))
     _progress(db, user_id=other.id, index=4999, when=now + timedelta(days=1))
     db.get(LibraryBook, "scale-book-000040").visibility_state = "HIDDEN"
-    db.get(LibraryReadableResource, "scale-resource-000030").enablement_state = "DISABLED"
+    db.get(
+        LibraryReadableResource, "scale-resource-000030"
+    ).enablement_state = "DISABLED"
     db.get(LibraryReadableResource, "scale-resource-000020").import_state = "FAILED"
     db.commit()
     context = authorization_context(db, user)
-    ids, steps = _sqlite_vm_steps(db, lambda: recent_read_queries.recent_reading_book_ids(context=context, user_id=user.id, limit=3))
+    ids, steps = _sqlite_vm_steps(
+        db,
+        lambda: recent_read_queries.recent_reading_book_ids(
+            context=context, user_id=user.id, limit=3
+        ),
+    )
     assert ids == ("scale-book-000050", "scale-book-000010", "scale-book-000000")
     assert steps < 15000
-    db.get(LibraryReadableResource, "scale-resource-000010").book_id = "scale-book-000050"
+    db.get(
+        LibraryReadableResource, "scale-resource-000010"
+    ).book_id = "scale-book-000050"
     db.commit()
-    assert recent_read_queries.recent_reading_book_ids(context=context, user_id=user.id, limit=3) == ("scale-book-000050", "scale-book-000000")
+    assert recent_read_queries.recent_reading_book_ids(
+        context=context, user_id=user.id, limit=3
+    ) == ("scale-book-000050", "scale-book-000000")
     if role == "member":
-        assert not recent_read_queries.recent_reading_book_ids(context=replace(context, library_ids=()), user_id=user.id, limit=3)
+        assert not recent_read_queries.recent_reading_book_ids(
+            context=replace(context, library_ids=()), user_id=user.id, limit=3
+        )
     db.get(Library, "test-library").deletion_requested_at = now
     db.commit()
-    assert not recent_read_queries.recent_reading_book_ids(context=context, user_id=user.id, limit=3)
+    assert not recent_read_queries.recent_reading_book_ids(
+        context=context, user_id=user.id, limit=3
+    )

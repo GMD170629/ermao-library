@@ -185,7 +185,9 @@ class HealthRunPayload(HttpContractModel):
 class EventStorage(HttpContractModel):
     size_bytes: int = Field(alias="sizeBytes")
     retention_days: int = Field(alias="retentionDays")
-    minimum_level: Literal["debug", "info", "warning", "error"] = Field(alias="minimumLevel")
+    minimum_level: Literal["debug", "info", "warning", "error"] = Field(
+        alias="minimumLevel"
+    )
 
 
 class LogSettingsPayload(HttpContractModel):
@@ -196,7 +198,9 @@ class LogSettingsPayload(HttpContractModel):
 
 class UpdateLogSettingsRequest(HttpContractModel):
     retention_days: int = Field(alias="retentionDays", strict=True)
-    minimum_level: Literal["debug", "info", "warning", "error"] | None = Field(default=None, alias="minimumLevel")
+    minimum_level: Literal["debug", "info", "warning", "error"] | None = Field(
+        default=None, alias="minimumLevel"
+    )
 
 
 class HealthEventStreamResponse(StreamingResponse):

@@ -175,7 +175,10 @@ def mobile_shelves(
         return cast(MobileShelfResponse, auth_error)
     identity = SqlAlchemyServerIdentityReader(db).read_server_identity()
     if not identity:
-        return cast(MobileShelfResponse, fail("MOBILE_COMPATIBILITY_UNAVAILABLE", status_code=503))
+        return cast(
+            MobileShelfResponse,
+            fail("MOBILE_COMPATIBILITY_UNAVAILABLE", status_code=503),
+        )
     context = authorization_context(db, user)
     revision = mobile_shelf_revision(db, user.id)
     headers: list[MobileShelf] = []
@@ -187,26 +190,41 @@ def mobile_shelves(
             supported = isinstance(value, dict) and not _unsupported_rule_fields(value)
             if supported:
                 rules.append((item.id, SmartShelfCriteria.from_external(value)))
-        headers.append(MobileShelf(
-            id=item.id, name=item.name, description=description, kind=item.kind,
-            collection_ids=list(item.collection_ids), rules_supported=supported,
-        ))
+        headers.append(
+            MobileShelf(
+                id=item.id,
+                name=item.name,
+                description=description,
+                kind=item.kind,
+                collection_ids=list(item.collection_ids),
+                rules_supported=supported,
+            )
+        )
     start = (batch - 1) * _MOBILE_SMART_BATCH
     group = rules[start : start + _MOBILE_SMART_BATCH] if batch else None
     pairs = mobile_shelf_queries(db).mobile_shelf_members(
-        context, group, offset, _MOBILE_MEMBER_PAGE + 1,
+        context,
+        group,
+        offset,
+        _MOBILE_MEMBER_PAGE + 1,
     )
     members: dict[str, list[str]] = {}
     for shelf_id, book_id in pairs[:_MOBILE_MEMBER_PAGE]:
         members.setdefault(shelf_id, []).append(book_id)
     more = len(pairs) > _MOBILE_MEMBER_PAGE
     another = batch * _MOBILE_SMART_BATCH < len(rules)
-    return MobileShelfResponse(data=MobileShelfPage(
-        server_identity=identity, user_id=context.user_id, authz_version=context.authz_version,
-        revision=revision, shelves=headers if not (batch or offset) else None,
-        members=members, next_batch=batch if more else (batch + 1 if another else None),
-        next_offset=offset + _MOBILE_MEMBER_PAGE if more else 0,
-    ))
+    return MobileShelfResponse(
+        data=MobileShelfPage(
+            server_identity=identity,
+            user_id=context.user_id,
+            authz_version=context.authz_version,
+            revision=revision,
+            shelves=headers if not (batch or offset) else None,
+            members=members,
+            next_batch=batch if more else (batch + 1 if another else None),
+            next_offset=offset + _MOBILE_MEMBER_PAGE if more else 0,
+        )
+    )
 
 
 @router.get("/shelves", response_model=ShelvesResponse)
@@ -298,7 +316,9 @@ def _shelf_book_page(
         members = SmartShelfCriteria.from_external(rules)
     return shelf_books(db).execute(
         context,
-        ShelfBookQuery(members, page=page, page_size=page_size, sort=sort, status=status),
+        ShelfBookQuery(
+            members, page=page, page_size=page_size, sort=sort, status=status
+        ),
     )
 
 
@@ -433,9 +453,13 @@ def _shelf_detail_view(
         total = len(book_ids)
     else:
         book_ids, total = _shelf_book_page(
-            db, shelf, context, page=page,
+            db,
+            shelf,
+            context,
+            page=page,
             page_size=None if include_book_ids else page_size,
-            sort=sort, status=status,
+            sort=sort,
+            status=status,
         )
     if include_book_ids:
         start = (page - 1) * page_size
@@ -641,7 +665,9 @@ def _collection_policy_response(
 @router.get("/shelves/navigation", response_model=ShelfNavigationResponse)
 def get_shelf_navigation(
     request: Request,
-    book_id: str | None = Query(default=None, alias="bookId", min_length=1, max_length=191, pattern=r"\S"),
+    book_id: str | None = Query(
+        default=None, alias="bookId", min_length=1, max_length=191, pattern=r"\S"
+    ),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> ShelfNavigationResponse | Response:
@@ -655,15 +681,32 @@ def get_shelf_navigation(
         )
         if memberships is None:
             return fail("图书不存在", status_code=404, code="BOOK_NOT_FOUND")
-        return ok({
-            "memberships": [
-                {"id": item.id, "name": item.name, "containsBook": item.contains_book}
-                for item in memberships
-            ]
-        })
+        return ok(
+            {
+                "memberships": [
+                    {
+                        "id": item.id,
+                        "name": item.name,
+                        "containsBook": item.contains_book,
+                    }
+                    for item in memberships
+                ]
+            }
+        )
     items = navigation.execute(user_id=user.id)
-    return ok({"shelves": [{"id": item.id, "name": item.name, "kind": item.kind,
-        "collectionIds": list(item.collection_ids)} for item in items]})
+    return ok(
+        {
+            "shelves": [
+                {
+                    "id": item.id,
+                    "name": item.name,
+                    "kind": item.kind,
+                    "collectionIds": list(item.collection_ids),
+                }
+                for item in items
+            ]
+        }
+    )
 
 
 @router.get("/shelves/{shelf_id}", response_model=ShelfResponse)
@@ -815,7 +858,10 @@ def create_shelf(
             now=now,
         )
     )
-    return ok({"shelf": _shelf_detail_view(db, shelf, user, include_book_ids=includeBookIds)}, status_code=201)
+    return ok(
+        {"shelf": _shelf_detail_view(db, shelf, user, include_book_ids=includeBookIds)},
+        status_code=201,
+    )
 
 
 @router.patch("/shelves/{shelf_id}", response_model=ShelfResponse)
@@ -976,7 +1022,9 @@ def update_shelf(
     )
     if not shelf:
         return fail("书架不存在", status_code=404)
-    return ok({"shelf": _shelf_detail_view(db, shelf, user, include_book_ids=includeBookIds)})
+    return ok(
+        {"shelf": _shelf_detail_view(db, shelf, user, include_book_ids=includeBookIds)}
+    )
 
 
 @router.delete("/shelves/{shelf_id}", response_model=DeletedShelfResponse)

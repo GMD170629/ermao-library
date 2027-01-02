@@ -43,7 +43,10 @@ class BookWork:
             raise ValueError("INVALID_BOOK_WORK_REASON")
         if any(
             not value.isascii()
-            or not all(character.isupper() or character.isdigit() or character == "_" for character in value)
+            or not all(
+                character.isupper() or character.isdigit() or character == "_"
+                for character in value
+            )
             for value in self.reasons
         ):
             raise ValueError("INVALID_BOOK_WORK_REASON")
@@ -60,11 +63,8 @@ class BookWork:
 
     @property
     def is_empty(self) -> bool:
-        return (
-            self.scan_scopes == ()
-            and self.resource_ids == ()
-            and not self.identify
-        )
+        return self.scan_scopes == () and self.resource_ids == () and not self.identify
+
 
 def encode_book_work(value: BookWork) -> str:
     encoded = json.dumps(
@@ -135,14 +135,20 @@ def _work_from_data(data: object) -> BookWork:
     identify = data["identify"]
     if (
         (resources is not None and not isinstance(resources, list))
-        or (isinstance(resources, list) and not all(isinstance(item, str) for item in resources))
+        or (
+            isinstance(resources, list)
+            and not all(isinstance(item, str) for item in resources)
+        )
         or not isinstance(reasons, list)
         or not all(isinstance(item, str) for item in reasons)
         or not isinstance(identify, bool)
     ):
         raise ValueError("INVALID_BOOK_WORK")
     return BookWork(
-        scopes, None if resources is None else tuple(resources), identify, tuple(reasons)
+        scopes,
+        None if resources is None else tuple(resources),
+        identify,
+        tuple(reasons),
     )
 
 

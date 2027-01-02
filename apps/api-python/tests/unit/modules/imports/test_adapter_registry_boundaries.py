@@ -156,7 +156,10 @@ def test_registry_failure_summary_preserves_exception_type_and_source_path(
     assert result.error_summary is not None
     assert "Permission denied" in result.error_summary
     if error_kind == "os":
-        assert result.error_summary == f"PermissionError: [Errno 13] Permission denied: {str(source)!r}"
+        assert (
+            result.error_summary
+            == f"PermissionError: [Errno 13] Permission denied: {str(source)!r}"
+        )
     elif error_kind == "value":
         assert result.error_summary == f"ValueError: Permission denied: {source}"
     else:

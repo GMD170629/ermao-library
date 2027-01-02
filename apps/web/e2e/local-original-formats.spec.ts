@@ -317,11 +317,11 @@ for (const format of ['epub', 'mobi'] as const) {
     await expect(slot(0)).toBeVisible();
     if (!await button('阅读设置').isVisible()) await comic.click();
     await button('阅读设置').click();
-    await button('排版').click();
+    await button('阅读方式与页面').click();
     const option = (group: string, name: string) => page.getByRole('group', { name: group, exact: true })
       .getByRole('button', { name, exact: true }).click();
-    await option('方向', '左至右');
-    await option('模式', '双页');
+    await option('阅读方向', '左至右');
+    await option('页面', '双页');
     await option('宽图阅读', '先左后右');
     await button('返回阅读设置').click();
     await button('关闭面板').click();

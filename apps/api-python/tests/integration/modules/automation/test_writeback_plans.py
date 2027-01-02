@@ -33,14 +33,14 @@ def setup(db, tmp_path):
             access.permissions,
             scopes=(access.permissions.scopes | {Scope.FILES_MODIFY})
             - {Scope.BOOKS_WRITE},
-
         ),
     )
     from app.bootstrap.automation import build_automation_settings
     from app.modules.automation.application.settings import AutomationServiceSettings
 
     build_automation_settings(db).update(
-        access.user_id, AutomationServiceSettings(True, access.permissions.scopes, "http://localhost")
+        access.user_id,
+        AutomationServiceSettings(True, access.permissions.scopes, "http://localhost"),
     )
     catalog = build_automation_catalog(db)
     planner = BuildStandardWritePlan(

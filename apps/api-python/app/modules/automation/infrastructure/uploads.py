@@ -192,7 +192,9 @@ class StagedUploadFiles:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        directory = os.open(self.root, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW)
+        directory = os.open(
+            self.root, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW
+        )
         try:
             os.fsync(directory)
         finally:
@@ -214,7 +216,9 @@ class StagedUploadFiles:
 
     def remove(self, upload_id: str) -> None:
         self._path(upload_id, ".part").unlink(missing_ok=True)
-        directory = os.open(self.root, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW)
+        directory = os.open(
+            self.root, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW
+        )
         try:
             os.fsync(directory)
         finally:

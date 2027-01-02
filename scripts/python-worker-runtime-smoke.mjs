@@ -60,7 +60,8 @@ async function waitForReady(readyFile, child) {
     }
     try {
       await access(readyFile, constants.R_OK);
-      return (await readFile(readyFile, 'utf8')).trim();
+      const marker = (await readFile(readyFile, 'utf8')).trim();
+      if (marker) return marker;
     } catch (error) {
       lastError = error;
     }
@@ -107,10 +108,11 @@ async function main() {
       runtimeOutput += chunk.toString();
     });
 
-    const pidText = await waitForReady(readyFile, child);
-    if (!/^\d+$/.test(pidText)) {
-      throw new Error(`ready file did not contain a process id: ${pidText}`);
+    const { pid, startTime } = JSON.parse(await waitForReady(readyFile, child));
+    if (!Number.isSafeInteger(pid) || pid <= 0 || (startTime !== null && !/^\d+$/.test(startTime))) {
+      throw new Error('invalid worker process identity in ready file');
     }
+    process.kill(pid, 0);
     if (!migrationOutput.includes('prestart outcome=success')) {
       throw new Error(`prestart did not report success. Output: ${migrationOutput}`);
     }

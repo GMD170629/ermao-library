@@ -55,13 +55,10 @@ class DiagnosticSession(Session):
             return snapshot
         except Exception as diagnostic_error:  # noqa: BLE001 - diagnostics cannot prevent transaction cleanup
             capture_exception(diagnostic_error)
-            emergency_diagnostic(
-                action, error
-            )
+            emergency_diagnostic(action, error)
             emergency_diagnostic(
                 "database.diagnostic_capture_failed",
                 diagnostic_error,
-
             )
             return None
 
@@ -76,7 +73,6 @@ class DiagnosticSession(Session):
                 emergency_diagnostic(
                     "database.diagnostic_persist_failed",
                     error,
-
                 )
 
     def commit(self) -> None:
@@ -109,13 +105,16 @@ class DiagnosticSession(Session):
                     level="warning",
                     metadata={"databaseTrace": transaction},
                 )
-                with DiagnosticSession(bind=bind, info={"diagnostics_storage": True}) as diagnostics_db:
+                with DiagnosticSession(
+                    bind=bind, info={"diagnostics_storage": True}
+                ) as diagnostics_db:
                     write_prepared_system_events(diagnostics_db, [prepared])
                     diagnostics_db.commit()
         except Exception as error:  # noqa: BLE001 - diagnostics cannot alter commit result
             capture_exception(error)
             emergency_diagnostic(
-                "database.slow_transaction_persist_failed", error,
+                "database.slow_transaction_persist_failed",
+                error,
             )
 
     def rollback(self) -> None:

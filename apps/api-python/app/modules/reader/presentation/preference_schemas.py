@@ -81,7 +81,9 @@ def _valid(name: str, value: ReaderV5JsonValue) -> bool:
             isinstance(profile, dict)
             and profile.keys() == {"preset", "zones", "keys"}
             and isinstance(profile["preset"], str)
-            and (profile["preset"] == "" or profile["preset"] in ENUMS["ReaderTapZones"])
+            and (
+                profile["preset"] == "" or profile["preset"] in ENUMS["ReaderTapZones"]
+            )
             and profile["zones"] is not None
             and profile["keys"] is not None
             and _valid("epub.comfort.zones", profile["zones"])

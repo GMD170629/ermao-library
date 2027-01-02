@@ -25,5 +25,9 @@ class FilesystemFirstPageCover:
             return self._renderer.render(PageImageSource(source_format, path), 0)
         except (ResourcePreviewNotFoundError, ResourcePreviewUnavailableError) as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.media.infrastructure.first_page_cover.extract.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.media.infrastructure.first_page_cover.extract.failed",
+                error,
+            )
             return None

@@ -54,9 +54,14 @@ def test_scope_requests_persist_independently_and_preserve_running_scope(
                 missing_entry_policy=MissingEntryPolicy.PRUNE_MISSING,
                 scan_scopes=(ScanScope("a/b"), ScanScope("c")),
             )
-            assert added and merged.id != first.id and merged.scan_scopes == (
-                ScanScope("a/b"),
-                ScanScope("c"),
+            assert (
+                added
+                and merged.id != first.id
+                and merged.scan_scopes
+                == (
+                    ScanScope("a/b"),
+                    ScanScope("c"),
+                )
             )
             queue.mark_running(first.id, started_at=datetime.now(UTC))
             following, added = queue.request_library_scan(
@@ -160,7 +165,9 @@ def test_running_preserve_scan_keeps_independent_prune_request(tmp_path: Path) -
         engine.dispose()
 
 
-def test_manual_library_scan_does_not_change_queued_request_policy(tmp_path: Path) -> None:
+def test_manual_library_scan_does_not_change_queued_request_policy(
+    tmp_path: Path,
+) -> None:
     engine = create_sqlite_engine(tmp_path / "upgrade.sqlite3")
     Base.metadata.create_all(engine)
     try:
@@ -185,7 +192,10 @@ def test_manual_library_scan_does_not_change_queued_request_policy(tmp_path: Pat
             )
             assert inserted is True
             assert upgraded.id != first.id
-            assert queue.get_task(first.id).missing_entry_policy is MissingEntryPolicy.PRESERVE
+            assert (
+                queue.get_task(first.id).missing_entry_policy
+                is MissingEntryPolicy.PRESERVE
+            )
             assert upgraded.missing_entry_policy is MissingEntryPolicy.PRUNE_MISSING
 
             retained, inserted = queue.request_library_scan(
@@ -256,7 +266,9 @@ def test_running_source_preserves_each_request_policy(tmp_path: Path) -> None:
         engine.dispose()
 
 
-def test_new_request_after_failed_source_task_retains_original_policy(tmp_path: Path) -> None:
+def test_new_request_after_failed_source_task_retains_original_policy(
+    tmp_path: Path,
+) -> None:
     engine = create_sqlite_engine(tmp_path / "source-retry-policy.sqlite3")
     Base.metadata.create_all(engine)
     try:

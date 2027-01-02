@@ -113,7 +113,11 @@ class LibrarySourceNode(Base):
         Index("LibrarySourceNode_libraryId_parentId_idx", "libraryId", "parentId"),
         Index(
             "LibrarySourceNode_parent_path_scan_idx",
-            "libraryId", "parentId", "pathKey", "id", "scanSeenGeneration",
+            "libraryId",
+            "parentId",
+            "pathKey",
+            "id",
+            "scanSeenGeneration",
         ),
         Index("LibrarySourceNode_parentId_idx", "parentId"),
         Index("LibrarySourceNode_cleanup_page_idx", "id", "libraryId", "relativePath"),
@@ -323,7 +327,14 @@ class LibrarySourceNodeInterpretation(Base):
 class LibraryBook(Base):
     __tablename__ = "LibraryBook"
     __table_args__ = (
-        Index("LibraryBook_identity_scope_cover_idx", "id", "visibilityState", "libraryId", "createdAt", "updatedAt"),
+        Index(
+            "LibraryBook_identity_scope_cover_idx",
+            "id",
+            "visibilityState",
+            "libraryId",
+            "createdAt",
+            "updatedAt",
+        ),
         UniqueConstraint("sourceNodeId", name="LibraryBook_sourceNodeId_key"),
         UniqueConstraint(
             "id",
@@ -338,11 +349,35 @@ class LibraryBook(Base):
             name="fk_LibraryBook_sourceNode_library",
         ),
         Index("LibraryBook_libraryId_idx", "libraryId"),
-        Index("LibraryBook_visible_imported_page_idx", "visibilityState", "createdAt", "id", "libraryId"),
+        Index(
+            "LibraryBook_visible_imported_page_idx",
+            "visibilityState",
+            "createdAt",
+            "id",
+            "libraryId",
+        ),
         Index("LibraryBook_library_visibility_idx", "libraryId", "visibilityState"),
-        Index("LibraryBook_library_updated_page_idx", "libraryId", "visibilityState", "updatedAt", "id"),
-        Index("LibraryBook_visible_updated_page_idx", "visibilityState", "updatedAt", "id", "libraryId"),
-        Index("LibraryBook_library_imported_page_idx", "libraryId", "visibilityState", "createdAt", "id"),
+        Index(
+            "LibraryBook_library_updated_page_idx",
+            "libraryId",
+            "visibilityState",
+            "updatedAt",
+            "id",
+        ),
+        Index(
+            "LibraryBook_visible_updated_page_idx",
+            "visibilityState",
+            "updatedAt",
+            "id",
+            "libraryId",
+        ),
+        Index(
+            "LibraryBook_library_imported_page_idx",
+            "libraryId",
+            "visibilityState",
+            "createdAt",
+            "id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(191), primary_key=True, default=cuid)
@@ -407,7 +442,14 @@ class LibraryBookMetadata(Base):
     __table_args__ = (
         Index("LibraryBookMetadata_title_page_idx", "title", "bookId"),
         Index("LibraryBookMetadata_identity_title_cover_idx", "bookId", "title"),
-        Index("LibraryBookMetadata_search_cover_idx", "bookId", "title", "author", "seriesName", "description"),
+        Index(
+            "LibraryBookMetadata_search_cover_idx",
+            "bookId",
+            "title",
+            "author",
+            "seriesName",
+            "description",
+        ),
     )
 
     book_id: Mapped[str] = mapped_column(
@@ -454,7 +496,9 @@ class LibraryBookMetadata(Base):
         default="NOT_TRACKING",
         server_default="NOT_TRACKING",
     )
-    generated_fields: Mapped[str] = mapped_column("generatedFields", Text, nullable=False, default="[]", server_default="[]")
+    generated_fields: Mapped[str] = mapped_column(
+        "generatedFields", Text, nullable=False, default="[]", server_default="[]"
+    )
     external_entries: Mapped[list[dict[str, str]]] = mapped_column(
         "externalEntries", JSON, nullable=False, default=list, server_default="[]"
     )
@@ -541,9 +585,30 @@ class LibraryReadableResource(Base):
             "libraryId",
         ),
         Index("LibraryReadableResource_libraryId_idx", "libraryId"),
-        Index("LibraryReadableResource_filter_cover_idx", "enablementState", "importState", "bookId", "libraryId", "format"),
-        Index("LibraryReadableResource_book_summary_cover_idx", "enablementState", "bookId", "importState", "format", "id"),
-        Index("LibraryReadableResource_identity_cover_idx", "id", "bookId", "libraryId", "enablementState", "importState"),
+        Index(
+            "LibraryReadableResource_filter_cover_idx",
+            "enablementState",
+            "importState",
+            "bookId",
+            "libraryId",
+            "format",
+        ),
+        Index(
+            "LibraryReadableResource_book_summary_cover_idx",
+            "enablementState",
+            "bookId",
+            "importState",
+            "format",
+            "id",
+        ),
+        Index(
+            "LibraryReadableResource_identity_cover_idx",
+            "id",
+            "bookId",
+            "libraryId",
+            "enablementState",
+            "importState",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(191), primary_key=True, default=cuid)
@@ -673,7 +738,9 @@ class LibraryReadableResourceMetadata(Base):
         default="PENDING",
         server_default="PENDING",
     )
-    generated_fields: Mapped[str] = mapped_column("generatedFields", Text, nullable=False, default="[]", server_default="[]")
+    generated_fields: Mapped[str] = mapped_column(
+        "generatedFields", Text, nullable=False, default="[]", server_default="[]"
+    )
     external_entries: Mapped[list[dict[str, str]]] = mapped_column(
         "externalEntries", JSON, nullable=False, default=list, server_default="[]"
     )

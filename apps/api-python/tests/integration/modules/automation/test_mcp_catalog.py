@@ -293,7 +293,9 @@ def test_official_sdk_real_catalog_and_revocation(
                         assert not result.is_error
                         assert result.structured_content["books"][0]["id"] == "allowed"
                         assert (
-                            await client.call_tool("get_books", {"book_ids": ["secret"]})
+                            await client.call_tool(
+                                "get_books", {"book_ids": ["secret"]}
+                            )
                         ).is_error
                     assert (
                         await http.post(
@@ -328,7 +330,6 @@ def test_official_sdk_real_catalog_and_revocation(
                     permissions=replace(
                         created.grant.permissions,
                         scopes=scopes,
-
                     ),
                 )
 

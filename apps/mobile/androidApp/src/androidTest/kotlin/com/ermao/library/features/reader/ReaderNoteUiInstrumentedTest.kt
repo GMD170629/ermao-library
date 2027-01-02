@@ -182,7 +182,7 @@ class ReaderNoteUiInstrumentedTest {
                 button("comfort-fontFamily").performScrollTo().performClick()
                 compose.onNodeWithText(context.getString(R.string.reader_style_chinese)).assertIsDisplayed()
                 capture("fonts")
-                button("action-back").performClick()
+                button("action-close").performClick()
                 button("settings").performClick()
                 capture("settings")
                 button("setting-sheet-turning").performScrollTo().performClick()
@@ -210,12 +210,12 @@ class ReaderNoteUiInstrumentedTest {
                 compose.waitUntil(5_000) {
                     compose.onAllNodesWithTag("reader-action-appearance").fetchSemanticsNodes().isNotEmpty()
                 }
-                button("action-appearance").performClick()
+                button("action-appearance").performScrollTo().assertIsDisplayed().performClick()
                 compose.waitUntil(5_000) { preferences.load().epub.comfort.profiles["reflowable"]?.keys?.get("j") == "appearance" }
                 capture("keyboard")
-                button("action-").performClick()
+                button("action-").performScrollTo().assertIsDisplayed().performClick()
                 compose.waitUntil(5_000) { "j" !in preferences.load().epub.comfort.profiles["reflowable"]?.keys.orEmpty() }
-                button("action-back").performClick()
+                button("bindings-close").performClick()
                 button("comfort-inputBindings").assertIsDisplayed().performClick()
                 button("bindings-close").performClick()
                 button("comfort-inputBindings").assertIsDisplayed()
@@ -340,7 +340,7 @@ class ReaderNoteUiInstrumentedTest {
                 compose.onNodeWithText(context.getString(R.string.reader_notes_select_many)).performClick()
                 compose.onNodeWithContentDescription(context.getString(R.string.reader_notes_remove_selected)).assertIsDisplayed()
                 capture("batch")
-                compose.onNodeWithContentDescription(context.getString(R.string.reader_notes_done)).performClick()
+                compose.onNodeWithTag("reader-notebook-selection-done").performClick()
                 compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).assertCountEquals(2)
                 compose.onNodeWithText(context.getString(R.string.reader_bookmarks)).performClick().assertIsSelected()
                 compose.onNodeWithText(context.getString(R.string.reader_annotations)).performClick()

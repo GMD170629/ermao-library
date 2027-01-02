@@ -30,7 +30,11 @@ def versioned_cover_url(
         info = path.stat()
     except OSError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.media.infrastructure.cover_identity.versioned_cover_url.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.media.infrastructure.cover_identity.versioned_cover_url.failed",
+            error,
+        )
         return ""
     if info.st_size <= 0:
         return ""

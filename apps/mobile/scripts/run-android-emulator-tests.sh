@@ -3,6 +3,7 @@
 set -euo pipefail
 
 startup_stage=build
+app_id=com.ermao.library.releasecheck
 capture_failure() {
   status=$?
   trap - EXIT
@@ -24,7 +25,7 @@ if [[ ${1:-} != --test-installed ]]; then
   if [[ ${1:-} == --install-only ]]; then
     native_tasks=(:chapterCore:buildHostJni externalNativeBuildRelease)
   fi
-  ./gradlew "${native_tasks[@]}" :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
+  ./gradlew -I test-support/release-live/android-ui.init.gradle -PisolatedDebugTests=true "${native_tasks[@]}" :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
   adb install -r -t androidApp/build/outputs/apk/debug/androidApp-debug.apk
   adb install -r -t androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
   if [[ ${1:-} == --install-only ]]; then exit 0; fi
@@ -44,7 +45,7 @@ fi
 mkdir -p androidApp/build/reports/androidTests/manual
 adb shell am instrument -w -r \
   "${instrumentation_args[@]}" \
-  com.ermao.library.test/androidx.test.runner.AndroidJUnitRunner \
+  "$app_id.test/androidx.test.runner.AndroidJUnitRunner" \
   | tee androidApp/build/reports/androidTests/manual/instrumentation.txt
 grep -q 'OK (' androidApp/build/reports/androidTests/manual/instrumentation.txt
 if grep -q 'FAILURES!!!' androidApp/build/reports/androidTests/manual/instrumentation.txt; then
@@ -53,7 +54,7 @@ fi
 
 mkdir -p androidApp/build/reports/reader-safety-conformance
 startup_stage=safety-conformance
-adb exec-out run-as com.ermao.library \
+adb exec-out run-as "$app_id" \
   cat files/reader-safety-conformance/android.json \
   > androidApp/build/reports/reader-safety-conformance/android.json
 test -s androidApp/build/reports/reader-safety-conformance/android.json
@@ -63,11 +64,11 @@ python3 ../../packages/reader-contracts/verify-reader-safety-conformance.py \
 
 launch_time="$(adb shell date +%s | tr -d '\r')"
 startup_stage=cold-start-process
-adb shell am force-stop com.ermao.library
-adb shell monkey -p com.ermao.library -c android.intent.category.LAUNCHER 1
+adb shell am force-stop "$app_id"
+adb shell monkey -p "$app_id" -c android.intent.category.LAUNCHER 1
 app_started=false
 for attempt in $(seq 1 20); do
-  if app_pid="$(adb shell pidof com.ermao.library 2>/dev/null)" \
+  if app_pid="$(adb shell pidof "$app_id" 2>/dev/null)" \
     && grep -E '[0-9]+' <<<"$app_pid" >/dev/null; then
     app_started=true
     break
@@ -76,7 +77,7 @@ for attempt in $(seq 1 20); do
 done
 test "$app_started" = true
 
-package_dump="$(adb shell dumpsys package com.ermao.library)"
+package_dump="$(adb shell dumpsys package "$app_id")"
 startup_stage=package-version
 expected_code="$(sed -n 's/^[[:space:]]*versionCode = \([0-9]*\).*/\1/p' androidApp/build.gradle.kts)"
 expected_version="$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' androidApp/build.gradle.kts)"

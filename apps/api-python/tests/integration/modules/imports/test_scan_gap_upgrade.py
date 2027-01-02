@@ -73,7 +73,9 @@ def _add_legacy_tasks(db: Session, rows: list[LibraryImportTask]) -> None:
         db.execute(table.insert().values(**data))
 
 
-def _add_legacy_source_node(db: Session, *, node_id: str, library_id: str, path: str) -> None:
+def _add_legacy_source_node(
+    db: Session, *, node_id: str, library_id: str, path: str
+) -> None:
     """Insert only columns present before the scan witness migration."""
     db.flush()
     table = sa.Table("LibrarySourceNode", sa.MetaData(), autoload_with=db.get_bind())
@@ -114,8 +116,11 @@ def test_legacy_failed_scan_variants_backfill_scopes(tmp_path: Path) -> None:
                 library_root = root / library_id
                 library_root.mkdir()
                 insert_historical_library(
-                    db, root_path=library_root, library_id=library_id,
-                    name=library_id, min_file_size_bytes=0,
+                    db,
+                    root_path=library_root,
+                    library_id=library_id,
+                    name=library_id,
+                    min_file_size_bytes=0,
                 )
             db.flush()
             _add_legacy_source_node(
@@ -201,7 +206,10 @@ def test_legacy_failed_scan_backfilled_and_recovered_without_revival(
         _upgrade_to(engine, LEGACY_REVISION)
         with Session(engine) as db:
             insert_historical_library(
-                db, root_path=root, library_id="legacy", name="legacy",
+                db,
+                root_path=root,
+                library_id="legacy",
+                name="legacy",
                 min_file_size_bytes=0,
             )
             db.flush()
@@ -220,10 +228,16 @@ def test_legacy_failed_scan_backfilled_and_recovered_without_revival(
                 "LibraryBookMetadata", sa.MetaData(), autoload_with=engine
             )
             timestamp = int(datetime(2026, 9, 1, tzinfo=UTC).timestamp() * 1000)
-            db.execute(metadata_table.insert().values(
-                bookId="legacy-book", title="Legacy", normalizedTitle="legacy",
-                metadataPending=False, createdAt=timestamp, updatedAt=timestamp,
-            ))
+            db.execute(
+                metadata_table.insert().values(
+                    bookId="legacy-book",
+                    title="Legacy",
+                    normalizedTitle="legacy",
+                    metadataPending=False,
+                    createdAt=timestamp,
+                    updatedAt=timestamp,
+                )
+            )
             db.flush()
             db.add(
                 LibraryReadableResource(
@@ -340,8 +354,11 @@ def _add_library(db: Session, library_id: str, root: Path) -> None:
     library_root = root / library_id
     library_root.mkdir(parents=True, exist_ok=True)
     insert_historical_library(
-        db, root_path=library_root, library_id=library_id,
-        name=library_id, min_file_size_bytes=0,
+        db,
+        root_path=library_root,
+        library_id=library_id,
+        name=library_id,
+        min_file_size_bytes=0,
     )
     db.flush()
 

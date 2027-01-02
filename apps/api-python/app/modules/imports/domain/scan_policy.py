@@ -55,11 +55,7 @@ def merge_scan_scopes(
 
 def path_contains(container: str, child: str) -> bool:
     """True when ``child`` is the same path or lives below ``container``."""
-    return (
-        container == ""
-        or child == container
-        or child.startswith(container + "/")
-    )
+    return container == "" or child == container or child.startswith(container + "/")
 
 
 def paths_intersect(left: str, right: str) -> bool:
@@ -74,17 +70,13 @@ def scope_covers_path(scope: ScanScope, path: str) -> bool:
     )
 
 
-def scopes_cover_path(
-    scopes: tuple[ScanScope, ...] | None, path: str
-) -> bool:
+def scopes_cover_path(scopes: tuple[ScanScope, ...] | None, path: str) -> bool:
     if scopes is None:
         return True
     return any(scope_covers_path(scope, path) for scope in scopes)
 
 
-def completed_scope_resolves(
-    completed: ScanScope, pending: ScanScope
-) -> bool:
+def completed_scope_resolves(completed: ScanScope, pending: ScanScope) -> bool:
     """Whether a successfully completed scope covers an incomplete range.
 
     A recursive completion enumerates the whole subtree, so it resolves any
@@ -98,9 +90,7 @@ def completed_scope_resolves(
         return pending.relative_path == completed.relative_path or (
             pending.relative_path.startswith(completed.relative_path + "/")
         )
-    return (
-        pending.relative_path == completed.relative_path and not pending.recursive
-    )
+    return pending.relative_path == completed.relative_path and not pending.recursive
 
 
 def remove_scan_scopes(

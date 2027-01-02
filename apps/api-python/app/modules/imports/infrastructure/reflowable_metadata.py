@@ -71,7 +71,8 @@ def _inspect_txt(path: Path) -> ReflowableBookMetadata:
             )
         decoded = decode_txt_bytes(
             sample,
-            final=len(sample) < TXT_ENCODING_SAMPLE_BYTES + TXT_ENCODING_MAX_SEQUENCE_BYTES - 1,
+            final=len(sample)
+            < TXT_ENCODING_SAMPLE_BYTES + TXT_ENCODING_MAX_SEQUENCE_BYTES - 1,
         )
         text = decoded.text[:100_000]
     except OSError as exc:
@@ -164,7 +165,11 @@ def _inspect_fb2(path: Path) -> ReflowableBookMetadata:
         series_index = float(series_index_raw) if series_index_raw else None
     except ValueError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.reflowable_metadata._inspect_fb2.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.imports.infrastructure.reflowable_metadata._inspect_fb2.failed",
+            error,
+        )
         series_index = None
     cover = _fb2_cover(root, title_info)
     return ReflowableBookMetadata(
@@ -256,10 +261,7 @@ def _inspect_mobi_family(path: Path, source_format: str) -> ReflowableBookMetada
     raw_cover_offset = _first(exth, 201) or _first(exth, 202)
     if raw_cover_offset is not None:
         index = resource_start + int(raw_cover_offset)
-        if (
-            0 <= index < count
-            and 0 < offsets[index + 1] - offsets[index]
-        ):
+        if 0 <= index < count and 0 < offsets[index + 1] - offsets[index]:
             with path.open("rb") as source:
                 source.seek(offsets[index])
                 cover = _image_cover(source.read(offsets[index + 1] - offsets[index]))
@@ -355,7 +357,11 @@ def _sidecar_cover(path: Path) -> EmbeddedBookCover | None:
                     return cover
         except OSError as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.reflowable_metadata._sidecar_cover.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.imports.infrastructure.reflowable_metadata._sidecar_cover.failed",
+                error,
+            )
             continue
     return None
 
@@ -384,7 +390,11 @@ def _fb2_cover(
         )
     except (UnicodeEncodeError, binascii.Error, ValueError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.reflowable_metadata._fb2_cover.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.imports.infrastructure.reflowable_metadata._fb2_cover.failed",
+            error,
+        )
         return None
     return _image_cover(content)
 

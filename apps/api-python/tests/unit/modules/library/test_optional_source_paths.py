@@ -9,7 +9,9 @@ from app.modules.library.infrastructure.source_paths import (
 )
 
 
-def test_missing_optional_source_path_is_logged_without_adding_database_writes(tmp_path, caplog):
+def test_missing_optional_source_path_is_logged_without_adding_database_writes(
+    tmp_path, caplog
+):
     caplog.set_level("DEBUG", logger="ermao.exceptions")
     with deferred_exception_persistence() as pending:
         assert resolve_existing_library_file(str(tmp_path), "absent.epub") is None
@@ -21,9 +23,12 @@ def test_missing_optional_source_path_is_logged_without_adding_database_writes(t
 
 
 @pytest.mark.parametrize("number", [errno.EACCES, errno.EIO])
-def test_optional_source_io_failure_retains_actual_errno(tmp_path, monkeypatch, number, caplog):
+def test_optional_source_io_failure_retains_actual_errno(
+    tmp_path, monkeypatch, number, caplog
+):
     def fail(*_args, **_kwargs):
         raise OSError(number, "source resolution failed", "/private/books/book.epub")
+
     monkeypatch.setattr(Path, "resolve", fail)
     with deferred_exception_persistence() as pending:
         assert resolve_existing_library_file(str(tmp_path), "book.epub") is None

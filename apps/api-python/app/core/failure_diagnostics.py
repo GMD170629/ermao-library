@@ -19,16 +19,13 @@ class RuntimeFailureDiagnostics:
     source: str
     session_factory: SessionFactory | None = None
 
-    def prepare(
-        self, error: BaseException, *, event: str
-    ) -> DiagnosticSnapshot:
+    def prepare(self, error: BaseException, *, event: str) -> DiagnosticSnapshot:
         return prepare_exception_diagnostic(
             self.logger,
             event,
             error,
             source=self.source,
             action=event,
-
         )
 
     def persist(self, handle: DiagnosticHandle) -> None:

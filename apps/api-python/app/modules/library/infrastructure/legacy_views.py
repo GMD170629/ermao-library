@@ -62,7 +62,11 @@ def _parse_json(value: object, fallback: object) -> object:
         parsed = json.loads(str(value))
     except (TypeError, ValueError, json.JSONDecodeError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.library.infrastructure.legacy_views._parse_json.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.library.infrastructure.legacy_views._parse_json.failed",
+            error,
+        )
         return fallback
     return parsed
 
@@ -246,8 +250,15 @@ def _resource_view(
         "sourceNodeId": resource.source_node_id,
         "title": metadata.title if metadata else "",
         "description": metadata.description if metadata else None,
-        "generatedFields": sorted(set(json.loads(metadata.generated_fields or "[]")) - set(json.loads(metadata.protected_fields or "[]"))) if metadata else [],
-        "externalEntries": external_entry_views(metadata.external_entries) if metadata else [],
+        "generatedFields": sorted(
+            set(json.loads(metadata.generated_fields or "[]"))
+            - set(json.loads(metadata.protected_fields or "[]"))
+        )
+        if metadata
+        else [],
+        "externalEntries": external_entry_views(metadata.external_entries)
+        if metadata
+        else [],
         "resourceIndex": metadata.resource_index if metadata else None,
         "sortOrder": reading_state.sort_order,
         "format": format_value,
@@ -255,7 +266,9 @@ def _resource_view(
         "kindleSendAvailable": kindle_send_available_for_format(format_value),
         "subtitle": metadata.subtitle if metadata else None,
         "publisher": metadata.publisher if metadata else None,
-        "publishedAt": (metadata.published_partial or _dt(metadata.published_at)) if metadata else None,
+        "publishedAt": (metadata.published_partial or _dt(metadata.published_at))
+        if metadata
+        else None,
         "language": metadata.language if metadata else None,
         "isbn": metadata.isbn if metadata else None,
         "identifier": metadata.identifier if metadata else None,

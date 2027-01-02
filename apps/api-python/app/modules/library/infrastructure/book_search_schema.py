@@ -12,7 +12,9 @@ from app.modules.library.infrastructure.readable_resource_schema import (
 
 SEARCH_FIELDS = ("bookId", "title", "author", "seriesName", "description")
 book_search_index = table(
-    "LibraryBookSearch", *(column(name, String) for name in SEARCH_FIELDS), column("rowid", Integer)
+    "LibraryBookSearch",
+    *(column(name, String) for name in SEARCH_FIELDS),
+    column("rowid", Integer),
 )
 _source = LibraryBookMetadata.__table__
 _columns = ", ".join(f'"{name}"' for name in SEARCH_FIELDS)

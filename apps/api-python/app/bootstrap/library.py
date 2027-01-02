@@ -145,6 +145,9 @@ from app.modules.library.infrastructure.legacy_views import (
     preferred_book_cover_path,
 )
 from app.modules.library.infrastructure.mobile_catalog import (
+    MobileCatalogQuery,
+)
+from app.modules.library.infrastructure.mobile_catalog import (
     shelf_revision as mobile_shelf_revision,
 )
 from app.modules.library.infrastructure.move_inventory import AnchoredMoveInspection
@@ -243,6 +246,18 @@ def undo_library_operation(db: Session) -> UndoLibraryOperation:
     return UndoLibraryOperation(SqlAlchemyLibraryOperationManagement(db), db)
 
 
+def mobile_catalog_query(
+    db: Session, context: AuthorizationContext, settings: Settings, identity: str
+) -> MobileCatalogQuery:
+    return MobileCatalogQuery(
+        db=db,
+        context=context,
+        reader=reader_v5_library_queries(db),
+        cover_url=build_cover_url_resolver(settings),
+        server_identity=identity,
+    )
+
+
 def mobile_shelf_queries(db: Session) -> SqlAlchemyLibraryQueries:
     return SqlAlchemyLibraryQueries(db, reader_queries=reader_v5_library_queries(db))
 
@@ -263,12 +278,21 @@ def smart_shelf_book_ids(
 
 
 def smart_shelf_book_page(
-    db: Session, rules: object, *, user_id: str | None = None,
-    page: int, page_size: int,
+    db: Session,
+    rules: object,
+    *,
+    user_id: str | None = None,
+    page: int,
+    page_size: int,
 ) -> tuple[list[str], int]:
     return GetSmartShelfBookPage(
         SqlAlchemyLibraryQueries(db, reader_queries=reader_v5_library_queries(db))
-    ).execute(SmartShelfCriteria.from_external(rules), user_id=user_id, page=page, page_size=page_size)
+    ).execute(
+        SmartShelfCriteria.from_external(rules),
+        user_id=user_id,
+        page=page,
+        page_size=page_size,
+    )
 
 
 def library_filter_schema(db: Session) -> GetLibraryFilterSchema:
@@ -547,6 +571,7 @@ __all__ = [
     "load_metadata_apply_job_ids",
     "management_book_list_view",
     "merge_library_facets",
+    "mobile_catalog_query",
     "mobile_shelf_queries",
     "mobile_shelf_revision",
     "preferred_book_cover_path",

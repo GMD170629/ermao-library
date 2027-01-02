@@ -45,7 +45,14 @@ def test_members_cannot_issue_high_risk_grants(scope):
 
 
 def test_six_capabilities_have_no_legacy_subpermissions():
-    assert {scope.value for scope in ALL_SCOPES} == {"system:read", "system:manage", "books:write", "shelves:write", "files:upload", "files:modify"}
+    assert {scope.value for scope in ALL_SCOPES} == {
+        "system:read",
+        "system:manage",
+        "books:write",
+        "shelves:write",
+        "files:upload",
+        "files:modify",
+    }
     for scope in ALL_SCOPES:
         validate_permissions(replace(READ, scopes=READ.scopes | {scope}), MANAGER)
 
@@ -56,7 +63,9 @@ def test_file_modification_requires_both_libraries_and_covers_both_formats():
     current.require_move("L1", "L1")
     with pytest.raises(AutomationAccessError, match="RESOURCE_NOT_FOUND"):
         current.require_move("L1", "L2")
-    access(replace(permission, library_ids=MANAGER.library_ids)).require_move("L1", "L2")
+    access(replace(permission, library_ids=MANAGER.library_ids)).require_move(
+        "L1", "L2"
+    )
     for target in WritebackTarget:
         current.require_writeback(target, "L1")
     with pytest.raises(AutomationAccessError, match="SCOPE_REQUIRED"):
@@ -72,15 +81,32 @@ def test_book_metadata_covers_tags_and_protection_but_not_files():
 
 def test_current_role_and_service_remove_effective_permissions():
     permission = replace(READ, scopes=ALL_SCOPES)
-    assert access(permission, actor=MEMBER).permissions.scopes == {Scope.SYSTEM_READ, Scope.SHELVES_WRITE}
-    assert Scope.FILES_MODIFY not in access(permission, enabled=ALL_SCOPES - {Scope.FILES_MODIFY}).permissions.scopes
+    assert access(permission, actor=MEMBER).permissions.scopes == {
+        Scope.SYSTEM_READ,
+        Scope.SHELVES_WRITE,
+    }
+    assert (
+        Scope.FILES_MODIFY
+        not in access(
+            permission, enabled=ALL_SCOPES - {Scope.FILES_MODIFY}
+        ).permissions.scopes
+    )
     with pytest.raises(AutomationAccessError):
         access(permission, actor=replace(MANAGER, active=False))
 
 
 def test_discovery_requires_implemented_and_granted_tool():
-    assert visible_tools(access(), frozenset({"get_context", "execute_file_operations", "future_tool"})) == ("get_context",)
+    assert visible_tools(
+        access(), frozenset({"get_context", "execute_file_operations", "future_tool"})
+    ) == ("get_context",)
     uploads = frozenset({"begin_upload", "upload_chunk", "complete_upload"})
     for scope in (Scope.BOOKS_WRITE, Scope.FILES_UPLOAD, Scope.FILES_MODIFY):
-        assert set(visible_tools(access(replace(READ, scopes=READ.scopes | {scope})), uploads)) == uploads
+        assert (
+            set(
+                visible_tools(
+                    access(replace(READ, scopes=READ.scopes | {scope})), uploads
+                )
+            )
+            == uploads
+        )
     assert not visible_tools(access(), uploads)

@@ -43,7 +43,10 @@ def test_book_task_shape_migration_preserves_legacy_and_enforces_book_shape(
 
     with Session(engine) as db:
         insert_historical_library(
-            db, root_path=tmp_path / "library", name="library", min_file_size_bytes=0,
+            db,
+            root_path=tmp_path / "library",
+            name="library",
+            min_file_size_bytes=0,
         )
         db.commit()
 
@@ -108,7 +111,9 @@ def test_book_task_shape_migration_preserves_legacy_and_enforces_book_shape(
             )
         )
         db.flush()
-        db.add(LibraryBook(id="book", library_id="library", source_node_id="source-node"))
+        db.add(
+            LibraryBook(id="book", library_id="library", source_node_id="source-node")
+        )
         db.commit()
 
     task_table = LibraryImportTask.__table__
@@ -137,7 +142,5 @@ def test_book_task_shape_migration_preserves_legacy_and_enforces_book_shape(
 
     with engine.begin() as connection:
         connection.execute(
-            sa.insert(task_table).values(
-                {**valid_task, "id": "duplicate-book-task"}
-            )
+            sa.insert(task_table).values({**valid_task, "id": "duplicate-book-task"})
         )

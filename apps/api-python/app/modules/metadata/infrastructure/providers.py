@@ -56,7 +56,9 @@ def prepare_provider_update_write(
         .values(config=config_json, updated_at=now)
     )
     if changed:
-        statement = statement.values(last_test_at=None, last_test_status=None, last_error=None)
+        statement = statement.values(
+            last_test_at=None, last_test_status=None, last_error=None
+        )
     return PreparedMetadataProviderWrite((statement,))
 
 

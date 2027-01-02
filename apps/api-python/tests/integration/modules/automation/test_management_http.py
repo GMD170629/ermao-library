@@ -94,7 +94,9 @@ def test_service_off_by_default_admin_only_activation_and_no_generic_bypass(
     assert initial.json()["data"]["enabled"] is False
     payload = {"enabled": True, "publicBaseUrl": "https://books.example/books"}
     assert (
-        client.put("/api/automation/settings", headers=headers, json=payload).status_code
+        client.put(
+            "/api/automation/settings", headers=headers, json=payload
+        ).status_code
         == 403
     )
     blocked = client.put(
@@ -155,6 +157,7 @@ def test_audit_has_localized_message_and_never_credential(
     client, db_session, language, message
 ):
     from app.modules.system.infrastructure.log_files import save_log_settings
+
     save_log_settings(3, "debug")
     enable_service(db_session)
     sign_in(client, db_session, "member")
@@ -163,7 +166,12 @@ def test_audit_has_localized_message_and_never_credential(
     created = client.post(
         "/api/automation/grants", headers=ORIGIN, json=grant_request()
     ).json()["data"]
-    event = next(iter([row for row in log_records() if row.action == 'automation.grant.created']), None)
+    event = next(
+        iter(
+            [row for row in log_records() if row.action == "automation.grant.created"]
+        ),
+        None,
+    )
     assert event.message == message
     assert event.actor_id == "member"
     assert not hasattr(event, "target_id")
@@ -173,7 +181,9 @@ def test_audit_has_localized_message_and_never_credential(
 
 def enable_service(db, scopes=frozenset({"system:read"})):
     SqlAlchemyAutomationSettings(db).save(
-        AutomationServiceSettings(enabled=True, enabled_scopes=scopes, public_base_url="http://testserver")
+        AutomationServiceSettings(
+            enabled=True, enabled_scopes=scopes, public_base_url="http://testserver"
+        )
     )
     db.commit()
 
@@ -290,22 +300,29 @@ def test_service_allowance_controls_new_grant_scopes(client, db_session):
     created = client.post("/api/automation/grants", json=grant_request()).json()["data"]
     path = f"/api/automation/grants/{created['grant']['id']}"
     assert client.patch(path, json=extra).status_code == 403
-    assert client.get("/api/automation/grants").json()["data"]["grants"][0]["scopes"] == ["system:read"]
+    assert client.get("/api/automation/grants").json()["data"]["grants"][0][
+        "scopes"
+    ] == ["system:read"]
     enable_service(db_session, frozenset({"system:read", "files:modify"}))
     assert client.patch(path, json=extra).status_code == 200
     enable_service(db_session)
-    assert client.patch(path, json={**extra, "name": "Keep existing"}).status_code == 200
+    assert (
+        client.patch(path, json={**extra, "name": "Keep existing"}).status_code == 200
+    )
     assert client.patch(path, json=grant_request()).status_code == 200
     assert client.patch(path, json=extra).status_code == 403
 
 
-@pytest.mark.parametrize("value,expected", [
-    ("https://BOOKS.example/books", "https://books.example/books"),
-    ("https://books.example:443/books", "https://books.example/books"),
-    ("http://books.example:80/books", "http://books.example/books"),
-    ("http://BOOKS.example:12443/books", "http://books.example:12443/books"),
-    ("http://[0:0:0:0:0:0:0:1]:80/books", "http://[::1]/books"),
-])
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("https://BOOKS.example/books", "https://books.example/books"),
+        ("https://books.example:443/books", "https://books.example/books"),
+        ("http://books.example:80/books", "http://books.example/books"),
+        ("http://BOOKS.example:12443/books", "http://books.example:12443/books"),
+        ("http://[0:0:0:0:0:0:0:1]:80/books", "http://[::1]/books"),
+    ],
+)
 def test_public_url_matches_client_and_sdk(client, db_session, value, expected):
     import asyncio
     from urllib.parse import urlsplit
@@ -318,7 +335,9 @@ def test_public_url_matches_client_and_sdk(client, db_session, value, expected):
     from starlette.requests import Request
 
     sign_in(client, db_session, "admin", admin=True)
-    saved = client.put("/api/automation/settings", json={"enabled": True, "publicBaseUrl": value})
+    saved = client.put(
+        "/api/automation/settings", json={"enabled": True, "publicBaseUrl": value}
+    )
     assert saved.status_code == 200, saved.text
     assert saved.json()["data"]["publicBaseUrl"] == expected
     # Existing saved configurations are normalized on read too.
@@ -326,16 +345,36 @@ def test_public_url_matches_client_and_sdk(client, db_session, value, expected):
         AutomationServiceSettings(enabled=True, public_base_url=value)
     )
     db_session.commit()
-    assert client.get("/api/automation/settings").json()["data"]["publicBaseUrl"] == expected
+    assert (
+        client.get("/api/automation/settings").json()["data"]["publicBaseUrl"]
+        == expected
+    )
     public = urlsplit(expected)
     outgoing = httpx.Request("GET", expected + "/api/mcp")
-    middleware = TransportSecurityMiddleware(TransportSecuritySettings(
-        allowed_hosts=[public.netloc], allowed_origins=[f"{public.scheme}://{public.netloc}"]
-    ))
-    request = Request({"type": "http", "method": "GET", "path": "/api/mcp",
-                       "headers": [(b"host", outgoing.headers["host"].encode()),
-                                   (b"origin", f"{public.scheme}://{public.netloc}".encode())]})
+    middleware = TransportSecurityMiddleware(
+        TransportSecuritySettings(
+            allowed_hosts=[public.netloc],
+            allowed_origins=[f"{public.scheme}://{public.netloc}"],
+        )
+    )
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/api/mcp",
+            "headers": [
+                (b"host", outgoing.headers["host"].encode()),
+                (b"origin", f"{public.scheme}://{public.netloc}".encode()),
+            ],
+        }
+    )
     assert asyncio.run(middleware.validate_request(request)) is None
-    bad = Request({"type": "http", "method": "GET", "path": "/api/mcp",
-                   "headers": [(b"host", b"other.invalid")]})
+    bad = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/api/mcp",
+            "headers": [(b"host", b"other.invalid")],
+        }
+    )
     assert asyncio.run(middleware.validate_request(bad)).status_code == 421

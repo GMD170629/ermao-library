@@ -1,4 +1,3 @@
-
 import asyncio
 import logging
 import signal
@@ -172,10 +171,12 @@ def create_app(
                     capture_exception(diagnostic_error)
 
                     emergency_diagnostic(
-                        f"api.background_unavailable.{stage}", error,
+                        f"api.background_unavailable.{stage}",
+                        error,
                     )
                     emergency_diagnostic(
-                        "api.diagnostic_record_failed", diagnostic_error,
+                        "api.diagnostic_record_failed",
+                        diagnostic_error,
                     )
 
             def release(stage: str, action: Callable[[], object]) -> None:

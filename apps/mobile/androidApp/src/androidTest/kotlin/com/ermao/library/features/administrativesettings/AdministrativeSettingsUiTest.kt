@@ -286,7 +286,7 @@ class AdministrativeSettingsUiTest {
         saveFixtureDisplay("settings-ui", "kindle-zh")
         compose.runOnIdle { showSender.value = true }
         compose.onNodeWithText("发件服务（SMTP）").assertIsDisplayed()
-        compose.onNodeWithText("我的").assertIsDisplayed()
+        compose.onNodeWithText("Kindle 推送").assertDoesNotExist()
         compose.onNodeWithText("SMTP 主机").assertIsDisplayed()
         compose.onNodeWithTag("administrative-save-SaveSmtp").assertIsNotEnabled()
         compose.onNodeWithText("Kindle 收件邮箱").assertDoesNotExist()

@@ -323,7 +323,12 @@ def test_root_scan_keeps_missing_nodes_after_late_enumeration_failure(
                         return
                     yield from super().iter_directory_entries(absolute)
                     for index in range(199):
-                        yield (f"ignored-{index:03}.txt", SourceNodePhysicalKind.REGULAR_FILE, 1, 1)
+                        yield (
+                            f"ignored-{index:03}.txt",
+                            SourceNodePhysicalKind.REGULAR_FILE,
+                            1,
+                            1,
+                        )
                     yield UnreadableDirectoryEntry("broken", OSError("late failure"))
 
             pipeline.scan_library_source_tree._filesystem = LateFailureFilesystem()
@@ -332,9 +337,12 @@ def test_root_scan_keeps_missing_nodes_after_late_enumeration_failure(
                     "lib-1", missing_entry_policy=MissingEntryPolicy.PRUNE_MISSING
                 )
             assert nodes.get(stale.id) is not None
-            assert nodes.get_by_path_key(
-                "lib-1", SourceNodeRelativePath("live.epub").path_key
-            ) is not None
+            assert (
+                nodes.get_by_path_key(
+                    "lib-1", SourceNodeRelativePath("live.epub").path_key
+                )
+                is not None
+            )
     finally:
         engine.dispose()
 
@@ -398,7 +406,9 @@ def test_flat_category_reconciles_first_page_before_reading_later_entries(
                         return
                     self.category_reads += 1
                     first_scan = self.category_reads == 1
-                    for index, entry in enumerate(super().iter_directory_entries(absolute)):
+                    for index, entry in enumerate(
+                        super().iter_directory_entries(absolute)
+                    ):
                         if first_scan and index == 200:
                             self.first_page_was_persisted = (
                                 db.scalar(
@@ -462,9 +472,7 @@ def test_large_directory_resource_context_observes_late_sidecar(
             pipeline.scan_library_source_tree.execute_library("lib-1")
             db.refresh(resource)
             assert resource.scan_context_version != initial_version
-            assert (
-                db.scalar(select(func.count()).select_from(LibrarySourceNode)) == 206
-            )
+            assert db.scalar(select(func.count()).select_from(LibrarySourceNode)) == 206
     finally:
         engine.dispose()
 
@@ -515,7 +523,10 @@ class _RecordingResourceRun:
         self.succeeded += 1
 
     def fail(
-        self, *, error_summary: str, finished_at: datetime,
+        self,
+        *,
+        error_summary: str,
+        finished_at: datetime,
         result_persisted: bool = False,
     ) -> None:
         self.failures.append(error_summary)
@@ -552,7 +563,9 @@ def test_book_resource_step_keeps_good_result_when_sibling_fails(
             )
             requested = pipeline.queue.request_book_work(
                 book_id=book.id,
-                work=BookWork(resource_ids=tuple(resource.id for resource in resources)),
+                work=BookWork(
+                    resource_ids=tuple(resource.id for resource in resources)
+                ),
                 requested_at=datetime.now(UTC),
             )
             db.commit()
@@ -570,16 +583,22 @@ def test_book_resource_step_keeps_good_result_when_sibling_fails(
             result = step.execute(claimed)
             assert result.outcome == "partial"
             assert result.error_summary == "PARSE_FAILED"
-            assert db.scalar(
-                select(func.count()).select_from(LibraryResourceAsset).where(
-                    LibraryResourceAsset.import_state == "READY"
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryResourceAsset)
+                    .where(LibraryResourceAsset.import_state == "READY")
                 )
-            ) == 1
-            assert db.scalar(
-                select(func.count()).select_from(LibraryResourceAsset).where(
-                    LibraryResourceAsset.import_state == "FAILED"
+                == 1
+            )
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryResourceAsset)
+                    .where(LibraryResourceAsset.import_state == "FAILED")
                 )
-            ) == 1
+                == 1
+            )
             assert db.get(LibraryImportTask, requested.id).state == "RUNNING"
             failed = pipeline.queue.fail_book_run(
                 requested.id,
@@ -638,7 +657,10 @@ def test_book_resource_step_keeps_request_added_during_parse(tmp_path: Path) -> 
                     )
                     db.commit()
                     return super().parse_file(
-                        absolute_path=absolute_path, adapter=adapter, role=role, **kwargs
+                        absolute_path=absolute_path,
+                        adapter=adapter,
+                        role=role,
+                        **kwargs,
                     )
 
             pipeline.process_import_task._adapters = RequestDuringParse()
@@ -667,7 +689,9 @@ def test_book_resource_step_keeps_request_added_during_parse(tmp_path: Path) -> 
         engine.dispose()
 
 
-def test_book_resource_step_discards_result_after_resource_removal(tmp_path: Path) -> None:
+def test_book_resource_step_discards_result_after_resource_removal(
+    tmp_path: Path,
+) -> None:
     engine = _bootstrap(tmp_path)
     root = tmp_path / "books"
     try:
@@ -697,7 +721,10 @@ def test_book_resource_step_discards_result_after_resource_removal(tmp_path: Pat
             class RemoveDuringParse(StubAlwaysOkAdapter):
                 def parse_file(self, *, absolute_path, adapter, role, **kwargs):
                     parsed = super().parse_file(
-                        absolute_path=absolute_path, adapter=adapter, role=role, **kwargs
+                        absolute_path=absolute_path,
+                        adapter=adapter,
+                        role=role,
+                        **kwargs,
                     )
                     db.execute(
                         delete(LibraryReadableResource).where(
@@ -716,7 +743,9 @@ def test_book_resource_step_discards_result_after_resource_removal(tmp_path: Pat
                 clock=pipeline.clock,
             )
             assert step.execute(claimed).outcome == "cancelled"
-            assert db.scalar(select(func.count()).select_from(LibraryResourceAsset)) == 0
+            assert (
+                db.scalar(select(func.count()).select_from(LibraryResourceAsset)) == 0
+            )
             assert db.get(LibraryImportTask, requested.id).state == "RUNNING"
     finally:
         engine.dispose()
@@ -790,7 +819,12 @@ def test_import_keys_share_time_prefix_without_colliding_or_replacing_existing_i
             pipeline.scan_library_source_tree.execute_library("lib-1")
             keys = [
                 key
-                for model in (LibrarySourceNode, LibraryBook, LibraryReadableResource, LibraryImportTask)
+                for model in (
+                    LibrarySourceNode,
+                    LibraryBook,
+                    LibraryReadableResource,
+                    LibraryImportTask,
+                )
                 for key in db.scalars(select(model.id))
             ]
             assert len(keys) == len(set(keys)) == 32
@@ -865,12 +899,17 @@ def test_claimed_book_processes_resource_then_identifies_and_finishes(
             assert finished is not None and finished.state == "SUCCEEDED"
             metadata = db.get(LibraryBookMetadata, resource.book_id)
             assert metadata is not None and not metadata.metadata_pending
-            assert db.scalar(select(func.count()).select_from(LibraryResourceAsset)) == 1
-            assert db.scalar(
-                select(func.count()).select_from(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_RESOURCE"
+            assert (
+                db.scalar(select(func.count()).select_from(LibraryResourceAsset)) == 1
+            )
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryImportTask)
+                    .where(LibraryImportTask.kind == "IMPORT_RESOURCE")
                 )
-            ) == 0
+                == 0
+            )
     finally:
         engine.dispose()
 
@@ -892,11 +931,14 @@ def test_book_with_many_resources_uses_pages_without_rescanning(tmp_path: Path) 
                 select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
             )
             assert book_task is not None
-            assert db.scalar(
-                select(func.count()).select_from(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_RESOURCE"
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryImportTask)
+                    .where(LibraryImportTask.kind == "IMPORT_RESOURCE")
                 )
-            ) == 0
+                == 0
+            )
             db.commit()
             worker = build_readable_resource_worker(pipeline)
             assert worker.process_once() == "book"
@@ -904,11 +946,14 @@ def test_book_with_many_resources_uses_pages_without_rescanning(tmp_path: Path) 
             assert book_task.state == "SUCCEEDED"
             assert book_task.phase == "FINALIZE"
             assert book_task.resource_cursor is not None
-            assert db.scalar(
-                select(func.count()).select_from(LibraryResourceAsset).where(
-                    LibraryResourceAsset.import_state == "READY"
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryResourceAsset)
+                    .where(LibraryResourceAsset.import_state == "READY")
                 )
-            ) == 129
+                == 129
+            )
             assert worker.process_once() == "idle"
     finally:
         engine.dispose()
@@ -957,38 +1002,57 @@ def test_large_image_directory_finishes_before_next_book(tmp_path: Path) -> None
 
             worker = build_readable_resource_worker(pipeline)
             assert worker.process_once() == "book"
-            assert db.scalar(
-                select(func.count()).select_from(LibraryResourceAsset).where(
-                    LibraryResourceAsset.resource_id == directory.id,
-                    LibraryResourceAsset.import_state == "READY",
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryResourceAsset)
+                    .where(
+                        LibraryResourceAsset.resource_id == directory.id,
+                        LibraryResourceAsset.import_state == "READY",
+                    )
                 )
-            ) == 250
+                == 250
+            )
             assert worker.process_once() == "book"
-            assert db.scalar(
-                select(func.count()).select_from(LibraryResourceAsset).where(
-                    LibraryResourceAsset.resource_id == small.id,
-                    LibraryResourceAsset.import_state == "READY",
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryResourceAsset)
+                    .where(
+                        LibraryResourceAsset.resource_id == small.id,
+                        LibraryResourceAsset.import_state == "READY",
+                    )
                 )
-            ) == 1
-            book_task = db.scalar(select(LibraryImportTask).where(
-                LibraryImportTask.kind == "IMPORT_BOOK",
-                LibraryImportTask.book_id == directory.book_id,
-            ))
+                == 1
+            )
+            book_task = db.scalar(
+                select(LibraryImportTask).where(
+                    LibraryImportTask.kind == "IMPORT_BOOK",
+                    LibraryImportTask.book_id == directory.book_id,
+                )
+            )
             assert book_task.state == "SUCCEEDED"
             (large / "late.png").write_bytes(image)
             pipeline.scan_library_source_tree.execute_library("lib-1")
-            earlier_node_id = db.scalar(select(LibrarySourceNode.id).where(
-                LibrarySourceNode.relative_path == "a-large/late.png"
-            ))
+            earlier_node_id = db.scalar(
+                select(LibrarySourceNode.id).where(
+                    LibrarySourceNode.relative_path == "a-large/late.png"
+                )
+            )
             assert earlier_node_id is not None
             outcomes = _drain(pipeline, limit=12)
             assert "book" in outcomes
             assert book_task.state == "SUCCEEDED"
-            assert db.scalar(select(LibraryResourceAsset.id).where(
-                LibraryResourceAsset.resource_id == directory.id,
-                LibraryResourceAsset.source_node_id == earlier_node_id,
-                LibraryResourceAsset.import_state == "READY",
-            )) is not None
+            assert (
+                db.scalar(
+                    select(LibraryResourceAsset.id).where(
+                        LibraryResourceAsset.resource_id == directory.id,
+                        LibraryResourceAsset.source_node_id == earlier_node_id,
+                        LibraryResourceAsset.import_state == "READY",
+                    )
+                )
+                is not None
+            )
     finally:
         engine.dispose()
 
@@ -1013,34 +1077,48 @@ def test_earlier_resource_failure_survives_later_directory_pagination(
             pipeline, _ = _pipeline(db, adapters=adapter)
             pipeline.continue_import.execute(ContinueLibraryImport("lib-1"))
             assert build_readable_resource_worker(pipeline).process_once() == "scan"
-            resources_by_format = dict(db.execute(
-                select(LibraryReadableResource.format, LibraryReadableResource.id)
-            ).all())
+            resources_by_format = dict(
+                db.execute(
+                    select(LibraryReadableResource.format, LibraryReadableResource.id)
+                ).all()
+            )
             assert set(resources_by_format) == {"EPUB", "IMAGE_DIR"}
-            db.execute(update(LibraryReadableResource).where(
-                LibraryReadableResource.id == resources_by_format["EPUB"]
-            ).values(id="a-failing-resource"))
-            db.execute(update(LibraryReadableResource).where(
-                LibraryReadableResource.id == resources_by_format["IMAGE_DIR"]
-            ).values(id="z-paged-resource"))
+            db.execute(
+                update(LibraryReadableResource)
+                .where(LibraryReadableResource.id == resources_by_format["EPUB"])
+                .values(id="a-failing-resource")
+            )
+            db.execute(
+                update(LibraryReadableResource)
+                .where(LibraryReadableResource.id == resources_by_format["IMAGE_DIR"])
+                .values(id="z-paged-resource")
+            )
             db.commit()
             resources = db.execute(
-                select(LibraryReadableResource.id, LibraryReadableResource.format)
-                .order_by(LibraryReadableResource.id)
+                select(
+                    LibraryReadableResource.id, LibraryReadableResource.format
+                ).order_by(LibraryReadableResource.id)
             ).all()
             assert resources[0].format == "EPUB"
             assert resources[1].format == "IMAGE_DIR"
 
             assert build_readable_resource_worker(pipeline).process_once() == "failed"
-            task = db.scalar(select(LibraryImportTask).where(
-                LibraryImportTask.kind == "IMPORT_BOOK"
-            ))
+            task = db.scalar(
+                select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
+            )
             assert task is not None and task.state == "FAILED"
             assert task.error_summary == "PARSE_FAILED"
-            assert db.scalar(select(func.count()).select_from(LibraryResourceAsset).where(
-                LibraryResourceAsset.resource_id == resources[1].id,
-                LibraryResourceAsset.import_state == "READY",
-            )) == 205
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryResourceAsset)
+                    .where(
+                        LibraryResourceAsset.resource_id == resources[1].id,
+                        LibraryResourceAsset.import_state == "READY",
+                    )
+                )
+                == 205
+            )
             metadata = db.get(LibraryBookMetadata, task.book_id)
             assert metadata is not None and metadata.metadata_state == "COMPLETED"
             assert metadata.processed_revision == metadata.import_revision
@@ -1050,7 +1128,8 @@ def test_earlier_resource_failure_survives_later_directory_pagination(
 
 @pytest.mark.parametrize("bad_index", [0, 128, 256])
 def test_directory_failed_member_isolated_then_new_task_repairs_after_restart(
-    tmp_path: Path, bad_index: int,
+    tmp_path: Path,
+    bad_index: int,
 ) -> None:
     class CountingAdapter(RegistryResourceAdapterExecutor):
         def __init__(self) -> None:
@@ -1062,8 +1141,12 @@ def test_directory_failed_member_isolated_then_new_task_repairs_after_restart(
             self.visited[absolute_path.name] += 1
             if absolute_path.name == self.fail_name:
                 return FileParseResult(
-                    ok=False, adapter=kwargs["adapter"], resource_title=None,
-                    asset=None, error_code="PARSE_FAILED", error_summary="PARSE_FAILED",
+                    ok=False,
+                    adapter=kwargs["adapter"],
+                    resource_title=None,
+                    asset=None,
+                    error_code="PARSE_FAILED",
+                    error_summary="PARSE_FAILED",
                 )
             return super().parse_file(absolute_path=absolute_path, **kwargs)
 
@@ -1085,7 +1168,9 @@ def test_directory_failed_member_isolated_then_new_task_repairs_after_restart(
             pipeline.scan_library_source_tree.execute_library("lib-1")
             resource_id = db.scalar(select(LibraryReadableResource.id))
             resource = db.get(LibraryReadableResource, resource_id)
-            db.execute(delete(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK"))
+            db.execute(
+                delete(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
+            )
             pipeline.queue.request_book_work(
                 book_id=resource.book_id,
                 work=BookWork(resource_ids=(resource_id,)),
@@ -1101,10 +1186,14 @@ def test_directory_failed_member_isolated_then_new_task_repairs_after_restart(
             directory_task_id = directory_task.id
             book_id = resource.book_id
             ordered_nodes = db.scalars(
-                select(LibrarySourceNode).where(
-                    LibrarySourceNode.relative_path.startswith("album/", autoescape=True),
+                select(LibrarySourceNode)
+                .where(
+                    LibrarySourceNode.relative_path.startswith(
+                        "album/", autoescape=True
+                    ),
                     LibrarySourceNode.physical_kind == "REGULAR_FILE",
-                ).order_by(LibrarySourceNode.id)
+                )
+                .order_by(LibrarySourceNode.id)
             ).all()
             assert len(ordered_nodes) == 257
             page = SqlAlchemyBookResourceRepository(db).page_directory_members(
@@ -1128,7 +1217,9 @@ def test_directory_failed_member_isolated_then_new_task_repairs_after_restart(
             old_task = db.get(LibraryImportTask, directory_task_id)
             assert old_task is not None and old_task.state == "FAILED"
             assets = db.scalars(
-                select(LibraryResourceAsset).where(LibraryResourceAsset.resource_id == resource_id)
+                select(LibraryResourceAsset).where(
+                    LibraryResourceAsset.resource_id == resource_id
+                )
             ).all()
             assert len(assets) == 257
             assert sum(asset.import_state == "FAILED" for asset in assets) == 1
@@ -1157,20 +1248,25 @@ def test_directory_failed_member_isolated_then_new_task_repairs_after_restart(
             assert db.get(LibraryImportTask, new_task_id).state == "SUCCEEDED"
         assert adapter.visited[bad_name] == 2
         assert all(
-            count == 1 for name, count in adapter.visited.items()
-            if name != bad_name
+            count == 1 for name, count in adapter.visited.items() if name != bad_name
         )
         with Session(engine) as db:
             repaired_assets = db.scalars(
-                select(LibraryResourceAsset).where(LibraryResourceAsset.resource_id == resource_id)
+                select(LibraryResourceAsset).where(
+                    LibraryResourceAsset.resource_id == resource_id
+                )
             ).all()
             assert all(asset.import_state == "READY" for asset in repaired_assets)
-            assert {asset.source_node_id: asset.id for asset in repaired_assets} == original_ids
+            assert {
+                asset.source_node_id: asset.id for asset in repaired_assets
+            } == original_ids
     finally:
         engine.dispose()
 
 
-def test_real_wav_directory_uses_same_member_yield_and_audio_aggregate(tmp_path: Path) -> None:
+def test_real_wav_directory_uses_same_member_yield_and_audio_aggregate(
+    tmp_path: Path,
+) -> None:
     engine = _bootstrap(tmp_path)
     root = tmp_path / "books"
     try:
@@ -1187,12 +1283,16 @@ def test_real_wav_directory_uses_same_member_yield_and_audio_aggregate(tmp_path:
                     output.writeframes(b"\x00\x00" * 800)
             pipeline, _ = _pipeline(db, adapters=RegistryResourceAdapterExecutor())
             pipeline.scan_library_source_tree.execute_library("lib-1")
-            resource = db.scalar(select(LibraryReadableResource).where(
-                LibraryReadableResource.format == "AUDIOBOOK_DIR"
-            ))
+            resource = db.scalar(
+                select(LibraryReadableResource).where(
+                    LibraryReadableResource.format == "AUDIOBOOK_DIR"
+                )
+            )
             assert resource is not None
             resource_id = resource.id
-            db.execute(delete(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK"))
+            db.execute(
+                delete(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
+            )
             pipeline.queue.request_book_work(
                 book_id=resource.book_id,
                 work=BookWork(resource_ids=(resource_id,)),
@@ -1204,10 +1304,17 @@ def test_real_wav_directory_uses_same_member_yield_and_audio_aggregate(tmp_path:
             metadata = db.get(LibraryReadableResourceMetadata, resource_id)
             assert metadata.track_count == 129
             assert metadata.duration_ms == 129 * 100
-            assert db.scalar(select(func.count()).select_from(LibraryResourceAsset).where(
-                LibraryResourceAsset.resource_id == resource_id,
-                LibraryResourceAsset.import_state == "READY",
-            )) == 129
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryResourceAsset)
+                    .where(
+                        LibraryResourceAsset.resource_id == resource_id,
+                        LibraryResourceAsset.import_state == "READY",
+                    )
+                )
+                == 129
+            )
     finally:
         engine.dispose()
 
@@ -1229,12 +1336,16 @@ def test_directory_member_budget_edges(tmp_path: Path, member_count: int) -> Non
                 (album / f"{index:03}.png").write_bytes(image)
             pipeline, _ = _pipeline(db, adapters=RegistryResourceAdapterExecutor())
             pipeline.scan_library_source_tree.execute_library("lib-1")
-            resource = db.scalar(select(LibraryReadableResource).where(
-                LibraryReadableResource.format == "IMAGE_DIR"
-            ))
+            resource = db.scalar(
+                select(LibraryReadableResource).where(
+                    LibraryReadableResource.format == "IMAGE_DIR"
+                )
+            )
             assert resource is not None
             resource_id, anchor_id = resource.id, resource.source_node_id
-            db.execute(delete(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK"))
+            db.execute(
+                delete(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
+            )
             pipeline.queue.request_book_work(
                 book_id=resource.book_id,
                 work=BookWork(resource_ids=(resource_id,)),
@@ -1244,11 +1355,20 @@ def test_directory_member_budget_edges(tmp_path: Path, member_count: int) -> Non
             member_queries: list[tuple[str, tuple[object, ...]]] = []
             anchor_queries: list[tuple[str, tuple[object, ...]]] = []
 
-            def observe_member_query(conn, cursor, statement, parameters, context, executemany):
-                if "processedSourceVersion" in statement and "LibrarySourceNode" in statement:
+            def observe_member_query(
+                conn, cursor, statement, parameters, context, executemany
+            ):
+                if (
+                    "processedSourceVersion" in statement
+                    and "LibrarySourceNode" in statement
+                ):
                     # Preparation reads one asset by resource and anchor. Only
                     # the member scan starts from the source node table.
-                    queries = member_queries if 'FROM "LibrarySourceNode"' in statement else anchor_queries
+                    queries = (
+                        member_queries
+                        if 'FROM "LibrarySourceNode"' in statement
+                        else anchor_queries
+                    )
                     queries.append((statement, parameters))
 
             event.listen(engine, "before_cursor_execute", observe_member_query)
@@ -1267,16 +1387,24 @@ def test_directory_member_budget_edges(tmp_path: Path, member_count: int) -> Non
             for sql, params in member_queries:
                 before, limit, _ = sql.partition("LIMIT ?")
                 assert limit and params[before.count("?")] == 128
-            assert db.scalar(select(func.count()).select_from(LibraryResourceAsset).where(
-                LibraryResourceAsset.resource_id == resource_id,
-                LibraryResourceAsset.import_state == "READY",
-            )) == member_count
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryResourceAsset)
+                    .where(
+                        LibraryResourceAsset.resource_id == resource_id,
+                        LibraryResourceAsset.import_state == "READY",
+                    )
+                )
+                == member_count
+            )
     finally:
         engine.dispose()
 
 
 def test_directory_batch_rollback_does_not_advance_member_cursor(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     engine = _bootstrap(tmp_path)
     root = tmp_path / "books"
@@ -1290,11 +1418,15 @@ def test_directory_batch_rollback_does_not_advance_member_cursor(
                 (album / f"{index:03}.png").write_bytes(b"png")
             pipeline, _ = _pipeline(db)
             pipeline.scan_library_source_tree.execute_library("lib-1")
-            resource = db.scalar(select(LibraryReadableResource).where(
-                LibraryReadableResource.format == "IMAGE_DIR"
-            ))
+            resource = db.scalar(
+                select(LibraryReadableResource).where(
+                    LibraryReadableResource.format == "IMAGE_DIR"
+                )
+            )
             assert resource is not None
-            db.execute(delete(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK"))
+            db.execute(
+                delete(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
+            )
             pipeline.queue.request_book_work(
                 book_id=resource.book_id,
                 work=BookWork(resource_ids=(resource.id,)),
@@ -1308,14 +1440,23 @@ def test_directory_batch_rollback_does_not_advance_member_cursor(
                 raise RuntimeError("injected directory batch failure")
 
             monkeypatch.setattr(
-                SqlAlchemyBookResourceRepository, "save_directory_assets", fail_after_write
+                SqlAlchemyBookResourceRepository,
+                "save_directory_assets",
+                fail_after_write,
             )
             assert build_readable_resource_worker(pipeline).process_once() == "failed"
-            task = db.scalar(select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK"))
+            task = db.scalar(
+                select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
+            )
             assert task.directory_member_cursor is None
-            assert db.scalar(select(func.count()).select_from(LibraryResourceAsset).where(
-                LibraryResourceAsset.resource_id == resource.id
-            )) == 0
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryResourceAsset)
+                    .where(LibraryResourceAsset.resource_id == resource.id)
+                )
+                == 0
+            )
     finally:
         engine.dispose()
 
@@ -1355,11 +1496,14 @@ def test_resource_step_processes_file_without_a_resource_task_row(
                 0,
                 [],
             )
-            assert db.scalar(
-                select(func.count()).select_from(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_RESOURCE"
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryImportTask)
+                    .where(LibraryImportTask.kind == "IMPORT_RESOURCE")
                 )
-            ) == 0
+                == 0
+            )
             asset = db.scalar(select(LibraryResourceAsset))
             assert asset is not None and asset.import_state == "READY"
     finally:
@@ -1408,11 +1552,14 @@ def test_resource_step_processes_directory_without_a_resource_task_row(
                 0,
                 [],
             )
-            assert db.scalar(
-                select(func.count()).select_from(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_RESOURCE"
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryImportTask)
+                    .where(LibraryImportTask.kind == "IMPORT_RESOURCE")
                 )
-            ) == 0
+                == 0
+            )
             assert (
                 db.scalar(
                     select(func.count())
@@ -1496,11 +1643,14 @@ def test_resource_step_records_directory_parse_failure_without_a_resource_task_r
             assert assets[valid_node.id].import_state == "READY"
             assert assets[failed_node.id].import_state == "FAILED"
             assert assets[failed_node.id].failure_reason == expected_error
-            assert db.scalar(
-                select(func.count()).select_from(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_RESOURCE"
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryImportTask)
+                    .where(LibraryImportTask.kind == "IMPORT_RESOURCE")
                 )
-            ) == 0
+                == 0
+            )
     finally:
         engine.dispose()
 
@@ -1542,14 +1692,17 @@ def test_resource_step_discards_late_result_without_a_resource_task_row(
             )
             assert result.outcome == "cancelled"
             assert (run.started, run.succeeded, run.failures) == (1, 0, [])
-            assert db.scalar(select(func.count()).select_from(LibraryResourceAsset)) == 0
+            assert (
+                db.scalar(select(func.count()).select_from(LibraryResourceAsset)) == 0
+            )
     finally:
         engine.dispose()
 
 
 @pytest.mark.parametrize("changed", ["file", "template", "size", "mtime", "adapter"])
 def test_resource_step_rejects_changed_input_without_follow_up_task(
-    tmp_path: Path, changed: str,
+    tmp_path: Path,
+    changed: str,
 ) -> None:
     engine = _bootstrap(tmp_path)
     root = tmp_path / "books"
@@ -1566,7 +1719,9 @@ def test_resource_step_rejects_changed_input_without_follow_up_task(
                     if changed == "template":
                         other.get(Library, "lib-1").filename_template = "{title}"
                     elif changed == "adapter":
-                        other.get(LibraryReadableResource, resource.id).adapter_version = "next"
+                        other.get(
+                            LibraryReadableResource, resource.id
+                        ).adapter_version = "next"
                     elif changed == "size":
                         other.get(LibrarySourceNode, node.id).observed_size_bytes += 1
                     else:
@@ -1608,17 +1763,24 @@ def test_resource_step_rejects_changed_input_without_follow_up_task(
                 0,
                 ["RESOURCE_INPUT_CHANGED"],
             )
-            assert db.scalar(select(func.count()).select_from(LibraryResourceAsset)) == 0
-            assert db.scalar(
-                select(func.count()).select_from(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_RESOURCE"
+            assert (
+                db.scalar(select(func.count()).select_from(LibraryResourceAsset)) == 0
+            )
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryImportTask)
+                    .where(LibraryImportTask.kind == "IMPORT_RESOURCE")
                 )
-            ) == 0
+                == 0
+            )
     finally:
         engine.dispose()
 
 
-def test_resource_step_reads_only_import_inputs_and_rechecks_version_once(tmp_path: Path) -> None:
+def test_resource_step_reads_only_import_inputs_and_rechecks_version_once(
+    tmp_path: Path,
+) -> None:
     engine = _bootstrap(tmp_path)
     root = tmp_path / "books"
     statements: list[str] = []
@@ -1635,12 +1797,16 @@ def test_resource_step_reads_only_import_inputs_and_rechecks_version_once(tmp_pa
             pipeline = build_readable_resource_pipeline(db)
             pipeline.scan_library_source_tree.execute_library("lib-1")
             resource_id, node_id = db.execute(
-                select(LibraryReadableResource.id, LibraryReadableResource.source_node_id)
+                select(
+                    LibraryReadableResource.id, LibraryReadableResource.source_node_id
+                )
             ).one()
             event.listen(engine, "before_cursor_execute", record)
             try:
                 result = pipeline.process_import_task.process_resource(
-                    library_id="lib-1", resource_id=resource_id, source_node_id=node_id,
+                    library_id="lib-1",
+                    resource_id=resource_id,
+                    source_node_id=node_id,
                     run=_RecordingResourceRun(),
                 )
             finally:
@@ -1650,17 +1816,27 @@ def test_resource_step_reads_only_import_inputs_and_rechecks_version_once(tmp_pa
             assert sum('"OrganizePolicy"' in sql for sql in statements) == 1
             inputs = [sql for sql in statements if '"filenameTemplate"' in sql]
             assert len(inputs) == 2
-            assert all('"LibraryReadableResource"' in sql and '"LibrarySourceNode"' in sql for sql in inputs)
-            assert all('"ignorePatterns"' not in sql and '"scanContextVersion"' not in sql for sql in inputs)
+            assert all(
+                '"LibraryReadableResource"' in sql and '"LibrarySourceNode"' in sql
+                for sql in inputs
+            )
+            assert all(
+                '"ignorePatterns"' not in sql and '"scanContextVersion"' not in sql
+                for sql in inputs
+            )
             assert '"rootPath"' in inputs[0] and '"rootPath"' not in inputs[1]
             assert '"relativePath"' not in inputs[1]
             assert '"processedSourceVersion"' in inputs[0]
             assert '"LibraryResourceAsset"' not in inputs[1]
             assert not any(
                 '"LibraryResourceAsset"' in sql
-                for sql in statements[statements.index(inputs[0]) + 1 : statements.index(inputs[1])]
+                for sql in statements[
+                    statements.index(inputs[0]) + 1 : statements.index(inputs[1])
+                ]
             )
-            assert not any('"LibraryResourceAssetMetadata"' in sql for sql in statements)
+            assert not any(
+                '"LibraryResourceAssetMetadata"' in sql for sql in statements
+            )
             ownership = [sql for sql in statements if '"LibraryBookMetadata"' in sql]
             assert len(ownership) == 1
             assert '"LibraryReadableResourceMetadata"' in ownership[0]
@@ -1669,7 +1845,11 @@ def test_resource_step_reads_only_import_inputs_and_rechecks_version_once(tmp_pa
             saved = pipeline.books_resources.resource_import_inputs(
                 resource_id=resource_id, source_node_id=node_id
             )
-            assert saved is not None and saved.asset_ready and saved.processed_source_version
+            assert (
+                saved is not None
+                and saved.asset_ready
+                and saved.processed_source_version
+            )
     finally:
         engine.dispose()
 
@@ -1686,7 +1866,9 @@ def test_resource_import_projection_preserves_target_errors(tmp_path: Path) -> N
             pipeline = build_readable_resource_pipeline(db)
             pipeline.scan_library_source_tree.execute_library("lib-1")
             (resource, node), (_, other_node) = db.execute(
-                select(LibraryReadableResource.id, LibraryReadableResource.source_node_id)
+                select(
+                    LibraryReadableResource.id, LibraryReadableResource.source_node_id
+                )
             ).all()
             process = pipeline.process_import_task
             for library_id, resource_id, node_id, outcome in (
@@ -1697,20 +1879,30 @@ def test_resource_import_projection_preserves_target_errors(tmp_path: Path) -> N
             ):
                 run = _RecordingResourceRun()
                 result = process.process_resource(
-                    library_id=library_id, resource_id=resource_id, source_node_id=node_id, run=run,
+                    library_id=library_id,
+                    resource_id=resource_id,
+                    source_node_id=node_id,
+                    run=run,
                 )
                 assert result.outcome == outcome
                 assert run.started == 0 and len(run.failures) == 1
             inputs = pipeline.books_resources.resource_import_inputs(
-                resource_id=resource, source_node_id=node,
+                resource_id=resource,
+                source_node_id=node,
             )
             assert inputs is not None
-            assert pipeline.books_resources.regular_file_import_version(
-                replace(inputs, library_id="other")
-            ) is None
-            assert pipeline.books_resources.regular_file_import_version(
-                replace(inputs, node_id=other_node)
-            ) is None
+            assert (
+                pipeline.books_resources.regular_file_import_version(
+                    replace(inputs, library_id="other")
+                )
+                is None
+            )
+            assert (
+                pipeline.books_resources.regular_file_import_version(
+                    replace(inputs, node_id=other_node)
+                )
+                is None
+            )
             db.get(Library, "lib-1").deletion_requested_at = datetime.now(UTC)
             db.commit()
             with pytest.raises(LookupError, match="lib-1"):
@@ -1746,7 +1938,9 @@ def test_single_consumer_processes_by_created_at_order(tmp_path: Path) -> None:
         engine.dispose()
 
 
-def test_file_discovery_releases_writer_between_complete_book_groups(tmp_path: Path) -> None:
+def test_file_discovery_releases_writer_between_complete_book_groups(
+    tmp_path: Path,
+) -> None:
     engine = _bootstrap(tmp_path)
     root = tmp_path / "books"
     try:
@@ -1763,10 +1957,14 @@ def test_file_discovery_releases_writer_between_complete_book_groups(tmp_path: P
             def observe_committed_books(_session):
                 with Session(engine) as reader:
                     books = reader.scalar(select(func.count()).select_from(LibraryBook))
-                    tasks = reader.scalar(select(func.count()).select_from(LibraryImportTask).where(
-                        LibraryImportTask.kind == "IMPORT_BOOK",
-                        LibraryImportTask.state == "QUEUED",
-                    ))
+                    tasks = reader.scalar(
+                        select(func.count())
+                        .select_from(LibraryImportTask)
+                        .where(
+                            LibraryImportTask.kind == "IMPORT_BOOK",
+                            LibraryImportTask.state == "QUEUED",
+                        )
+                    )
                     assert books == tasks
                     committed.append(books)
 
@@ -1789,7 +1987,9 @@ def test_discovery_registers_books_without_running_them_mid_scan(
                 (root / f"book-{index:03}.epub").write_bytes(b"book")
             db.commit()
             pipeline, _ = _pipeline(db)
-            original = pipeline.scan_library_source_tree._filesystem.iter_directory_entries
+            original = (
+                pipeline.scan_library_source_tree._filesystem.iter_directory_entries
+            )
             root_enumerations = 0
             observed_early_completion = False
 
@@ -1960,7 +2160,8 @@ def test_discovery_parent_stays_succeeded_after_child_terminal_failure(
                 if (
                     not failed
                     and context.isupdate
-                    and context.compiled.statement.table.name == LibraryImportTask.__tablename__
+                    and context.compiled.statement.table.name
+                    == LibraryImportTask.__tablename__
                     and "SUCCEEDED" in parameters
                     and "executionVersion" in statement
                 ):
@@ -1980,12 +2181,16 @@ def test_discovery_parent_stays_succeeded_after_child_terminal_failure(
                 event.remove(engine, "before_cursor_execute", fail_one_book_terminal)
             assert failed
             parent = db.scalar(
-                select(LibraryImportTask).where(LibraryImportTask.kind == "SCAN_LIBRARY")
+                select(LibraryImportTask).where(
+                    LibraryImportTask.kind == "SCAN_LIBRARY"
+                )
             )
-            book = db.scalar(select(LibraryImportTask).where(
-                LibraryImportTask.kind == "IMPORT_BOOK",
-                LibraryImportTask.state == "FAILED",
-            ))
+            book = db.scalar(
+                select(LibraryImportTask).where(
+                    LibraryImportTask.kind == "IMPORT_BOOK",
+                    LibraryImportTask.state == "FAILED",
+                )
+            )
             assert parent is not None and parent.state == "SUCCEEDED"
             assert book is not None
             assert "sqlalchemy.exc.OperationalError:" in book.error_summary
@@ -2035,9 +2240,9 @@ def test_pdf_adapter_upgrade_replaces_persisted_unsplit_tags(tmp_path: Path) -> 
                 'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" '
                 'xmlns:dc="http://purl.org/dc/elements/1.1/">'
                 '<rdf:RDF><rdf:Description rdf:about="">'
-                '<dc:subject><rdf:Bag><rdf:li>儿童文学/奇幻/冒险'
-                '</rdf:li></rdf:Bag></dc:subject>'
-                '</rdf:Description></rdf:RDF></x:xmpmeta>'
+                "<dc:subject><rdf:Bag><rdf:li>儿童文学/奇幻/冒险"
+                "</rdf:li></rdf:Bag></dc:subject>"
+                "</rdf:Description></rdf:RDF></x:xmpmeta>"
             ).encode()
             writer.write(path)
             pipeline, _ = _pipeline(db, adapters=RegistryResourceAdapterExecutor())
@@ -2054,16 +2259,21 @@ def test_pdf_adapter_upgrade_replaces_persisted_unsplit_tags(tmp_path: Path) -> 
             for candidate in old_candidates:
                 if candidate["source"] == "EMBEDDED":
                     candidate["metadata"]["subjects"] = ["儿童文学/奇幻/冒险"]
-            asset.local_metadata_candidates = json.dumps(old_candidates, ensure_ascii=False)
+            asset.local_metadata_candidates = json.dumps(
+                old_candidates, ensure_ascii=False
+            )
             old_version = json.loads(asset.processed_source_version)
             old_version[3] = "1"
-            asset.processed_source_version = json.dumps(old_version, separators=(",", ":"))
+            asset.processed_source_version = json.dumps(
+                old_version, separators=(",", ":")
+            )
             resource.adapter_version = "1"
             db.execute(
                 delete(LibraryBookFacet).where(LibraryBookFacet.book_id == book.id)
             )
             old_tag = LibraryFacet(
-                kind="TAG", name="儿童文学/奇幻/冒险",
+                kind="TAG",
+                name="儿童文学/奇幻/冒险",
                 normalized_name="儿童文学/奇幻/冒险",
             )
             db.add(old_tag)
@@ -2078,7 +2288,10 @@ def test_pdf_adapter_upgrade_replaces_persisted_unsplit_tags(tmp_path: Path) -> 
             current_asset = db.get(LibraryResourceAsset, asset.id)
             assert current_asset is not None
             embedded = next(
-                candidate for candidate in decode_observations(current_asset.local_metadata_candidates)
+                candidate
+                for candidate in decode_observations(
+                    current_asset.local_metadata_candidates
+                )
                 if candidate.source == "EMBEDDED"
             )
             assert embedded.metadata.subjects == ("儿童文学", "奇幻", "冒险")
@@ -2111,7 +2324,11 @@ def test_startup_marks_running_as_worker_interrupted(tmp_path: Path, caplog) -> 
             assert row is not None
             assert row.state == "FAILED"
             assert row.error_summary == "WORKER_INTERRUPTED"
-            record = next(record for record in caplog.records if "persisted RUNNING task" in record.message)
+            record = next(
+                record
+                for record in caplog.records
+                if "persisted RUNNING task" in record.message
+            )
             assert not hasattr(record, "task_id")
             assert not hasattr(record, "library_id")
             assert not hasattr(record, "task_kind")
@@ -2148,10 +2365,12 @@ def test_failed_book_stays_terminal_and_later_scan_creates_new_task(
             worker = build_readable_resource_worker(pipeline)
             assert worker.process_once() == "scan"
             assert pipeline.queue.get_book_task(book_task.id).state == "FAILED"
-            new_tasks = db.scalars(select(LibraryImportTask).where(
-                LibraryImportTask.kind == "IMPORT_BOOK",
-                LibraryImportTask.id != book_task.id,
-            )).all()
+            new_tasks = db.scalars(
+                select(LibraryImportTask).where(
+                    LibraryImportTask.kind == "IMPORT_BOOK",
+                    LibraryImportTask.id != book_task.id,
+                )
+            ).all()
             assert len(new_tasks) == 1 and new_tasks[0].state == "QUEUED"
             assert worker.process_once() == "book"
             assert db.get(LibraryImportTask, book_task.id).state == "FAILED"
@@ -2161,7 +2380,8 @@ def test_failed_book_stays_terminal_and_later_scan_creates_new_task(
 
 @pytest.mark.parametrize("scan_target", ("library", "source"))
 def test_unchanged_scan_completes_failed_identification_without_reparsing(
-    tmp_path: Path, scan_target: str,
+    tmp_path: Path,
+    scan_target: str,
 ) -> None:
     engine = _bootstrap(tmp_path)
     root = tmp_path / "library"
@@ -2196,9 +2416,9 @@ def test_unchanged_scan_completes_failed_identification_without_reparsing(
             finally:
                 pipeline.identify_book.execute = original_identify
 
-            old_task = db.scalar(select(LibraryImportTask).where(
-                LibraryImportTask.kind == "IMPORT_BOOK"
-            ))
+            old_task = db.scalar(
+                select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
+            )
             assert old_task is not None and old_task.state == "FAILED"
             assert adapter.parse_count == 1
             asset = db.scalar(select(LibraryResourceAsset))
@@ -2217,10 +2437,12 @@ def test_unchanged_scan_completes_failed_identification_without_reparsing(
             assert worker.process_once() == (
                 "scan" if scan_target == "library" else "continue_source"
             )
-            new_tasks = db.scalars(select(LibraryImportTask).where(
-                LibraryImportTask.kind == "IMPORT_BOOK",
-                LibraryImportTask.id != old_task.id,
-            )).all()
+            new_tasks = db.scalars(
+                select(LibraryImportTask).where(
+                    LibraryImportTask.kind == "IMPORT_BOOK",
+                    LibraryImportTask.id != old_task.id,
+                )
+            ).all()
             assert len(new_tasks) == 1
             assert new_tasks[0].state == "QUEUED"
             assert worker.process_once() == "book"
@@ -2235,9 +2457,14 @@ def test_unchanged_scan_completes_failed_identification_without_reparsing(
             pipeline.continue_import.execute(ContinueLibraryImport("lib-1"))
             assert worker.process_once() == "scan"
             assert worker.process_once() == "idle"
-            assert db.scalar(select(func.count()).select_from(LibraryImportTask).where(
-                LibraryImportTask.kind == "IMPORT_BOOK"
-            )) == 2
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryImportTask)
+                    .where(LibraryImportTask.kind == "IMPORT_BOOK")
+                )
+                == 2
+            )
     finally:
         engine.dispose()
 
@@ -2268,9 +2495,7 @@ def test_succeeded_not_reexecuted_and_no_duplicate_entities(tmp_path: Path) -> N
             assert len(db.scalars(select(LibraryReadableResource)).all()) == 1
             assert len(db.scalars(select(LibraryResourceAsset)).all()) == 1
             book_tasks = db.scalars(
-                select(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_BOOK"
-                )
+                select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
             ).all()
             assert len(book_tasks) == 1
             assert book_tasks[0].state == "SUCCEEDED"
@@ -2297,9 +2522,7 @@ def test_scan_creates_new_fb2_task_when_text_adapter_contract_upgrades(
 
             resource = db.scalar(select(LibraryReadableResource))
             task = db.scalar(
-                select(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_BOOK"
-                )
+                select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
             )
             assert resource is not None
             assert task is not None
@@ -2322,10 +2545,12 @@ def test_scan_creates_new_fb2_task_when_text_adapter_contract_upgrades(
 
             upgraded = db.get(LibraryReadableResource, resource.id)
             old_task = db.get(LibraryImportTask, original_task_id)
-            new_task = db.scalar(select(LibraryImportTask).where(
-                LibraryImportTask.kind == "IMPORT_BOOK",
-                LibraryImportTask.id != original_task_id,
-            ))
+            new_task = db.scalar(
+                select(LibraryImportTask).where(
+                    LibraryImportTask.kind == "IMPORT_BOOK",
+                    LibraryImportTask.id != original_task_id,
+                )
+            )
             interpretation = db.scalar(
                 select(LibrarySourceNodeInterpretation).where(
                     LibrarySourceNodeInterpretation.source_node_id
@@ -2403,9 +2628,7 @@ def test_changed_file_observation_creates_new_task_only_once(
             resource = db.scalar(select(LibraryReadableResource))
             asset = db.scalar(select(LibraryResourceAsset))
             task = db.scalar(
-                select(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_BOOK"
-                )
+                select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
             )
             assert node is not None
             assert resource is not None
@@ -2451,10 +2674,12 @@ def test_changed_file_observation_creates_new_task_only_once(
             refreshed_resource = db.get(LibraryReadableResource, resource.id)
             refreshed_asset = db.get(LibraryResourceAsset, asset.id)
             old_task = db.get(LibraryImportTask, original_task_id)
-            new_task = db.scalar(select(LibraryImportTask).where(
-                LibraryImportTask.kind == "IMPORT_BOOK",
-                LibraryImportTask.id != original_task_id,
-            ))
+            new_task = db.scalar(
+                select(LibraryImportTask).where(
+                    LibraryImportTask.kind == "IMPORT_BOOK",
+                    LibraryImportTask.id != original_task_id,
+                )
+            )
             assert refreshed_node is not None
             assert refreshed_node.observed_size_bytes == len(b"replacement-content")
             assert refreshed_node.observed_mtime_ns == replacement_mtime_ns
@@ -2714,18 +2939,23 @@ def test_shared_scan_converges_existing_audio_file_resources_to_one_directory(
                 is None
             )
             book_task = db.scalar(
-                select(LibraryImportTask).where(
+                select(LibraryImportTask)
+                .where(
                     LibraryImportTask.kind == "IMPORT_BOOK",
                     LibraryImportTask.book_id == resources[0].book_id,
                     LibraryImportTask.state == "SUCCEEDED",
-                ).order_by(LibraryImportTask.created_at.desc())
+                )
+                .order_by(LibraryImportTask.created_at.desc())
             )
             assert book_task is not None and book_task.state == "SUCCEEDED"
-            assert db.scalar(
-                select(func.count())
-                .select_from(LibraryImportTask)
-                .where(LibraryImportTask.kind == "IMPORT_RESOURCE")
-            ) == 0
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryImportTask)
+                    .where(LibraryImportTask.kind == "IMPORT_RESOURCE")
+                )
+                == 0
+            )
     finally:
         engine.dispose()
 
@@ -3227,7 +3457,10 @@ def test_partial_asset_failure_keeps_ready_resource(tmp_path: Path) -> None:
             assert task.error_summary == "PARSE_FAILED"
             assert failed[0].failure_reason == "PARSE_FAILED"
             book_metadata = db.get(LibraryBookMetadata, resource.book_id)
-            assert book_metadata is not None and book_metadata.metadata_state == "COMPLETED"
+            assert (
+                book_metadata is not None
+                and book_metadata.metadata_state == "COMPLETED"
+            )
             summary = resource_import_summaries(db, (resource.book_id,))[
                 resource.book_id
             ]
@@ -3343,7 +3576,9 @@ class StubBoomAdapter(StubAlwaysOkAdapter):
         raise RuntimeError("simulated adapter crash")
 
 
-def test_unexpected_adapter_error_preserves_original_type_and_message(tmp_path: Path) -> None:
+def test_unexpected_adapter_error_preserves_original_type_and_message(
+    tmp_path: Path,
+) -> None:
     engine = _bootstrap(tmp_path)
     root = tmp_path / "books"
     try:
@@ -3487,28 +3722,33 @@ def test_failed_source_scan_does_not_control_accepted_books_with_literal_names(
             assert worker.process_once() == "scan"
             books = db.execute(
                 select(LibraryBook, LibrarySourceNode).join(
-                    LibrarySourceNode, LibrarySourceNode.id == LibraryBook.source_node_id
+                    LibrarySourceNode,
+                    LibrarySourceNode.id == LibraryBook.source_node_id,
                 )
             ).all()
             assert {node.name for _, node in books} == {"Book%_", "Book%_extra"}
             first_node = next(node for _, node in books if node.name == "Book%_")
             failed_scan = pipeline.queue.enqueue(
-                kind="CONTINUE_SOURCE", library_id="lib-1",
+                kind="CONTINUE_SOURCE",
+                library_id="lib-1",
                 source_node_id=first_node.id,
             )
             pipeline.queue.mark_running(failed_scan.id, started_at=datetime.now(UTC))
             pipeline.queue.mark_failed(
-                failed_scan.id, error_summary="SCAN_FAILED",
+                failed_scan.id,
+                error_summary="SCAN_FAILED",
                 finished_at=datetime.now(UTC),
             )
             db.commit()
             assert _drain(pipeline) == ["book", "book"]
             assert db.get(LibraryImportTask, failed_scan.id).state == "FAILED"
             for book, _ in books:
-                task = db.scalar(select(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_BOOK",
-                    LibraryImportTask.book_id == book.id,
-                ))
+                task = db.scalar(
+                    select(LibraryImportTask).where(
+                        LibraryImportTask.kind == "IMPORT_BOOK",
+                        LibraryImportTask.book_id == book.id,
+                    )
+                )
                 assert task is not None and task.state == "SUCCEEDED"
                 metadata = db.get(LibraryBookMetadata, book.id)
                 assert metadata is not None and metadata.metadata_state == "COMPLETED"
@@ -3537,16 +3777,18 @@ def test_failed_asset_finishes_book_and_new_import_identifies_new_revision(
         assert metadata.processed_revision == metadata.import_revision
         old_revision = metadata.processed_revision
         failed = db.scalar(
-            select(LibraryImportTask).where(
-                LibraryImportTask.kind == "IMPORT_BOOK"
-            )
+            select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
         )
         assert failed is not None
         assert failed.error_summary == "PARSE_FAILED"
         failed_asset = db.scalar(
-            select(LibraryResourceAsset).where(LibraryResourceAsset.import_state == "FAILED")
+            select(LibraryResourceAsset).where(
+                LibraryResourceAsset.import_state == "FAILED"
+            )
         )
-        assert failed_asset is not None and failed_asset.failure_reason == "PARSE_FAILED"
+        assert (
+            failed_asset is not None and failed_asset.failure_reason == "PARSE_FAILED"
+        )
         new_task = pipeline.queue.request_book_work(
             book_id=failed.book_id,
             work=BookWork(resource_ids=None, identify=True),
@@ -3581,16 +3823,23 @@ def test_new_volume_only_import_ignores_other_volumes_historical_failure(
             pipeline, _ = _pipeline(db, adapters=StubFailOnceAdapter({"one.txt"}))
             pipeline.continue_import.execute(ContinueLibraryImport("lib-1"))
             assert _drain(pipeline) == ["scan", "failed"]
-            old = db.scalar(select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK"))
+            old = db.scalar(
+                select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
+            )
             assert old is not None and old.state == "FAILED"
             good = db.scalar(
                 select(LibraryReadableResource)
-                .join(LibrarySourceNode, LibrarySourceNode.id == LibraryReadableResource.source_node_id)
+                .join(
+                    LibrarySourceNode,
+                    LibrarySourceNode.id == LibraryReadableResource.source_node_id,
+                )
                 .where(LibrarySourceNode.name == "two.txt")
             )
             assert good is not None
             good_asset = db.scalar(
-                select(LibraryResourceAsset).where(LibraryResourceAsset.resource_id == good.id)
+                select(LibraryResourceAsset).where(
+                    LibraryResourceAsset.resource_id == good.id
+                )
             )
             assert good_asset is not None and good_asset.import_state == "READY"
             successful_version = good_asset.processed_source_version
@@ -3604,12 +3853,18 @@ def test_new_volume_only_import_ignores_other_volumes_historical_failure(
             db.expire_all()
             assert db.get(LibraryImportTask, new.id).state == "SUCCEEDED"
             assert db.get(LibraryImportTask, old.id).state == "FAILED"
-            assert db.get(LibraryResourceAsset, good_asset.id).processed_source_version == successful_version
-            assert db.scalar(
-                select(LibraryResourceAsset.import_state).where(
-                    LibraryResourceAsset.import_state == "FAILED"
+            assert (
+                db.get(LibraryResourceAsset, good_asset.id).processed_source_version
+                == successful_version
+            )
+            assert (
+                db.scalar(
+                    select(LibraryResourceAsset.import_state).where(
+                        LibraryResourceAsset.import_state == "FAILED"
+                    )
                 )
-            ) == "FAILED"
+                == "FAILED"
+            )
     finally:
         engine.dispose()
 
@@ -3674,7 +3929,9 @@ def test_terminal_partial_failure_preserves_identification_until_new_import(
     ],
 )
 def test_book_resource_failure_does_not_starve_later_resources(
-    tmp_path: Path, count: int, failed_indexes: tuple[int, ...],
+    tmp_path: Path,
+    count: int,
+    failed_indexes: tuple[int, ...],
 ) -> None:
     engine = _bootstrap(tmp_path)
     root = tmp_path / "library"
@@ -3684,7 +3941,9 @@ def test_book_resource_failure_does_not_starve_later_resources(
             folder = root / "Series"
             folder.mkdir()
             for index in range(count):
-                (folder / f"part-{index:03}.txt").write_text("readable", encoding="utf-8")
+                (folder / f"part-{index:03}.txt").write_text(
+                    "readable", encoding="utf-8"
+                )
             db.commit()
 
             pipeline, _ = _pipeline(db)
@@ -3740,9 +3999,17 @@ def test_book_resource_failure_does_not_starve_later_resources(
             assert metadata is not None and metadata.metadata_state == "COMPLETED"
             assert metadata.processed_revision == metadata.import_revision
             assets = db.scalars(select(LibraryResourceAsset)).all()
-            assert sum(asset.import_state == "READY" for asset in assets) == count - len(failed_names)
-            assert sum(asset.import_state == "FAILED" for asset in assets) == len(failed_names)
-            ready_ids = {asset.source_node_id: asset.id for asset in assets if asset.import_state == "READY"}
+            assert sum(
+                asset.import_state == "READY" for asset in assets
+            ) == count - len(failed_names)
+            assert sum(asset.import_state == "FAILED" for asset in assets) == len(
+                failed_names
+            )
+            ready_ids = {
+                asset.source_node_id: asset.id
+                for asset in assets
+                if asset.import_state == "READY"
+            }
             old_task_id = task.id
             book_id = book.id
 
@@ -3770,7 +4037,8 @@ def test_book_resource_failure_does_not_starve_later_resources(
                     select(LibraryResourceAsset.id).where(
                         LibraryResourceAsset.source_node_id == node_id
                     )
-                ) == asset_id
+                )
+                == asset_id
                 for node_id, asset_id in ready_ids.items()
             )
             assert db.get(LibraryImportTask, old_task_id).state == "FAILED"
@@ -3796,7 +4064,10 @@ def test_request_during_book_run_is_independent_of_current_cursor(
             pipeline.scan_library_source_tree.execute_library("lib-1")
             resources = db.execute(
                 select(LibraryReadableResource.id, LibrarySourceNode.name)
-                .join(LibrarySourceNode, LibrarySourceNode.id == LibraryReadableResource.source_node_id)
+                .join(
+                    LibrarySourceNode,
+                    LibrarySourceNode.id == LibraryReadableResource.source_node_id,
+                )
                 .order_by(LibraryReadableResource.id)
             ).all()
             assert len(resources) == 129
@@ -3804,7 +4075,9 @@ def test_request_during_book_run_is_independent_of_current_cursor(
             trigger_name = resources[1].name
             book = db.scalar(select(LibraryBook))
             assert book is not None
-            db.execute(delete(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK"))
+            db.execute(
+                delete(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
+            )
             original = pipeline.queue.request_book_work(
                 book_id=book.id,
                 work=BookWork(resource_ids=None, identify=True),
@@ -3821,7 +4094,9 @@ def test_request_during_book_run_is_independent_of_current_cursor(
                     self.visited.append(absolute_path.name)
                     if absolute_path.name == trigger_name and not self.requested:
                         self.requested = True
-                        (folder / first_name).write_text("changed revision", encoding="utf-8")
+                        (folder / first_name).write_text(
+                            "changed revision", encoding="utf-8"
+                        )
                         pipeline.queue.request_book_work(
                             book_id=book.id,
                             work=BookWork(resource_ids=(first_id,)),
@@ -3837,10 +4112,12 @@ def test_request_during_book_run_is_independent_of_current_cursor(
             task = db.get(LibraryImportTask, original.id)
             assert task is not None and task.state == "SUCCEEDED"
             assert task.resource_cursor == resources[-1].id
-            new_task = db.scalar(select(LibraryImportTask).where(
-                LibraryImportTask.kind == "IMPORT_BOOK",
-                LibraryImportTask.id != original.id,
-            ))
+            new_task = db.scalar(
+                select(LibraryImportTask).where(
+                    LibraryImportTask.kind == "IMPORT_BOOK",
+                    LibraryImportTask.id != original.id,
+                )
+            )
             assert new_task is not None and new_task.state == "QUEUED"
             assert decode_book_work(new_task.book_work).resource_ids == (first_id,)
             assert worker.process_once() == "book"
@@ -3849,11 +4126,14 @@ def test_request_during_book_run_is_independent_of_current_cursor(
             db.expire_all()
             assert task.state == "SUCCEEDED"
             assert db.get(LibraryImportTask, new_task.id).state == "SUCCEEDED"
-            assert db.scalar(
-                select(func.count()).select_from(LibraryResourceAsset).where(
-                    LibraryResourceAsset.import_state == "READY"
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryResourceAsset)
+                    .where(LibraryResourceAsset.import_state == "READY")
                 )
-            ) == 129
+                == 129
+            )
     finally:
         engine.dispose()
 
@@ -3875,14 +4155,19 @@ def test_new_request_survives_partial_failure_without_replaying_old_task(
             pipeline.scan_library_source_tree.execute_library("lib-1")
             resources = db.execute(
                 select(LibraryReadableResource.id, LibrarySourceNode.name)
-                .join(LibrarySourceNode, LibrarySourceNode.id == LibraryReadableResource.source_node_id)
+                .join(
+                    LibrarySourceNode,
+                    LibrarySourceNode.id == LibraryReadableResource.source_node_id,
+                )
                 .order_by(LibraryReadableResource.id)
             ).all()
             assert len(resources) == 2
             failed_name, later_id = resources[0].name, resources[1].id
             book = db.scalar(select(LibraryBook))
             assert book is not None
-            db.execute(delete(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK"))
+            db.execute(
+                delete(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
+            )
             original = pipeline.queue.request_book_work(
                 book_id=book.id,
                 work=BookWork(resource_ids=None, identify=True),
@@ -3911,10 +4196,12 @@ def test_new_request_survives_partial_failure_without_replaying_old_task(
             db.expire_all()
             task = db.get(LibraryImportTask, original.id)
             assert task is not None and task.error_summary == "PARSE_FAILED"
-            new_task = db.scalar(select(LibraryImportTask).where(
-                LibraryImportTask.kind == "IMPORT_BOOK",
-                LibraryImportTask.id != original.id,
-            ))
+            new_task = db.scalar(
+                select(LibraryImportTask).where(
+                    LibraryImportTask.kind == "IMPORT_BOOK",
+                    LibraryImportTask.id != original.id,
+                )
+            )
             assert new_task is not None and new_task.state == "QUEUED"
             assert decode_book_work(new_task.book_work).resource_ids == (later_id,)
             db.commit()
@@ -3925,9 +4212,14 @@ def test_new_request_survives_partial_failure_without_replaying_old_task(
             assert task.state == "FAILED"
             assert db.get(LibraryImportTask, new_task.id).state == "SUCCEEDED"
             assert db.get(LibraryBookMetadata, book.id).metadata_state == "COMPLETED"
-            assert db.scalar(select(func.count()).select_from(LibraryResourceAsset).where(
-                LibraryResourceAsset.import_state == "FAILED"
-            )) == 1
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryResourceAsset)
+                    .where(LibraryResourceAsset.import_state == "FAILED")
+                )
+                == 1
+            )
     finally:
         engine.dispose()
 
@@ -3952,13 +4244,17 @@ def test_single_file_result_and_book_cursor_commit_together(
             @event.listens_for(db, "after_commit")
             def observe_result(_session):
                 with Session(engine) as reader:
-                    observed.append((
-                        reader.scalar(select(LibraryResourceAsset.resource_id)),
-                        reader.scalar(select(LibraryReadableResource.import_state)),
-                        reader.scalar(select(LibraryImportTask.resource_cursor).where(
-                            LibraryImportTask.kind == "IMPORT_BOOK"
-                        )),
-                    ))
+                    observed.append(
+                        (
+                            reader.scalar(select(LibraryResourceAsset.resource_id)),
+                            reader.scalar(select(LibraryReadableResource.import_state)),
+                            reader.scalar(
+                                select(LibraryImportTask.resource_cursor).where(
+                                    LibraryImportTask.kind == "IMPORT_BOOK"
+                                )
+                            ),
+                        )
+                    )
 
             if fail_cursor:
                 advance = pipeline.queue.advance_book_resource_cursor
@@ -3967,7 +4263,9 @@ def test_single_file_result_and_book_cursor_commit_together(
                     assert advance(*args, **kwargs)
                     raise RuntimeError("injected after advancing cursor")
 
-                monkeypatch.setattr(pipeline.queue, "advance_book_resource_cursor", interrupt_advance)
+                monkeypatch.setattr(
+                    pipeline.queue, "advance_book_resource_cursor", interrupt_advance
+                )
 
             outcome = build_readable_resource_worker(pipeline).process_once()
             assert outcome == ("failed" if fail_cursor else "book")
@@ -3996,7 +4294,9 @@ def test_book_cursor_does_not_advance_when_asset_save_rolls_back(
             pipeline.scan_library_source_tree.execute_library("lib-1")
             book = db.scalar(select(LibraryBook))
             assert book is not None
-            db.execute(delete(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK"))
+            db.execute(
+                delete(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
+            )
             original = pipeline.queue.request_book_work(
                 book_id=book.id,
                 work=BookWork(resource_ids=None, identify=True),
@@ -4006,15 +4306,23 @@ def test_book_cursor_does_not_advance_when_asset_save_rolls_back(
 
             injected = False
 
-            def fail_asset_insert(_conn, _cursor, statement, _parameters, _context, _many):
+            def fail_asset_insert(
+                _conn, _cursor, statement, _parameters, _context, _many
+            ):
                 nonlocal injected
-                if not injected and "LibraryResourceAsset" in statement and statement.lstrip().upper().startswith("INSERT"):
+                if (
+                    not injected
+                    and "LibraryResourceAsset" in statement
+                    and statement.lstrip().upper().startswith("INSERT")
+                ):
                     injected = True
                     raise sqlite3.OperationalError("injected asset save failure")
 
             event.listen(engine, "before_cursor_execute", fail_asset_insert)
             try:
-                assert build_readable_resource_worker(pipeline).process_once() == "failed"
+                assert (
+                    build_readable_resource_worker(pipeline).process_once() == "failed"
+                )
             finally:
                 event.remove(engine, "before_cursor_execute", fail_asset_insert)
             assert injected
@@ -4022,7 +4330,9 @@ def test_book_cursor_does_not_advance_when_asset_save_rolls_back(
             task = db.get(LibraryImportTask, original.id)
             assert task is not None and task.state == "FAILED"
             assert task.resource_cursor is None
-            assert db.scalar(select(func.count()).select_from(LibraryResourceAsset)) == 0
+            assert (
+                db.scalar(select(func.count()).select_from(LibraryResourceAsset)) == 0
+            )
             new_task = pipeline.queue.request_book_work(
                 book_id=book.id,
                 work=BookWork(resource_ids=None, identify=True),
@@ -4032,11 +4342,14 @@ def test_book_cursor_does_not_advance_when_asset_save_rolls_back(
             assert build_readable_resource_worker(pipeline).process_once() == "book"
             assert db.get(LibraryImportTask, original.id).state == "FAILED"
             assert db.get(LibraryImportTask, new_task.id).state == "SUCCEEDED"
-            assert db.scalar(
-                select(func.count()).select_from(LibraryResourceAsset).where(
-                    LibraryResourceAsset.import_state == "READY"
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryResourceAsset)
+                    .where(LibraryResourceAsset.import_state == "READY")
                 )
-            ) == 1
+                == 1
+            )
     finally:
         engine.dispose()
 
@@ -4290,11 +4603,14 @@ def test_save_asset_result_has_no_resource_or_queue_side_effects(
                 book_after.metadata_pending,
                 book_after.processed_revision,
             ) == book_state_before
-            assert db.scalar(
-                select(func.count())
-                .select_from(LibraryResourceAsset)
-                .where(LibraryResourceAsset.resource_id == resource_id)
-            ) == 1
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryResourceAsset)
+                    .where(LibraryResourceAsset.resource_id == resource_id)
+                )
+                == 1
+            )
             assert (
                 db.get(LibraryReadableResource, resource_id).import_state == "PENDING"
             )
@@ -4455,9 +4771,7 @@ def test_book_requests_get_distinct_ids_and_reuse_valid_resources(
             worker = build_readable_resource_worker(pipeline)
             assert worker.process_once() == "scan"
             tasks = db.scalars(
-                select(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_BOOK"
-                )
+                select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
             ).all()
             assert len(tasks) == 1
             book_id = tasks[0].book_id
@@ -4481,7 +4795,10 @@ def test_book_requests_get_distinct_ids_and_reuse_valid_resources(
             db.commit()
             assert worker.process_once() == "book"
             db.expire_all()
-            assert [resource.import_state for resource in resources] == ["READY", "READY"]
+            assert [resource.import_state for resource in resources] == [
+                "READY",
+                "READY",
+            ]
             metadata = db.get(LibraryBookMetadata, book_id)
             assert metadata is not None and metadata.metadata_state == "COMPLETED"
             assert (
@@ -4497,17 +4814,17 @@ def test_book_requests_get_distinct_ids_and_reuse_valid_resources(
                     select(func.count())
                     .select_from(LibraryImportTask)
                     .where(
-                        LibraryImportTask.kind.in_(
-                            ("IMPORT_RESOURCE", "IDENTIFY_BOOK")
-                        )
+                        LibraryImportTask.kind.in_(("IMPORT_RESOURCE", "IDENTIFY_BOOK"))
                     )
                 )
                 == 0
             )
             assert db.get(LibraryImportTask, task_id).state == "SUCCEEDED"
             assert _drain(pipeline) == ["book"] * 20
-            assert all(db.get(LibraryImportTask, task_id).state == "SUCCEEDED"
-                       for task_id in request_ids)
+            assert all(
+                db.get(LibraryImportTask, task_id).state == "SUCCEEDED"
+                for task_id in request_ids
+            )
     finally:
         engine.dispose()
 
@@ -4589,18 +4906,22 @@ def test_terminal_timeout_fails_once_and_new_task_reuses_committed_asset(
             pipeline.continue_import.execute(ContinueLibraryImport("lib-1"))
             worker = build_readable_resource_worker(pipeline)
             assert worker.process_once() == "scan"
-            task = db.scalar(select(LibraryImportTask).where(
-                LibraryImportTask.kind == "IMPORT_BOOK"
-            ))
+            task = db.scalar(
+                select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
+            )
             assert task is not None
             attempts = 0
 
-            def timeout_terminal(_connection, _cursor, statement, parameters, context, _many):
+            def timeout_terminal(
+                _connection, _cursor, statement, parameters, context, _many
+            ):
                 nonlocal attempts
                 if (
                     context.isupdate
-                    and context.compiled.statement.table.name == LibraryImportTask.__tablename__
-                    and task.id in parameters and "SUCCEEDED" in parameters
+                    and context.compiled.statement.table.name
+                    == LibraryImportTask.__tablename__
+                    and task.id in parameters
+                    and "SUCCEEDED" in parameters
                 ):
                     attempts += 1
                     original = sqlite3.OperationalError("interrupted")
@@ -4665,9 +4986,7 @@ def test_resource_changes_during_parse_fail_current_execution(
             assert worker.process_once() == "failed"
             db.expire_all()
             task = db.scalar(
-                select(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_BOOK"
-                )
+                select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
             )
             assert task is not None and task.state == "FAILED"
             assert db.scalar(select(LibraryResourceAsset)) is None
@@ -4678,10 +4997,17 @@ def test_resource_changes_during_parse_fail_current_execution(
             assert "book" in outcomes
             db.expire_all()
             assert task.state == "FAILED"
-            assert db.scalar(select(func.count()).select_from(LibraryImportTask).where(
-                LibraryImportTask.kind == "IMPORT_BOOK",
-                LibraryImportTask.state == "SUCCEEDED",
-            )) >= 1
+            assert (
+                db.scalar(
+                    select(func.count())
+                    .select_from(LibraryImportTask)
+                    .where(
+                        LibraryImportTask.kind == "IMPORT_BOOK",
+                        LibraryImportTask.state == "SUCCEEDED",
+                    )
+                )
+                >= 1
+            )
             assert len(calls) == 2
             assert db.scalar(
                 select(LibraryResourceAsset)
@@ -4725,7 +5051,9 @@ def test_resource_cancelled_during_parse_does_not_resurrect_data(
             pipeline.continue_import.execute(ContinueLibraryImport("lib-1"))
             worker = build_readable_resource_worker(pipeline)
             assert worker.process_once() == "scan"
-            assert worker.process_once() == ("failed" if delete_resource else "cancelled")
+            assert worker.process_once() == (
+                "failed" if delete_resource else "cancelled"
+            )
             db.expire_all()
             assert db.scalar(select(LibraryResourceAsset)) is None
             remaining = db.scalar(
@@ -4783,10 +5111,12 @@ def test_resource_change_after_asset_commit_is_not_consumed_by_completion(
                 patch.setattr(pipeline.queue, "finish_book_run", changed)
                 assert worker.process_once() == "book"
             db.expire_all()
-            task = db.scalar(select(LibraryImportTask).where(
-                LibraryImportTask.kind == "IMPORT_BOOK",
-                LibraryImportTask.id != new_task_id,
-            ))
+            task = db.scalar(
+                select(LibraryImportTask).where(
+                    LibraryImportTask.kind == "IMPORT_BOOK",
+                    LibraryImportTask.id != new_task_id,
+                )
+            )
             assert task is not None and task.state == "SUCCEEDED"
             assert new_task_id is not None
             assert db.get(LibraryImportTask, new_task_id).state == "QUEUED"
@@ -4806,8 +5136,20 @@ def test_resource_change_after_asset_commit_is_not_consumed_by_completion(
         engine.dispose()
 
 
-@pytest.mark.parametrize("filename", ["book.epub", "book.txt", "book.azw3", "book.pdf", "album/track.mp3", "comic/page.png"])
-def test_scan_import_enforces_two_gib_per_member_and_preserves_good_files(tmp_path, filename):
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "book.epub",
+        "book.txt",
+        "book.azw3",
+        "book.pdf",
+        "album/track.mp3",
+        "comic/page.png",
+    ],
+)
+def test_scan_import_enforces_two_gib_per_member_and_preserves_good_files(
+    tmp_path, filename
+):
     engine = _bootstrap(tmp_path)
     root = tmp_path / "books"
     try:
@@ -4817,7 +5159,11 @@ def test_scan_import_enforces_two_gib_per_member_and_preserves_good_files(tmp_pa
             path = root / filename
             path.parent.mkdir(parents=True, exist_ok=True)
             names = {}
-            for name, size in (("below", 2**31 - 1), ("equal", 2**31), ("over", 2**31 + 1)):
+            for name, size in (
+                ("below", 2**31 - 1),
+                ("equal", 2**31),
+                ("over", 2**31 + 1),
+            ):
                 member = path.with_name(name + path.suffix)
                 with member.open("wb") as file:
                     file.truncate(size)
@@ -4826,8 +5172,14 @@ def test_scan_import_enforces_two_gib_per_member_and_preserves_good_files(tmp_pa
             pipeline.continue_import.execute(ContinueLibraryImport("lib-1"))
             _drain(pipeline)
             rows = db.execute(
-                select(LibrarySourceNode.name, LibraryResourceAsset.import_state, LibraryResourceAsset.failure_reason)
-                .join(LibraryResourceAsset, LibraryResourceAsset.source_node_id == LibrarySourceNode.id)
+                select(
+                    LibrarySourceNode.name,
+                    LibraryResourceAsset.import_state,
+                    LibraryResourceAsset.failure_reason,
+                ).join(
+                    LibraryResourceAsset,
+                    LibraryResourceAsset.source_node_id == LibrarySourceNode.id,
+                )
             ).all()
             assert sorted(rows) == [
                 (names["below"].name, "READY", None),
@@ -4840,7 +5192,9 @@ def test_scan_import_enforces_two_gib_per_member_and_preserves_good_files(tmp_pa
 
 
 @pytest.mark.parametrize("name", ["book.epub", "album/track.mp3", "comic/page.png"])
-def test_rescan_does_not_reject_previously_imported_large_sources(tmp_path, monkeypatch, name):
+def test_rescan_does_not_reject_previously_imported_large_sources(
+    tmp_path, monkeypatch, name
+):
     from app.modules.imports.application import import_file_size
 
     engine = _bootstrap(tmp_path)
@@ -4855,7 +5209,9 @@ def test_rescan_does_not_reject_previously_imported_large_sources(tmp_path, monk
                 file.truncate(2**31 + 1)
             pipeline, _ = _pipeline(db)
             with monkeypatch.context() as previous_policy:
-                previous_policy.setattr(import_file_size, "reader_safety_budget", lambda _: 2**33)
+                previous_policy.setattr(
+                    import_file_size, "reader_safety_budget", lambda _: 2**33
+                )
                 pipeline.continue_import.execute(ContinueLibraryImport("lib-1"))
                 _drain(pipeline)
             assert db.scalar(select(LibraryResourceAsset.import_state)) == "READY"
@@ -4886,15 +5242,24 @@ def test_directory_member_page_reads_only_its_path_range(tmp_path, anchor_name):
             pipeline.scan_library_source_tree.execute_library("lib-1")
             resource_id = db.scalar(select(LibraryReadableResource.id))
             for offset in range(0, 12000, 1000):
-                db.execute(insert(LibrarySourceNode), [
-                    {
-                        "id": f"aaa-{i:06d}", "library_id": "lib-1", "name": str(i),
-                        "relative_path": f"unrelated/{i}.png",
-                        "path_key": "v1:" + hashlib.sha256(str(i).encode()).hexdigest(),
-                        "physical_kind": "REGULAR_FILE", "observed_size_bytes": 1,
-                        "observed_mtime_ns": 1, "observed_at": datetime.now(UTC),
-                    } for i in range(offset, offset + 1000)
-                ])
+                db.execute(
+                    insert(LibrarySourceNode),
+                    [
+                        {
+                            "id": f"aaa-{i:06d}",
+                            "library_id": "lib-1",
+                            "name": str(i),
+                            "relative_path": f"unrelated/{i}.png",
+                            "path_key": "v1:"
+                            + hashlib.sha256(str(i).encode()).hexdigest(),
+                            "physical_kind": "REGULAR_FILE",
+                            "observed_size_bytes": 1,
+                            "observed_mtime_ns": 1,
+                            "observed_at": datetime.now(UTC),
+                        }
+                        for i in range(offset, offset + 1000)
+                    ],
+                )
             db.commit()
             raw = db.connection().connection.driver_connection
             steps = [0]
@@ -4912,19 +5277,35 @@ def test_directory_member_page_reads_only_its_path_range(tmp_path, anchor_name):
             raw.set_progress_handler(progress, 100)
             try:
                 repository = SqlAlchemyBookResourceRepository(db)
-                first = repository.page_directory_members(resource_id, after_id=None, limit=1)
-                second = repository.page_directory_members(resource_id, after_id=first.last_visited_id, limit=1)
-                last = repository.page_directory_members(resource_id, after_id=second.last_visited_id, limit=1)
+                first = repository.page_directory_members(
+                    resource_id, after_id=None, limit=1
+                )
+                second = repository.page_directory_members(
+                    resource_id, after_id=first.last_visited_id, limit=1
+                )
+                last = repository.page_directory_members(
+                    resource_id, after_id=second.last_visited_id, limit=1
+                )
             finally:
                 raw.set_progress_handler(None, 0)
             assert len(first.members) == len(second.members) == 1
-            assert {first.members[0].node.name, second.members[0].node.name} == {"01.png", "02.png"}
+            assert {first.members[0].node.name, second.members[0].node.name} == {
+                "01.png",
+                "02.png",
+            }
             assert first.full and second.full
             assert not last.members and not last.full
             event.remove(engine, "before_cursor_execute", before)
             member_sql, parameters = next(s for s in statements if "anon_1" in s[0])
-            plan = db.connection().exec_driver_sql("EXPLAIN QUERY PLAN " + member_sql, parameters).all()
-            assert any("COVERING INDEX LibrarySourceNode_directory_member_cover_idx" in r[3] for r in plan)
+            plan = (
+                db.connection()
+                .exec_driver_sql("EXPLAIN QUERY PLAN " + member_sql, parameters)
+                .all()
+            )
+            assert any(
+                "COVERING INDEX LibrarySourceNode_directory_member_cover_idx" in r[3]
+                for r in plan
+            )
             assert steps[0] < 5000
     finally:
         engine.dispose()

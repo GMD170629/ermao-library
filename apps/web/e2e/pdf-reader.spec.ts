@@ -219,13 +219,21 @@ test('PDF fits cropped content to width and reopens with the same manual margin 
   await installPdfReader(page, sample);
   await page.goto('/reader/pdf-resource');
   await expectPage(page, 2);
-  const layout = async () => {
+  const width = button(page, '页面适配 适合宽度');
+  const appearance = async () => {
     await reveal(page);
+    await button(page, '外观').click();
+    await button(page, '页面外观').click();
+  };
+  const layout = async () => {
+    await button(page, '返回外观').click();
     await button(page, '阅读设置').click();
     await button(page, '阅读方式与页面').click();
   };
+  await appearance();
+  await width.click();
+  await expect(width).toHaveAttribute('aria-pressed', 'true');
   await layout();
-  await button(page, '宽度').click();
   // A crop swaps the rendered sheet. Measure both dimensions from the same
   // attached sheet so a detached element's zero-width rect cannot satisfy either check.
   const dimensions = () => strip(page).evaluate(engine => {
@@ -249,8 +257,10 @@ test('PDF fits cropped content to width and reopens with the same manual margin 
   await page.reload();
   await expectPage(page, 2);
   await expect(layer).toHaveAttribute('data-main-rotation', '90');
+  await appearance();
+  await expect(width).toHaveAttribute('aria-pressed', 'true');
   await layout();
-  for (const name of ['宽度', '页面裁边 手动', '90°']) {
+  for (const name of ['页面裁边 手动', '90°']) {
     await expect(button(page, name)).toHaveAttribute('aria-pressed', 'true');
   }
   await expect(page.getByText('6%', { exact: true })).toBeVisible();

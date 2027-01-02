@@ -87,7 +87,9 @@ class ResourceImportRunPort(Protocol):
 
     def directory_cover_cursor(self, resource_id: str) -> str | None: ...
 
-    def advance_directory_cover_cursor(self, resource_id: str, asset_id: str) -> None: ...
+    def advance_directory_cover_cursor(
+        self, resource_id: str, asset_id: str
+    ) -> None: ...
 
     @property
     def can_yield_directory(self) -> bool: ...
@@ -107,7 +109,10 @@ class ResourceImportRunPort(Protocol):
     def succeed(self, *, finished_at: datetime) -> None: ...
 
     def fail(
-        self, *, error_summary: str, finished_at: datetime,
+        self,
+        *,
+        error_summary: str,
+        finished_at: datetime,
         result_persisted: bool = False,
     ) -> None: ...
 
@@ -165,7 +170,10 @@ class _QueuedResourceImportRun:
         self.queue.mark_succeeded(self.operation_id, finished_at=finished_at)
 
     def fail(
-        self, *, error_summary: str, finished_at: datetime,
+        self,
+        *,
+        error_summary: str,
+        finished_at: datetime,
         result_persisted: bool = False,
     ) -> None:
         self.queue.mark_failed(
@@ -385,8 +393,10 @@ class ProcessReadableResourceImportTask:
         observation = self._filesystem.observe_readable_file(absolute)
         processed_version = self._processed_version(context, observation)
         if (
-            context.resource.asset_ready and processed_version is not None
-            and processed_version == last_version and not run.force_reimport
+            context.resource.asset_ready
+            and processed_version is not None
+            and processed_version == last_version
+            and not run.force_reimport
         ):
             return self._refresh_single_file_metadata(
                 task_id, context, resource_absolute, run=run
@@ -481,10 +491,13 @@ class ProcessReadableResourceImportTask:
                 task_was_cancelled = not run.is_current()
                 input_changed = False
                 if not task_was_cancelled:
-                    current_version = self._books_resources.regular_file_import_version(context.resource)
+                    current_version = self._books_resources.regular_file_import_version(
+                        context.resource
+                    )
                     task_was_cancelled = current_version is None
                     input_changed = current_version is not None and (
-                        current_observation != observation or current_version != context.resource.version
+                        current_observation != observation
+                        or current_version != context.resource.version
                     )
                     if input_changed:
                         run.fail(
@@ -594,7 +607,8 @@ class ProcessReadableResourceImportTask:
         if run.filename_only:
             cover_state = replace(cover_state, protected=True)
         fallback_cover = (
-            None if cover_state.protected
+            None
+            if cover_state.protected
             else self._books_resources.single_file_fallback_cover(resource_id)
         )
         self._uow.release_before_io()
@@ -626,7 +640,11 @@ class ProcessReadableResourceImportTask:
             and not any(candidate.cover is not None for candidate in embedded)
         ):
             sidecar = next(
-                (candidate for candidate in metadata.candidates if candidate.source == "SIDECAR_OPF"),
+                (
+                    candidate
+                    for candidate in metadata.candidates
+                    if candidate.source == "SIDECAR_OPF"
+                ),
                 None,
             )
             sidecar_wins = (
@@ -647,7 +665,8 @@ class ProcessReadableResourceImportTask:
                 )
                 if reparsed.ok and reparsed.local_metadata is not None:
                     embedded = tuple(
-                        candidate for candidate in reparsed.local_metadata.candidates
+                        candidate
+                        for candidate in reparsed.local_metadata.candidates
                         if candidate.source == "EMBEDDED"
                     )
         resolved = resolve_local_metadata(
@@ -664,7 +683,8 @@ class ProcessReadableResourceImportTask:
                 if candidate is not None and candidate.cover is not None:
                     if not self._covers.matches(cover_path, candidate.cover):
                         prepared = self._covers.prepare(
-                            resource_id=context.resource.book_id, content=candidate.cover
+                            resource_id=context.resource.book_id,
+                            content=candidate.cover,
                         )
                     break
             else:
@@ -954,8 +974,10 @@ class ProcessReadableResourceImportTask:
                 ):
                     cover_cursor = run.directory_cover_cursor(resource_id)
                     while True:
-                        candidates = self._books_resources.page_ready_directory_cover_candidates(
-                            resource_id, after_asset_id=cover_cursor, limit=16
+                        candidates = (
+                            self._books_resources.page_ready_directory_cover_candidates(
+                                resource_id, after_asset_id=cover_cursor, limit=16
+                            )
                         )
                         self._uow.release_before_io()
                         selected = False
@@ -967,7 +989,8 @@ class ProcessReadableResourceImportTask:
                                 continue
                             cover_content = self._first_page_covers.extract(
                                 path=self._filesystem.resolve_under_root(
-                                    context.resource.root_path, cover_candidate.node.relative_path
+                                    context.resource.root_path,
+                                    cover_candidate.node.relative_path,
                                 ),
                                 source_format="IMAGE_DIR",
                             )
@@ -979,7 +1002,8 @@ class ProcessReadableResourceImportTask:
                                 break
                             try:
                                 prepared = self._covers.prepare(
-                                    resource_id=context.resource.book_id, content=cover_content
+                                    resource_id=context.resource.book_id,
+                                    content=cover_content,
                                 )
                                 selected = True
                                 break
@@ -998,7 +1022,9 @@ class ProcessReadableResourceImportTask:
                             with self._uow.transaction():
                                 if not run.is_current():
                                     return ProcessTaskResult(task_id, "cancelled")
-                                run.advance_directory_cover_cursor(resource_id, cover_cursor)
+                                run.advance_directory_cover_cursor(
+                                    resource_id, cover_cursor
+                                )
                             return ProcessTaskResult(task_id, "yielded")
         committed = False
         try:
@@ -1006,8 +1032,11 @@ class ProcessReadableResourceImportTask:
                 self._covers.publish(prepared)
                 cover_path = prepared.stored_path
             with self._uow.transaction():
-                if not run.is_current() or not self._books_resources.current_resource_template(
-                    resource_id, context.filename_template
+                if (
+                    not run.is_current()
+                    or not self._books_resources.current_resource_template(
+                        resource_id, context.filename_template
+                    )
                 ):
                     return ProcessTaskResult(task_id, "cancelled")
                 count = self._books_resources.count_ready_assets(resource_id)
@@ -1038,7 +1067,8 @@ class ProcessReadableResourceImportTask:
             if prepared is not None and not committed and self._covers is not None:
                 self._covers.discard(prepared)
         return ProcessTaskResult(
-            task_id, "failed" if error_summary is not None else "changed" if changed else "ok"
+            task_id,
+            "failed" if error_summary is not None else "changed" if changed else "ok",
         )
 
     def _save_directory_batch(
@@ -1074,7 +1104,6 @@ class ProcessReadableResourceImportTask:
                 return
             cursor = page.last_visited_id
 
-
     @staticmethod
     def _processed_version(
         context: ResourceImportContext,
@@ -1100,7 +1129,8 @@ class ProcessReadableResourceImportTask:
     ) -> ResourceImportContext | None:
         """Read immutable import inputs; callers close the read scope before I/O."""
         resource = self._books_resources.resource_import_inputs(
-            resource_id=resource_id, source_node_id=source_node_id,
+            resource_id=resource_id,
+            source_node_id=source_node_id,
         )
         if resource is None:
             return None
@@ -1108,7 +1138,8 @@ class ProcessReadableResourceImportTask:
             resource=resource,
             adapter=self._resolve_adapter(resource.adapter_id),
             local_metadata_priority=filename_source_order(
-                resource.metadata_priority, resource.version.filename_template,
+                resource.metadata_priority,
+                resource.version.filename_template,
             ),
         )
 

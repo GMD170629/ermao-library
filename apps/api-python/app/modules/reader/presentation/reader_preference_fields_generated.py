@@ -60,7 +60,16 @@ ENUMS = {
     "ReaderTheme": ["day", "warm", "green", "night", "black"],
     "ReaderThemeMode": ["manual", "system"],
     "ReaderProgressStyle": ["auto", "percent", "position", "remaining", "hidden"],
-    "ReaderTapZones": ["standard", "reversed", "horizontal", "vertical", "left", "right", "grid", "disabled"],
+    "ReaderTapZones": [
+        "standard",
+        "reversed",
+        "horizontal",
+        "vertical",
+        "left",
+        "right",
+        "grid",
+        "disabled",
+    ],
     "ReaderFontFamily": ["pingfang", "songti", "kaiti"],
     "ReaderPageMargin": ["narrow", "standard", "wide"],
     "ReaderSpreadMode": ["auto", "single", "double"],
@@ -87,16 +96,18 @@ BOUNDS: dict[str, tuple[float, float | None]] = {
     "epub.design.columnGap": (0, None),
     "epub.design.optimalLineLength": (0, None),
 }
-INPUT_ACTIONS = frozenset({
-    "previous",
-    "next",
-    "menu",
-    "contents",
-    "search",
-    "bookmark",
-    "notes",
-    "appearance",
-    "settings",
-    "auto",
-    "none",
-})
+INPUT_ACTIONS = frozenset(
+    {
+        "previous",
+        "next",
+        "menu",
+        "contents",
+        "search",
+        "bookmark",
+        "notes",
+        "appearance",
+        "settings",
+        "auto",
+        "none",
+    }
+)

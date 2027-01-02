@@ -9,7 +9,9 @@ from app.db.base import Base
 class MobileCatalogChange(Base):
     __tablename__ = "MobileCatalogChange"
     __table_args__ = (
-        UniqueConstraint("kind", "entityId", "libraryId", "audience", name="uq_mobile_catalog_key"),
+        UniqueConstraint(
+            "kind", "entityId", "libraryId", "audience", name="uq_mobile_catalog_key"
+        ),
         {"sqlite_autoincrement": True},
     )
 

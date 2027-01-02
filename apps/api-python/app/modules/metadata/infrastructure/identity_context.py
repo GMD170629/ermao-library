@@ -26,7 +26,12 @@ def identity_clues(
         else None
     )
     if node is None:
-        return {"libraryName": library.name[:500] if library else "", "fileNames": [], "directories": [], "embeddedMetadata": []}
+        return {
+            "libraryName": library.name[:500] if library else "",
+            "fileNames": [],
+            "directories": [],
+            "embeddedMetadata": [],
+        }
     rows = db.execute(
         select(
             LibrarySourceNode.relative_path,

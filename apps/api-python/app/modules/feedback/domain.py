@@ -58,10 +58,15 @@ class FeedbackDraft(BaseModel):
     markdown: str = Field(max_length=20_000)
     contact: FeedbackContact = Field(default_factory=FeedbackContact)
     include_environment: bool = Field(default=False, alias="includeEnvironment")
-    installation_method: Literal["app-store", "manual", "docker"] | None = Field(default=None, alias="installationMethod")
-    client_environment: ClientEnvironment | None = Field(default=None, alias="clientEnvironment")
+    installation_method: Literal["app-store", "manual", "docker"] | None = Field(
+        default=None, alias="installationMethod"
+    )
+    client_environment: ClientEnvironment | None = Field(
+        default=None, alias="clientEnvironment"
+    )
     event_id: str | None = Field(default=None, alias="eventId", max_length=191)
     files: list[FileDescriptor] = Field(default_factory=list, max_length=5)
+
 
 class FeedbackSubmitRequest(FeedbackDraft):
     submission_key: UUID = Field(alias="submissionKey")
@@ -123,6 +128,11 @@ class FeedbackReceipt(BaseModel):
 
 
 def preview_hash(draft: FeedbackDraft, diagnostics: dict[str, object]) -> str:
-    value = {"draft": draft.model_dump(mode="json", by_alias=True), "diagnostics": diagnostics}
-    encoded = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+    value = {
+        "draft": draft.model_dump(mode="json", by_alias=True),
+        "diagnostics": diagnostics,
+    }
+    encoded = json.dumps(
+        value, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    ).encode()
     return hashlib.sha256(encoded).hexdigest()

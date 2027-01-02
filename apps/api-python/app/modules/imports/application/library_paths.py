@@ -218,5 +218,7 @@ def target_directory_from_path(target_path: Any, action_label: str) -> Path:
     if not real_target.exists() or not real_target.is_dir():
         raise InvalidTargetDirectory(f"所选{action_label}目录不存在或不可读")
     if not os.access(real_target, os.W_OK):
-        raise InvalidTargetDirectory(f"无法写入所选{action_label}目录，请检查 NAS 目录权限。")
+        raise InvalidTargetDirectory(
+            f"无法写入所选{action_label}目录，请检查 NAS 目录权限。"
+        )
     return real_target

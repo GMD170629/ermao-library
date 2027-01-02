@@ -47,7 +47,10 @@ def public_system_settings(values: dict[str, Any]) -> dict[str, Any]:
         f"{key}Configured": False for key in SENSITIVE_SYSTEM_SETTING_KEYS
     }
     for key, value in values.items():
-        if key in RETIRED_SYSTEM_SETTING_KEYS or key in {AUTOMATION_SETTINGS_KEY, PROXY_SETTING_KEY}:
+        if key in RETIRED_SYSTEM_SETTING_KEYS or key in {
+            AUTOMATION_SETTINGS_KEY,
+            PROXY_SETTING_KEY,
+        }:
             continue
         if key in SENSITIVE_SYSTEM_SETTING_KEYS:
             public[f"{key}Configured"] = (

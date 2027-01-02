@@ -40,32 +40,39 @@ def test_source_name(name, directory, title, author, index):
 
 
 @pytest.mark.parametrize("directory", [True, False])
-@pytest.mark.parametrize("name,title,author", [
-    ("[在超市后门吸烟的二人][地主][Vol.01-Vol.07][东立][电子版]", "在超市后门吸烟的二人", "地主"),
-    ("书名（作者）", "书名", "作者"),
-    ("《书名》作者", "书名", "作者"),
-    ("[Spider-Man][Stan Lee]", "Spider-Man", "Stan Lee"),
-    ("Spider-Man", "Spider", "Man"),
-    ("书名（修订版）", "书名", "修订版"),
-    ("The Long Goodbye", "The Long Goodbye", None),
-    ("[Spider-Man]", "Spider-Man", None),
-    ("[书名][]", "[书名][]", None),
-    ("[书名][作者", "[书名][作者", None),
-    ("[书名 Vol.02", "[书名 Vol.02", None),
-    ("书名-作者[附加)", "书名-作者[附加)", None),
-    ("[书名（副标题）][作者]", "书名（副标题）", "作者"),
-    ("[书名（）][作者]", "[书名（）][作者]", None),
-    ("书名 [作者：张三][电子版]", "书名", "张三"),
-    ("[Spider-Man 作者：Stan Lee]", "Spider-Man", "Stan Lee"),
-    ("Spider-Man Author: Stan Lee - Edition", "Spider-Man", "Stan Lee"),
-    ("《书名》AUTHOR：张三", "书名", "张三"),
-    ("书名【author: Anne-Marie & Bob 著】[版本]", "书名", "Anne-Marie & Bob 著"),
-    ("书名-副标题 作者：张三", "书名-副标题", "张三"),
-    ("书名:副标题", "书名:副标题", None),
-    ("书名/副标题", "书名/副标题", None),
-    ("作者：张三", "作者：张三", None),
-    ("书名 -- __ ｜ 作者 - 附加", "书名", "作者"),
-])
+@pytest.mark.parametrize(
+    "name,title,author",
+    [
+        (
+            "[在超市后门吸烟的二人][地主][Vol.01-Vol.07][东立][电子版]",
+            "在超市后门吸烟的二人",
+            "地主",
+        ),
+        ("书名（作者）", "书名", "作者"),
+        ("《书名》作者", "书名", "作者"),
+        ("[Spider-Man][Stan Lee]", "Spider-Man", "Stan Lee"),
+        ("Spider-Man", "Spider", "Man"),
+        ("书名（修订版）", "书名", "修订版"),
+        ("The Long Goodbye", "The Long Goodbye", None),
+        ("[Spider-Man]", "Spider-Man", None),
+        ("[书名][]", "[书名][]", None),
+        ("[书名][作者", "[书名][作者", None),
+        ("[书名 Vol.02", "[书名 Vol.02", None),
+        ("书名-作者[附加)", "书名-作者[附加)", None),
+        ("[书名（副标题）][作者]", "书名（副标题）", "作者"),
+        ("[书名（）][作者]", "[书名（）][作者]", None),
+        ("书名 [作者：张三][电子版]", "书名", "张三"),
+        ("[Spider-Man 作者：Stan Lee]", "Spider-Man", "Stan Lee"),
+        ("Spider-Man Author: Stan Lee - Edition", "Spider-Man", "Stan Lee"),
+        ("《书名》AUTHOR：张三", "书名", "张三"),
+        ("书名【author: Anne-Marie & Bob 著】[版本]", "书名", "Anne-Marie & Bob 著"),
+        ("书名-副标题 作者：张三", "书名-副标题", "张三"),
+        ("书名:副标题", "书名:副标题", None),
+        ("书名/副标题", "书名/副标题", None),
+        ("作者：张三", "作者：张三", None),
+        ("书名 -- __ ｜ 作者 - 附加", "书名", "作者"),
+    ],
+)
 def test_general_source_name(name, title, author, directory):
     source = name if directory else name + ".CBZ"
     result = metadata_from_source_name(source, is_directory=directory)
@@ -74,13 +81,19 @@ def test_general_source_name(name, title, author, directory):
 
 @pytest.mark.parametrize("separator", list("-－–—_＿|｜"))
 def test_each_top_level_separator(separator):
-    result = metadata_from_source_name(f"书名{separator}作者{separator}版本", is_directory=True)
+    result = metadata_from_source_name(
+        f"书名{separator}作者{separator}版本", is_directory=True
+    )
     assert (result.title, result.author) == ("书名", "作者")
 
 
-@pytest.mark.parametrize("opening,closing", list(zip("[［【(（《〈", "]］】)）》〉", strict=True)))
+@pytest.mark.parametrize(
+    "opening,closing", list(zip("[［【(（《〈", "]］】)）》〉", strict=True))
+)
 def test_each_bracket_pair(opening, closing):
-    result = metadata_from_source_name(f"{opening}书名{closing}{opening}作者{closing}", is_directory=True)
+    result = metadata_from_source_name(
+        f"{opening}书名{closing}{opening}作者{closing}", is_directory=True
+    )
     assert (result.title, result.author) == ("书名", "作者")
 
 
@@ -109,7 +122,9 @@ def test_each_bracket_pair(opening, closing):
 )
 def test_volume_preserves_name_without_valid_explicit_author(name, directory):
     source = f"  {name}{'' if directory else '.EPUB'}  "
-    result = metadata_from_source_name(target="resource", name=source, is_directory=directory)
+    result = metadata_from_source_name(
+        target="resource", name=source, is_directory=directory
+    )
     assert result.volume_title == name
     assert result.authors == ()
     book = metadata_from_source_name(source, is_directory=directory)
@@ -122,13 +137,17 @@ def test_volume_extracts_only_explicit_author(marker, wrapped):
     title = "鬼吹灯I-1-精绝古城 (全50集)"
     author = f"{marker}天下霸唱"
     source = f"{title} {'[' + author + ']' if wrapped else author}.m4b"
-    result = metadata_from_source_name(target="resource", name=source, is_directory=False)
+    result = metadata_from_source_name(
+        target="resource", name=source, is_directory=False
+    )
     assert result.volume_title == title
     assert result.authors == ("天下霸唱",)
 
 
 def test_volume_directory_keeps_extension():
     assert (
-        metadata_from_source_name(target="resource", name="Book.epub", is_directory=True).volume_title
+        metadata_from_source_name(
+            target="resource", name="Book.epub", is_directory=True
+        ).volume_title
         == "Book.epub"
     )

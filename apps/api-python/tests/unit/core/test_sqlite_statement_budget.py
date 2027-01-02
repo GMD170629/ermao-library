@@ -36,7 +36,9 @@ def test_statement_budget_and_lock_wait_share_thirty_second_cap() -> None:
 
 
 def test_bulk_select_reduces_callbacks_and_still_interrupts_within_execution(tmp_path):
-    engine = create_sqlite_engine(tmp_path / "bulk.sqlite3", statement_time_budget_seconds=0.5)
+    engine = create_sqlite_engine(
+        tmp_path / "bulk.sqlite3", statement_time_budget_seconds=0.5
+    )
     try:
         with engine.connect() as db:
             start = sa.select(sa.literal(1).label("n")).cte("numbers", recursive=True)
@@ -64,7 +66,9 @@ def test_bulk_select_reduces_callbacks_and_still_interrupts_within_execution(tmp
 
 
 def test_filtered_sql_timings_are_not_formatted_until_the_level_changes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     from app.core import logging_config
     from app.db import sqlite
@@ -80,7 +84,10 @@ def test_filtered_sql_timings_are_not_formatted_until_the_level_changes(
     monkeypatch.setattr(logging_config, "uuid4", new_id)
     engine = create_sqlite_engine(tmp_path / "logging.sqlite3")
     try:
-        with caplog.at_level(logging.DEBUG, logger=sqlite.logger.name), engine.connect() as db:
+        with (
+            caplog.at_level(logging.DEBUG, logger=sqlite.logger.name),
+            engine.connect() as db,
+        ):
             row = sa.select(sa.literal("书"))
             db.execute(row).all()
             db.commit()
@@ -91,10 +98,14 @@ def test_filtered_sql_timings_are_not_formatted_until_the_level_changes(
             db.commit()
             messages = [entry["message"] for entry in log_files.read_log_events()]
             assert {message.split(" ", 1)[0] for message in messages} == {
-                "database_statement_started", "database_statement_finished",
-                "database_fetch_finished", "database_transaction_finished",
+                "database_statement_started",
+                "database_statement_finished",
+                "database_fetch_finished",
+                "database_transaction_finished",
             }
-            finished = next(m for m in messages if m.startswith("database_statement_finished "))
+            finished = next(
+                m for m in messages if m.startswith("database_statement_finished ")
+            )
             assert json.loads(finished.split(" ", 1)[1])["outcome"] == "ok"
     finally:
         engine.dispose()
@@ -139,14 +150,17 @@ def test_log_settings_are_reread_only_on_file_change(monkeypatch, capsys) -> Non
 @pytest.mark.parametrize("migration", [False, True])
 def test_only_migration_index_build_can_exceed_statement_budget(tmp_path, migration):
     engine = create_sqlite_engine(
-        tmp_path / "index-budget.sqlite3", statement_time_budget_seconds=.03,
+        tmp_path / "index-budget.sqlite3",
+        statement_time_budget_seconds=0.03,
         slow_write_threshold_seconds=None,
     )
+
     @sa.event.listens_for(engine, "connect")
     def register_slow_index(connection, _record):
         def slow(value):
-            time.sleep(.002)
+            time.sleep(0.002)
             return value
+
         connection.create_function("slow_index", 1, slow, deterministic=True)
 
     table = _budget_table(engine)
@@ -165,14 +179,21 @@ def test_only_migration_index_build_can_exceed_statement_budget(tmp_path, migrat
         if migration:
             _run_alembic(engine, lambda config: build(config.attributes["connection"]))
         else:
-            with engine.connect() as connection, pytest.raises(OperationalError) as failure:
+            with (
+                engine.connect() as connection,
+                pytest.raises(OperationalError) as failure,
+            ):
                 build(connection)
             assert is_database_operation_timeout(failure.value)
         with engine.connect() as connection:
             assert not connection.info.get("schema_migration_active")
             # SQLite inspection omits expression indexes; query the schema catalog.
             catalog = sa.table("sqlite_master", sa.column("name"), sa.column("type"))
-            names = set(connection.scalars(sa.select(catalog.c.name).where(catalog.c.type == "index")))
+            names = set(
+                connection.scalars(
+                    sa.select(catalog.c.name).where(catalog.c.type == "index")
+                )
+            )
             assert ("budget_index" in names) is migration
     finally:
         engine.dispose()
@@ -180,40 +201,62 @@ def test_only_migration_index_build_can_exceed_statement_budget(tmp_path, migrat
 
 def test_failed_migration_restores_connection_budget_scope(tmp_path):
     engine = create_sqlite_engine(tmp_path / "failed-migration.sqlite3")
+
     def fail(config):
         assert config.attributes["connection"].info["schema_migration_active"]
         raise RuntimeError("migration failed")
+
     try:
         with pytest.raises(RuntimeError, match="migration failed"):
             _run_alembic(engine, fail)
         with engine.connect() as connection:
             assert "schema_migration_active" not in connection.info
-            assert connection.connection.driver_connection.statement_time_budget_seconds == 30
-            assert connection.exec_driver_sql("PRAGMA busy_timeout").scalar_one() == 30_000
+            assert (
+                connection.connection.driver_connection.statement_time_budget_seconds
+                == 30
+            )
+            assert (
+                connection.exec_driver_sql("PRAGMA busy_timeout").scalar_one() == 30_000
+            )
     finally:
         engine.dispose()
 
 
 @pytest.mark.parametrize("migration", [False, True])
 @pytest.mark.parametrize("marked", [False, True])
-def test_search_index_population_exemption_is_offline_and_explicit(tmp_path, migration, marked):
-    engine = create_sqlite_engine(tmp_path / "search-index-budget.sqlite3", statement_time_budget_seconds=.03, slow_write_threshold_seconds=None)
+def test_search_index_population_exemption_is_offline_and_explicit(
+    tmp_path, migration, marked
+):
+    engine = create_sqlite_engine(
+        tmp_path / "search-index-budget.sqlite3",
+        statement_time_budget_seconds=0.03,
+        slow_write_threshold_seconds=None,
+    )
 
     @sa.event.listens_for(engine, "connect")
     def register_slow(connection, _record):
         def slow(value):
-            time.sleep(.002)
+            time.sleep(0.002)
             return value
+
         connection.create_function("slow_search", 1, slow)
 
     source = _budget_table(engine)
-    target = sa.Table("LibraryBookSearch", sa.MetaData(), sa.Column("value", sa.Integer))
-    setup_engine = create_sqlite_engine(tmp_path / "search-index-budget.sqlite3", statement_time_budget_seconds=None, slow_write_threshold_seconds=None)
+    target = sa.Table(
+        "LibraryBookSearch", sa.MetaData(), sa.Column("value", sa.Integer)
+    )
+    setup_engine = create_sqlite_engine(
+        tmp_path / "search-index-budget.sqlite3",
+        statement_time_budget_seconds=None,
+        slow_write_threshold_seconds=None,
+    )
     try:
         target.create(setup_engine)
     finally:
         setup_engine.dispose()
-    statement = target.insert().from_select(["value"], sa.select(sa.func.slow_search(source.c.value)))
+    statement = target.insert().from_select(
+        ["value"], sa.select(sa.func.slow_search(source.c.value))
+    )
     if marked:
         statement = statement.execution_options(schema_index_build=True)
 
@@ -224,7 +267,9 @@ def test_search_index_population_exemption_is_offline_and_explicit(tmp_path, mig
 
     def execute():
         if migration:
-            _run_alembic(engine, lambda config: populate(config.attributes["connection"]))
+            _run_alembic(
+                engine, lambda config: populate(config.attributes["connection"])
+            )
         else:
             with engine.connect() as connection:
                 populate(connection)
@@ -246,7 +291,7 @@ def test_search_index_population_exemption_is_offline_and_explicit(tmp_path, mig
 
 @pytest.mark.parametrize("operation", ["create", "drop"])
 def test_migration_index_ddl_still_obeys_sqlite_lock_wait(tmp_path, operation):
-    engine = create_sqlite_engine(tmp_path / "index-lock.sqlite3", timeout_seconds=.05)
+    engine = create_sqlite_engine(tmp_path / "index-lock.sqlite3", timeout_seconds=0.05)
     table = _budget_table(engine)
     index = sa.Index("locked_index", table.c.value)
     if operation == "drop":
@@ -255,7 +300,12 @@ def test_migration_index_ddl_still_obeys_sqlite_lock_wait(tmp_path, operation):
         with engine.connect() as holder:
             holder.execute(sa.update(table).where(table.c.id == 0).values(value=999))
             with pytest.raises(OperationalError) as failure:
-                _run_alembic(engine, lambda config: (index.create if operation == "create" else index.drop)(config.attributes["connection"]))
+                _run_alembic(
+                    engine,
+                    lambda config: (
+                        index.create if operation == "create" else index.drop
+                    )(config.attributes["connection"]),
+                )
             assert failure.value.orig.sqlite_errorname == "SQLITE_BUSY"
         with engine.connect() as connection:
             assert "schema_migration_active" not in connection.info
@@ -354,7 +404,9 @@ def test_writer_waits_past_old_half_second_limit_and_uses_thirty_second_busy_tim
             def competing_write() -> float:
                 started = time.monotonic()
                 with engine.begin() as writer:
-                    writer.execute(sa.update(table).where(table.c.id == 1).values(value=2))
+                    writer.execute(
+                        sa.update(table).where(table.c.id == 1).values(value=2)
+                    )
                 return time.monotonic() - started
 
             with ThreadPoolExecutor(max_workers=1) as executor:
@@ -468,7 +520,10 @@ def test_read_only_sql_budget_includes_result_fetching(
                     list(result)
             trace = format_exception_diagnostics(timed_out.value)["databaseTrace"]
             assert trace["phase"] in {"fetchone", "fetchmany", "fetchall", "next"}
-            assert 'SELECT slow_value("BudgetProbe".value)' in trace["transaction_statements"][-1]["statement"]
+            assert (
+                'SELECT slow_value("BudgetProbe".value)'
+                in trace["transaction_statements"][-1]["statement"]
+            )
             result.close()
             connection.rollback()
             assert (
@@ -527,9 +582,21 @@ def test_slow_writer_interval_is_logged_with_sql_evidence(
             )
             time.sleep(0.02)
 
-        started = next(record for record in caplog.records if record.getMessage().startswith("database_statement_started"))
-        finished = next(record for record in caplog.records if record.getMessage().startswith("database_statement_finished"))
-        slow = next(record for record in caplog.records if record.getMessage().startswith("database_write_transaction_slow"))
+        started = next(
+            record
+            for record in caplog.records
+            if record.getMessage().startswith("database_statement_started")
+        )
+        finished = next(
+            record
+            for record in caplog.records
+            if record.getMessage().startswith("database_statement_finished")
+        )
+        slow = next(
+            record
+            for record in caplog.records
+            if record.getMessage().startswith("database_write_transaction_slow")
+        )
         operation = started.database_operations[0]
         assert 'UPDATE "BudgetProbe"' in operation["statement"]
         assert operation["parameters"] == (0,)
@@ -540,8 +607,11 @@ def test_slow_writer_interval_is_logged_with_sql_evidence(
         engine.dispose()
 
 
-def test_slow_write_transaction_is_saved_with_full_sql_and_bindings(tmp_path: Path) -> None:
+def test_slow_write_transaction_is_saved_with_full_sql_and_bindings(
+    tmp_path: Path,
+) -> None:
     from app.modules.system.infrastructure.log_files import save_log_settings
+
     save_log_settings(3, "debug")
     engine = create_sqlite_engine(
         tmp_path / "slow-write-event.sqlite3",
@@ -550,15 +620,28 @@ def test_slow_write_transaction_is_saved_with_full_sql_and_bindings(tmp_path: Pa
     SystemSetting.__table__.create(engine)
     try:
         with DiagnosticSession(engine) as session:
-            session.execute(sa.insert(SystemSetting).values(key="probe", value=encode_setting_value("full binding")))
+            session.execute(
+                sa.insert(SystemSetting).values(
+                    key="probe", value=encode_setting_value("full binding")
+                )
+            )
             time.sleep(0.02)
             session.commit()
         with DiagnosticSession(engine, info={"diagnostics_storage": True}) as _check:
-            event_row = one_log([row for row in log_records() if row.action == 'database.write_transaction_slow']).metadata_json
+            event_row = one_log(
+                [
+                    row
+                    for row in log_records()
+                    if row.action == "database.write_transaction_slow"
+                ]
+            ).metadata_json
         trace = event_row["databaseTrace"]
         assert trace["outcome"] == "committed"
         assert trace["duration_ms"] >= 10
-        assert trace["statements"][0]["parameters"][:2] == ["probe", encode_setting_value("full binding")]
+        assert trace["statements"][0]["parameters"][:2] == [
+            "probe",
+            encode_setting_value("full binding"),
+        ]
         assert 'INSERT INTO "SystemSetting"' in trace["statements"][0]["statement"]
         assert "statement_id" not in trace["statements"][0]["timing"]
         assert "slowest_statement_id" not in trace
@@ -571,39 +654,68 @@ def test_default_slow_write_threshold_records_only_transactions_over_one_second(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     from app.modules.system.infrastructure.log_files import save_log_settings
+
     save_log_settings(3, "debug")
     engine = create_sqlite_engine(tmp_path / "default-slow-write-event.sqlite3")
     SystemSetting.__table__.create(engine)
     try:
         with caplog.at_level(logging.WARNING, logger="app.db.sqlite"):
             with DiagnosticSession(engine) as session:
-                session.execute(sa.insert(SystemSetting).values(key="fast", value=encode_setting_value("fast")))
+                session.execute(
+                    sa.insert(SystemSetting).values(
+                        key="fast", value=encode_setting_value("fast")
+                    )
+                )
                 time.sleep(0.15)
                 session.commit()
 
-            with DiagnosticSession(engine, info={"diagnostics_storage": True}) as _check:
-                assert len([row for row in log_records() if row.action == 'database.write_transaction_slow']) == 0
+            with DiagnosticSession(
+                engine, info={"diagnostics_storage": True}
+            ) as _check:
+                assert (
+                    len(
+                        [
+                            row
+                            for row in log_records()
+                            if row.action == "database.write_transaction_slow"
+                        ]
+                    )
+                    == 0
+                )
 
             with DiagnosticSession(engine) as session:
-                session.execute(sa.insert(SystemSetting).values(key="slow", value=encode_setting_value("slow")))
+                session.execute(
+                    sa.insert(SystemSetting).values(
+                        key="slow", value=encode_setting_value("slow")
+                    )
+                )
                 time.sleep(1.05)
                 session.commit()
 
         warnings = [
-            record for record in caplog.records
+            record
+            for record in caplog.records
             if record.getMessage().startswith("database_write_transaction_slow")
         ]
         assert len(warnings) == 1
-        assert json.loads(warnings[0].getMessage().split(" ", 1)[1])["duration_ms"] > 1000
+        assert (
+            json.loads(warnings[0].getMessage().split(" ", 1)[1])["duration_ms"] > 1000
+        )
         with DiagnosticSession(engine, info={"diagnostics_storage": True}) as _check:
-            events = [row for row in log_records() if row.action == 'database.write_transaction_slow']
+            events = [
+                row
+                for row in log_records()
+                if row.action == "database.write_transaction_slow"
+            ]
         assert len(events) == 1
         assert events[0].metadata_json["databaseTrace"]["duration_ms"] > 1000
     finally:
         engine.dispose()
 
 
-def test_database_failure_event_keeps_preceding_transaction_statements(tmp_path: Path, monkeypatch) -> None:
+def test_database_failure_event_keeps_preceding_transaction_statements(
+    tmp_path: Path, monkeypatch
+) -> None:
     root = logging.getLogger()
     monkeypatch.setattr(root, "handlers", [*root.handlers, DailyFileHandler()])
     engine = create_sqlite_engine(tmp_path / "failed-transaction-event.sqlite3")
@@ -611,10 +723,22 @@ def test_database_failure_event_keeps_preceding_transaction_statements(tmp_path:
     diagnostics.configure_exception_storage(sessionmaker(bind=engine, class_=Session))
     try:
         with DiagnosticSession(engine) as session:
-            session.execute(sa.insert(SystemSetting).values(key="first", value=encode_setting_value("first binding")))
-            session.execute(sa.insert(SystemSetting).values(key="duplicate", value=encode_setting_value("second binding")))
+            session.execute(
+                sa.insert(SystemSetting).values(
+                    key="first", value=encode_setting_value("first binding")
+                )
+            )
+            session.execute(
+                sa.insert(SystemSetting).values(
+                    key="duplicate", value=encode_setting_value("second binding")
+                )
+            )
             try:
-                session.execute(sa.insert(SystemSetting).values(key="duplicate", value=encode_setting_value("failed binding")))
+                session.execute(
+                    sa.insert(SystemSetting).values(
+                        key="duplicate", value=encode_setting_value("failed binding")
+                    )
+                )
             except IntegrityError:
                 session.rollback()
         with Session(engine) as _check:
@@ -622,19 +746,35 @@ def test_database_failure_event_keeps_preceding_transaction_statements(tmp_path:
         trace = event_row.metadata_json["diagnostics"]["databaseTrace"]
         assert trace["outcome"] == "failed"
         assert len(trace["transaction_statements"]) == 3
-        assert trace["transaction_statements"][0]["parameters"][:2] == ["first", encode_setting_value("first binding")]
-        assert trace["transaction_statements"][2]["parameters"][:2] == ["duplicate", encode_setting_value("failed binding")]
+        assert trace["transaction_statements"][0]["parameters"][:2] == [
+            "first",
+            encode_setting_value("first binding"),
+        ]
+        assert trace["transaction_statements"][2]["parameters"][:2] == [
+            "duplicate",
+            encode_setting_value("failed binding"),
+        ]
     finally:
         diagnostics.reset_exception_storage()
         engine.dispose()
 
 
 @pytest.mark.parametrize("migration", [False, True])
-def test_only_offline_migration_index_drop_can_exceed_statement_budget(tmp_path, migration):
-    engine = create_sqlite_engine(tmp_path / "drop-budget.sqlite3", statement_time_budget_seconds=.03, slow_write_threshold_seconds=None)
+def test_only_offline_migration_index_drop_can_exceed_statement_budget(
+    tmp_path, migration
+):
+    engine = create_sqlite_engine(
+        tmp_path / "drop-budget.sqlite3",
+        statement_time_budget_seconds=0.03,
+        slow_write_threshold_seconds=None,
+    )
     table = _budget_table(engine)
     index = sa.Index("drop_budget_index", table.c.value)
-    setup_engine = create_sqlite_engine(tmp_path / "drop-budget.sqlite3", statement_time_budget_seconds=None, slow_write_threshold_seconds=None)
+    setup_engine = create_sqlite_engine(
+        tmp_path / "drop-budget.sqlite3",
+        statement_time_budget_seconds=None,
+        slow_write_threshold_seconds=None,
+    )
     try:
         index.create(setup_engine)
     finally:
@@ -642,7 +782,7 @@ def test_only_offline_migration_index_drop_can_exceed_statement_budget(tmp_path,
 
     def slow_drop(action, _a, _b, _db, _trigger):
         if action == sqlite3.SQLITE_DROP_INDEX:
-            time.sleep(.06)
+            time.sleep(0.06)
         return sqlite3.SQLITE_OK
 
     try:
@@ -650,14 +790,21 @@ def test_only_offline_migration_index_drop_can_exceed_statement_budget(tmp_path,
             raw = connection.connection.driver_connection
             raw.set_authorizer(slow_drop)
         if migration:
-            _run_alembic(engine, lambda config: index.drop(config.attributes["connection"]))
+            _run_alembic(
+                engine, lambda config: index.drop(config.attributes["connection"])
+            )
         else:
-            with engine.connect() as connection, pytest.raises(OperationalError) as failure:
+            with (
+                engine.connect() as connection,
+                pytest.raises(OperationalError) as failure,
+            ):
                 index.drop(connection)
             assert is_database_operation_timeout(failure.value)
         with engine.connect() as connection:
             assert not connection.info.get("schema_migration_active")
-            assert connection.exec_driver_sql("PRAGMA busy_timeout").scalar_one() == 30_000
+            assert (
+                connection.exec_driver_sql("PRAGMA busy_timeout").scalar_one() == 30_000
+            )
             connection.connection.driver_connection.set_authorizer(None)
     finally:
         engine.dispose()

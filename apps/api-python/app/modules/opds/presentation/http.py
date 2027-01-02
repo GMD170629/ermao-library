@@ -518,9 +518,7 @@ def _authentication_document(public_base_url: str) -> OpdsAuthenticationDocument
     return OpdsAuthenticationDocument(
         id=f"{public_base_url}/opds/authentication.json",
         title="Shuku Starship OPDS",
-        description=(
-            "Use your Shuku account and password. / 使用 Shuku 账号和密码。"
-        ),
+        description=("Use your Shuku account and password. / 使用 Shuku 账号和密码。"),
         authentication=[
             OpdsAuthenticationFlow(
                 labels=OpdsAuthenticationLabels(login="Account", password="Password")

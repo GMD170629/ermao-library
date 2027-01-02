@@ -85,9 +85,9 @@ def _timed(stage: dict[str, float], label: str, operation):
         try:
             return operation(*args, **kwargs)
         finally:
-            stage[label] = stage.get(label, 0.0) + (
-                time.perf_counter() - started
-            ) * 1000
+            stage[label] = (
+                stage.get(label, 0.0) + (time.perf_counter() - started) * 1000
+            )
 
     return measure
 
@@ -117,9 +117,11 @@ def _legacy_claim_trial(db: Session, engine) -> dict[str, object]:
         .limit(1)
     )
     captured: list[tuple[str, object]] = []
+
     def capture(_conn, _cursor, statement, parameters, _context, _many):
         if "LibraryImportScanGap" in statement:
             captured.append((statement, parameters))
+
     event.listen(engine, "before_cursor_execute", capture)
     started = time.perf_counter()
     interrupted = False
@@ -144,7 +146,11 @@ def _legacy_claim_trial(db: Session, engine) -> dict[str, object]:
         "elapsed_ms": elapsed_ms,
         "budget_interrupted": interrupted,
         "sql_expands_gap_json": any("json_each" in sql for sql, _ in captured),
-        "plan_gap": [row[3] for row in plan if "LibraryImportScanGap" in row[3] or "VIRTUAL TABLE" in row[3]],
+        "plan_gap": [
+            row[3]
+            for row in plan
+            if "LibraryImportScanGap" in row[3] or "VIRTUAL TABLE" in row[3]
+        ],
     }
 
 
@@ -161,9 +167,7 @@ def _cold_process_trial(database: Path, size: int, storage: Path) -> None:
             worker_ms = (time.perf_counter() - started) * 1000
             assert (
                 db.query(LibraryResourceAsset)
-                .filter(
-                    LibraryResourceAsset.resource_id == f"res-{size - 1:06d}"
-                )
+                .filter(LibraryResourceAsset.resource_id == f"res-{size - 1:06d}")
                 .count()
                 == 1
             )
@@ -202,16 +206,23 @@ def probe(
                 )
             )
             db.commit()
-            parent_name = "shared" if mixed_gaps else "blocked" if not independent_gaps else None
+            parent_name = (
+                "shared" if mixed_gaps else "blocked" if not independent_gaps else None
+            )
             if parent_name is not None:
-                db.add(LibrarySourceNode(
-                    id=f"parent-{parent_name}", library_id="scale-library",
-                    relative_path=parent_name,
-                    path_key=SourceNodeRelativePath(parent_name).path_key,
-                    name=parent_name, physical_kind="DIRECTORY",
-                    observed_size_bytes=None, observed_mtime_ns=0,
-                    observed_at=NOW,
-                ))
+                db.add(
+                    LibrarySourceNode(
+                        id=f"parent-{parent_name}",
+                        library_id="scale-library",
+                        relative_path=parent_name,
+                        path_key=SourceNodeRelativePath(parent_name).path_key,
+                        name=parent_name,
+                        physical_kind="DIRECTORY",
+                        observed_size_bytes=None,
+                        observed_mtime_ns=0,
+                        observed_at=NOW,
+                    )
+                )
                 db.commit()
             for start in range(0, size, 1000):
                 nodes = []
@@ -238,12 +249,14 @@ def probe(
                             "library_id": "scale-library",
                             "parent_id": (
                                 f"parent-{parent_name}"
-                                if parent_name is not None and name.startswith(parent_name + "/")
+                                if parent_name is not None
+                                and name.startswith(parent_name + "/")
                                 else None
                             ),
                             "parent_physical_kind": (
                                 "DIRECTORY"
-                                if parent_name is not None and name.startswith(parent_name + "/")
+                                if parent_name is not None
+                                and name.startswith(parent_name + "/")
                                 else None
                             ),
                             "relative_path": name,
@@ -292,7 +305,12 @@ def probe(
                             "format": "IMAGE_DIR" if blocked else "EPUB",
                         }
                     )
-                    if independent_gaps and blocked or not independent_gaps and i % 2 == 0:
+                    if (
+                        independent_gaps
+                        and blocked
+                        or not independent_gaps
+                        and i % 2 == 0
+                    ):
                         state = (
                             "QUEUED"
                             if blocked
@@ -307,7 +325,9 @@ def probe(
                                 "book_id": book,
                                 "state": state,
                                 "phase": "IDENTIFY",
-                                "book_work": encode_book_work(BookWorkState(pending=BookWork(identify=True))),
+                                "book_work": encode_book_work(
+                                    BookWorkState(pending=BookWork(identify=True))
+                                ),
                                 "scan_gate_blocked": blocked,
                                 "request_version": 1,
                                 "next_attempt_at": NOW,
@@ -345,9 +365,13 @@ def probe(
                         ((ScanScope("shared", True),) if mixed_gaps else ())
                         + tuple(
                             ScanScope(f"blocked-{i:06d}", True)
-                            for i in range((size - 1) // 2 if mixed_gaps else 0, size - 1)
+                            for i in range(
+                                (size - 1) // 2 if mixed_gaps else 0, size - 1
+                            )
                         )
-                    ) if independent_gaps else '[{"relativePath":"blocked","recursive":true}]',
+                    )
+                    if independent_gaps
+                    else '[{"relativePath":"blocked","recursive":true}]',
                 )
             )
             db.commit()
@@ -360,18 +384,22 @@ def probe(
             legacy = _legacy_claim_trial(db, engine) if independent_gaps else None
             no_runnable_times: list[float] = []
             if independent_gaps:
-                db.execute(update(LibraryImportTask).where(
-                    LibraryImportTask.id == request.id
-                ).values(next_attempt_at=LATER))
+                db.execute(
+                    update(LibraryImportTask)
+                    .where(LibraryImportTask.id == request.id)
+                    .values(next_attempt_at=LATER)
+                )
                 db.commit()
                 for _ in range(6):
                     started = time.perf_counter()
                     assert queue.claim_next_book(started_at=NOW) is None
                     no_runnable_times.append((time.perf_counter() - started) * 1000)
                     db.rollback()
-                db.execute(update(LibraryImportTask).where(
-                    LibraryImportTask.id == request.id
-                ).values(next_attempt_at=NOW))
+                db.execute(
+                    update(LibraryImportTask)
+                    .where(LibraryImportTask.id == request.id)
+                    .values(next_attempt_at=NOW)
+                )
                 db.commit()
             captured = []
 
@@ -506,7 +534,11 @@ def probe(
                         patch.object(
                             worker._process_book_resources,
                             "execute",
-                            _timed(stage, "resources", worker._process_book_resources.execute),
+                            _timed(
+                                stage,
+                                "resources",
+                                worker._process_book_resources.execute,
+                            ),
                         ),
                         patch.object(
                             pipeline.process_import_task,
@@ -648,9 +680,7 @@ def probe(
                     )
                 assert scan.resources_created == 0
                 assert scan.tasks_enqueued == 0
-                local_scan_sql = {
-                    key: sql[key] - worker_sql[key] for key in worker_sql
-                }
+                local_scan_sql = {key: sql[key] - worker_sql[key] for key in worker_sql}
                 local_scan_epub_opens = file_opens - worker_epub_opens
             memory_engine.dispose()
             print(
@@ -661,17 +691,22 @@ def probe(
                     {
                         "books": size,
                         "gap_mode": (
-                            "mixed" if mixed_gaps else
-                            "independent" if independent_gaps else "shared"
+                            "mixed"
+                            if mixed_gaps
+                            else "independent"
+                            if independent_gaps
+                            else "shared"
                         ),
                         "tasks": size if independent_gaps else size * 3 // 4 + 1,
                         "independent_gaps": (
                             size - 1 - ((size - 1) // 2 if mixed_gaps else 0)
-                            if independent_gaps else 0
+                            if independent_gaps
+                            else 0
                         ),
                         "no_runnable_warm_median_ms": (
                             statistics.median(no_runnable_times[1:])
-                            if no_runnable_times else None
+                            if no_runnable_times
+                            else None
                         ),
                         "legacy_claim": legacy,
                         "claim_ms": times,
@@ -720,21 +755,31 @@ def probe_large_gate_transition(size: int = 100000) -> None:
         try:
             Base.metadata.create_all(engine)
             with Session(engine) as db:
-                db.add(Library(
-                    id="gate-library", name="Gate", root_path=directory,
-                    organization_mode="FLAT",
-                ))
-                db.add(LibrarySourceNode(
-                    id="parent-blocked", library_id="gate-library",
-                    relative_path="blocked",
-                    path_key=SourceNodeRelativePath("blocked").path_key,
-                    name="blocked", physical_kind="DIRECTORY",
-                    observed_size_bytes=None, observed_mtime_ns=0, observed_at=NOW,
-                ))
+                db.add(
+                    Library(
+                        id="gate-library",
+                        name="Gate",
+                        root_path=directory,
+                        organization_mode="FLAT",
+                    )
+                )
+                db.add(
+                    LibrarySourceNode(
+                        id="parent-blocked",
+                        library_id="gate-library",
+                        relative_path="blocked",
+                        path_key=SourceNodeRelativePath("blocked").path_key,
+                        name="blocked",
+                        physical_kind="DIRECTORY",
+                        observed_size_bytes=None,
+                        observed_mtime_ns=0,
+                        observed_at=NOW,
+                    )
+                )
                 db.commit()
-                pending_work = encode_book_work(BookWorkState(
-                    pending=BookWork(resource_ids=None, identify=True)
-                ))
+                pending_work = encode_book_work(
+                    BookWorkState(pending=BookWork(resource_ids=None, identify=True))
+                )
                 for start in range(0, size, 1000):
                     nodes = []
                     books = []
@@ -746,38 +791,64 @@ def probe_large_gate_transition(size: int = 100000) -> None:
                         path = f"blocked/book-{ident}"
                         node_id = f"node-{ident}"
                         book_id = f"book-{ident}"
-                        nodes.append({
-                            "id": node_id, "library_id": "gate-library",
-                            "parent_id": "parent-blocked",
-                            "parent_physical_kind": "DIRECTORY",
-                            "relative_path": path,
-                            "path_key": SourceNodeRelativePath(path).path_key,
-                            "name": f"book-{ident}", "physical_kind": "DIRECTORY",
-                            "observed_size_bytes": None, "observed_mtime_ns": 0,
-                            "observed_at": NOW,
-                        })
-                        books.append({
-                            "id": book_id, "library_id": "gate-library",
-                            "source_node_id": node_id,
-                        })
-                        metadata.append({
-                            "book_id": book_id, "title": path, "normalized_title": path,
-                            "metadata_pending": True, "metadata_state": "WAITING_IMPORT",
-                        })
-                        resources.append({
-                            "id": f"resource-{ident}", "library_id": "gate-library",
-                            "book_id": book_id, "source_node_id": node_id,
-                            "adapter_id": "image_dir", "adapter_version": "1",
-                            "format": "IMAGE_DIR",
-                        })
-                        tasks.append({
-                            "id": f"task-{ident}", "kind": "IMPORT_BOOK",
-                            "library_id": "gate-library", "source_node_id": node_id,
-                            "book_id": book_id, "state": "QUEUED", "phase": "RESOURCES",
-                            "book_work": pending_work, "scan_gate_blocked": False,
-                            "request_version": 1, "next_attempt_at": NOW,
-                            "created_at": NOW,
-                        })
+                        nodes.append(
+                            {
+                                "id": node_id,
+                                "library_id": "gate-library",
+                                "parent_id": "parent-blocked",
+                                "parent_physical_kind": "DIRECTORY",
+                                "relative_path": path,
+                                "path_key": SourceNodeRelativePath(path).path_key,
+                                "name": f"book-{ident}",
+                                "physical_kind": "DIRECTORY",
+                                "observed_size_bytes": None,
+                                "observed_mtime_ns": 0,
+                                "observed_at": NOW,
+                            }
+                        )
+                        books.append(
+                            {
+                                "id": book_id,
+                                "library_id": "gate-library",
+                                "source_node_id": node_id,
+                            }
+                        )
+                        metadata.append(
+                            {
+                                "book_id": book_id,
+                                "title": path,
+                                "normalized_title": path,
+                                "metadata_pending": True,
+                                "metadata_state": "WAITING_IMPORT",
+                            }
+                        )
+                        resources.append(
+                            {
+                                "id": f"resource-{ident}",
+                                "library_id": "gate-library",
+                                "book_id": book_id,
+                                "source_node_id": node_id,
+                                "adapter_id": "image_dir",
+                                "adapter_version": "1",
+                                "format": "IMAGE_DIR",
+                            }
+                        )
+                        tasks.append(
+                            {
+                                "id": f"task-{ident}",
+                                "kind": "IMPORT_BOOK",
+                                "library_id": "gate-library",
+                                "source_node_id": node_id,
+                                "book_id": book_id,
+                                "state": "QUEUED",
+                                "phase": "RESOURCES",
+                                "book_work": pending_work,
+                                "scan_gate_blocked": False,
+                                "request_version": 1,
+                                "next_attempt_at": NOW,
+                                "created_at": NOW,
+                            }
+                        )
                     db.execute(insert(LibrarySourceNode), nodes)
                     db.execute(insert(LibraryBook), books)
                     db.execute(insert(LibraryBookMetadata), metadata)
@@ -787,21 +858,32 @@ def probe_large_gate_transition(size: int = 100000) -> None:
                 queue = SqlAlchemyLibraryImportTaskQueue(db)
                 started = time.perf_counter()
                 queue.apply_scan_round(
-                    None, "gate-library", resolved=(),
+                    None,
+                    "gate-library",
+                    resolved=(),
                     incomplete=(ScanScope("", True),),
                 )
                 elapsed_ms = (time.perf_counter() - started) * 1000
                 db.commit()
-                unknown = db.scalar(select(func.count()).select_from(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_BOOK",
-                    LibraryImportTask.scan_gate_blocked.is_(None),
-                ))
+                unknown = db.scalar(
+                    select(func.count())
+                    .select_from(LibraryImportTask)
+                    .where(
+                        LibraryImportTask.kind == "IMPORT_BOOK",
+                        LibraryImportTask.scan_gate_blocked.is_(None),
+                    )
+                )
                 assert queue.claim_next_book(started_at=NOW) is None
-                print(json.dumps({
-                    "gate_transition_books": size,
-                    "record_gap_ms": elapsed_ms,
-                    "durable_unknown_gates": unknown,
-                }), flush=True)
+                print(
+                    json.dumps(
+                        {
+                            "gate_transition_books": size,
+                            "record_gap_ms": elapsed_ms,
+                            "durable_unknown_gates": unknown,
+                        }
+                    ),
+                    flush=True,
+                )
         finally:
             engine.dispose()
 

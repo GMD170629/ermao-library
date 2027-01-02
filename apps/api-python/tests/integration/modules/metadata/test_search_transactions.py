@@ -61,8 +61,10 @@ def test_metadata_search_closes_reads_and_defers_busy_cache_write(
         }
 
     monkeypatch.setattr(
-        "app.services.organize_service.run_douban_metadata_provider", successful_provider
+        "app.services.organize_service.run_douban_metadata_provider",
+        successful_provider,
     )
+
     def hold_write_lock() -> None:
         with sqlite3.connect(database_path) as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -81,7 +83,9 @@ def test_metadata_search_closes_reads_and_defers_busy_cache_write(
             assert lock_acquired.wait(timeout=5)
             try:
                 started = monotonic()
-                result = metadata_search_candidates(source, context, "douban", config={})
+                result = metadata_search_candidates(
+                    source, context, "douban", config={}
+                )
                 elapsed = monotonic() - started
             finally:
                 release_lock.set()
@@ -93,11 +97,14 @@ def test_metadata_search_closes_reads_and_defers_busy_cache_write(
         assert network_observations == [False]
         assert elapsed >= 0.5
         with Session(source_engine) as verify:
-            assert verify.scalar(
-                select(ExternalMetadataCache.id).where(
-                    ExternalMetadataCache.query_key == "shorttransactionsearch"
+            assert (
+                verify.scalar(
+                    select(ExternalMetadataCache.id).where(
+                        ExternalMetadataCache.query_key == "shorttransactionsearch"
+                    )
                 )
-            ) is not None
+                is not None
+            )
     finally:
         release_lock.set()
         source.close()

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { readerAutoScroll, type ReaderInputAction, type ReaderKind } from '@shuku/reader-core';
 import type { ReaderControls, ReaderSettings } from '../reader-shell';
 import type { ComicReaderAdapter } from './adapters/comic-adapter';
@@ -58,7 +58,7 @@ export function useReadingComfort({ playback, setPlayback, pausedPdf, adapter, f
   const latest = useRef({ controls, speed });
   latest.current = { controls, speed };
 
-  function pause() { setPlayback((session) => session && !session.paused ? { ...session, paused: true } : session); }
+  const pause = useCallback(() => { setPlayback((session) => session && !session.paused ? { ...session, paused: true } : session); }, [setPlayback]);
   const resumed = useRef(false);
   useEffect(() => {
     if (!resume || resumed.current || (!fixed && !adapter) || blocked) return;
@@ -104,7 +104,7 @@ export function useReadingComfort({ playback, setPlayback, pausedPdf, adapter, f
       if (adapter?.comfortInput === current) adapter.comfortInput = undefined;
       controller.abort();
     };
-  }, [adapter, fixed]);
+  }, [adapter, fixed, pause]);
 
   useEffect(() => {
     if (!adapter && !fixed) { setPlayback(null); return; }
@@ -201,7 +201,7 @@ export function useReadingComfort({ playback, setPlayback, pausedPdf, adapter, f
       }
       stopDocument();
     };
-  }, [adapter, fixed, continuous, running, seconds, speaking, blocked, image, vertical, rtl, suppressClick, setPlayback]);
+  }, [adapter, fixed, continuous, running, seconds, speaking, blocked, image, vertical, rtl, suppressClick, setPlayback, pause]);
 
   return {
     format, grid, guided, pauseTouch, vertical, pausedPdf,

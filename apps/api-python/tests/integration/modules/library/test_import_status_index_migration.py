@@ -41,10 +41,16 @@ def test_global_recent_import_page_index_restart(tmp_path, partial):
         if partial:
             with engine.begin() as c:
                 Operations(MigrationContext.configure(c)).create_index(
-                    "LibraryBook_visible_imported_page_idx", "LibraryBook", ["visibilityState", "createdAt", "id", "libraryId"]
+                    "LibraryBook_visible_imported_page_idx",
+                    "LibraryBook",
+                    ["visibilityState", "createdAt", "id", "libraryId"],
                 )
         command.upgrade(config, "head")
         command.upgrade(config, "head")
-        assert next(i for i in sa.inspect(engine).get_indexes("LibraryBook") if i["name"] == "LibraryBook_visible_imported_page_idx")["column_names"] == ["visibilityState", "createdAt", "id", "libraryId"]
+        assert next(
+            i
+            for i in sa.inspect(engine).get_indexes("LibraryBook")
+            if i["name"] == "LibraryBook_visible_imported_page_idx"
+        )["column_names"] == ["visibilityState", "createdAt", "id", "libraryId"]
     finally:
         engine.dispose()

@@ -484,12 +484,16 @@ server += 'LIBRARY_FIELDS = frozenset({'+', '.join(map(quote, paths['library']))
 server += 'ENUMS = {\n'
 for name, body in re.findall(r'enum class (\w+)[^\n]*\{\n(.*?)\n\}', model, re.S):
     if name in {field_type(p) for p in all_paths}:
-        server += '    '+quote(name)+': '+json.dumps(re.findall(r'@SerialName\("([^"]+)"\)', body))+',\n'
+        values = re.findall(r'@SerialName\("([^"]+)"\)', body)
+        entry = '    '+quote(name)+': '+json.dumps(values)+','
+        if len(entry) > 88:
+            entry = '    '+quote(name)+': [\n'+''.join('        '+quote(v)+',\n' for v in values)+'    ],'
+        server += entry+'\n'
 server += '}\n'
 assert not ({field_type(p) for p in all_paths} - {'List', 'Int', 'Double', 'Map', 'Boolean', 'String'} - set(re.findall(r'"(\w+)": \[',server)))
 bounds = {r['path']: tuple(r['limits'][:2]) for r in rows if r['path'] in all_paths and r['limits']}
 server += 'BOUNDS: dict[str, tuple[float, float | None]] = {\n'+''.join('    '+quote(p)+': '+str(lim)+',\n' for p,lim in bounds.items())+'}\n'
-server += 'INPUT_ACTIONS = frozenset({\n'+''.join('    '+quote(o['value'])+',\n' for o in groups['READER_INPUT_ACTIONS'])+'})\n'
+server += 'INPUT_ACTIONS = frozenset(\n    {\n'+''.join('        '+quote(o['value'])+',\n' for o in groups['READER_INPUT_ACTIONS'])+'    }\n)\n'
 write(ROOT / 'apps/api-python/app/modules/reader/presentation/reader_preference_fields_generated.py', server)
 write(BASE / 'domain/ReaderSettingsCatalog.generated.kt', kt)
 

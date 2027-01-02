@@ -28,12 +28,19 @@ from app.modules.library.public import SourceNodeRelativePath
 
 
 def _book(db):
-    db.add(LibrarySourceNode(
-        id="source", library_id="test-library", relative_path="book.epub",
-        path_key=SourceNodeRelativePath("book.epub").path_key, name="book.epub",
-        physical_kind="REGULAR_FILE", observed_size_bytes=1, observed_mtime_ns=1,
-        observed_at=datetime.now(UTC),
-    ))
+    db.add(
+        LibrarySourceNode(
+            id="source",
+            library_id="test-library",
+            relative_path="book.epub",
+            path_key=SourceNodeRelativePath("book.epub").path_key,
+            name="book.epub",
+            physical_kind="REGULAR_FILE",
+            observed_size_bytes=1,
+            observed_mtime_ns=1,
+            observed_at=datetime.now(UTC),
+        )
+    )
     db.flush()
     db.add(LibraryBook(id="book", library_id="test-library", source_node_id="source"))
     db.commit()
@@ -41,7 +48,9 @@ def _book(db):
 
 @pytest.mark.parametrize("state", ["QUEUED", "RUNNING"])
 @pytest.mark.parametrize("kind", ["SCAN_LIBRARY", "CONTINUE_SOURCE", "IMPORT_BOOK"])
-def test_periodic_scan_skips_every_active_task_kind(db_session, test_settings, kind, state):
+def test_periodic_scan_skips_every_active_task_kind(
+    db_session, test_settings, kind, state
+):
     _book(db_session)
     pipeline = build_readable_resource_pipeline(db_session, test_settings)
     if kind == "IMPORT_BOOK":
@@ -50,7 +59,8 @@ def test_periodic_scan_skips_every_active_task_kind(db_session, test_settings, k
         )
     else:
         active = pipeline.queue.enqueue(
-            kind=kind, library_id="test-library",
+            kind=kind,
+            library_id="test-library",
             source_node_id="source" if kind == "CONTINUE_SOURCE" else None,
         )
     row = db_session.get(LibraryImportTask, active.id)
@@ -69,36 +79,43 @@ def test_periodic_scan_skips_every_active_task_kind(db_session, test_settings, k
     assert db_session.get(LibraryImportTask, result.task_id).kind == "SCAN_LIBRARY"
 
 
-def test_other_library_work_does_not_block_periodic_scan(db_session, test_settings, tmp_path):
-    db_session.add(Library(
-        id="other", name="Other", root_path=str(tmp_path / "other"), organization_mode="FLAT"
-    ))
+def test_other_library_work_does_not_block_periodic_scan(
+    db_session, test_settings, tmp_path
+):
+    db_session.add(
+        Library(
+            id="other",
+            name="Other",
+            root_path=str(tmp_path / "other"),
+            organization_mode="FLAT",
+        )
+    )
     db_session.commit()
     pipeline = build_readable_resource_pipeline(db_session, test_settings)
     pipeline.queue.enqueue(kind="SCAN_LIBRARY", library_id="other")
     db_session.commit()
-    assert pipeline.request_library_scan.execute(RequestLibraryScanCommand(
-        library_id="test-library", trigger="PERIODIC"
-    )).enqueued
+    assert pipeline.request_library_scan.execute(
+        RequestLibraryScanCommand(library_id="test-library", trigger="PERIODIC")
+    ).enqueued
 
 
-def test_disabling_schedule_blocks_scheduled_admission_but_allows_manual(db_session, test_settings):
+def test_disabling_schedule_blocks_scheduled_admission_but_allows_manual(
+    db_session, test_settings
+):
     _book(db_session)
     pipeline = build_readable_resource_pipeline(db_session, test_settings)
     book = pipeline.queue.request_book_work(
         book_id="book", work=BookWork(identify=True), requested_at=datetime.now(UTC)
     )
     db_session.commit()
-    update_library_scan_settings(
-        db_session, LibraryScanSettings(interval_minutes=0)
-    )
+    update_library_scan_settings(db_session, LibraryScanSettings(interval_minutes=0))
     assert set(db_session.scalars(select(LibraryImportTask.id))) == {book.id}
-    assert not pipeline.request_library_scan.execute(RequestLibraryScanCommand(
-        library_id="test-library", trigger="PERIODIC"
-    )).enqueued
-    assert pipeline.request_library_scan.execute(RequestLibraryScanCommand(
-        library_id="test-library", trigger="MANUAL"
-    )).enqueued
+    assert not pipeline.request_library_scan.execute(
+        RequestLibraryScanCommand(library_id="test-library", trigger="PERIODIC")
+    ).enqueued
+    assert pipeline.request_library_scan.execute(
+        RequestLibraryScanCommand(library_id="test-library", trigger="MANUAL")
+    ).enqueued
 
 
 def _coordinator(db, request):
@@ -122,7 +139,9 @@ def test_startup_scan_waits_for_current_watches_and_rechecks_settings(
     request.execute.assert_not_called()
     assert not db_session.in_transaction()
     if disable_during_registration:
-        update_library_scan_settings(db_session, LibraryScanSettings(interval_minutes=0))
+        update_library_scan_settings(
+            db_session, LibraryScanSettings(interval_minutes=0)
+        )
     coordinator._watcher.registration_done = True
     coordinator.tick()
     coordinator.tick()
@@ -136,9 +155,9 @@ def test_existing_settings_only_schedule_at_twenty_four_hours(
     db_session, test_settings, monkeypatch, stored_minutes
 ):
     if stored_minutes is not None:
-        db_session.add(SystemSetting(
-            key="libraryScan.intervalMinutes", value=str(stored_minutes)
-        ))
+        db_session.add(
+            SystemSetting(key="libraryScan.intervalMinutes", value=str(stored_minutes))
+        )
         db_session.commit()
     expected_minutes = 0 if stored_minutes == 0 else 1440
     assert get_library_scan_settings(db_session).interval_minutes == expected_minutes
@@ -154,7 +173,9 @@ def test_existing_settings_only_schedule_at_twenty_four_hours(
         request.execute.assert_not_called()
     else:
         assert coordinator._next_periodic_at == now + timedelta(hours=24)
-        assert [call.args[0].trigger for call in request.execute.call_args_list] == ["STARTUP"]
+        assert [call.args[0].trigger for call in request.execute.call_args_list] == [
+            "STARTUP"
+        ]
 
     request.execute.reset_mock()
     clock.now.return_value = now + timedelta(hours=23, minutes=59)
@@ -182,7 +203,9 @@ def test_legacy_environment_interval_cannot_shorten_periodic_scans(
     assert coordinator._next_periodic_at == now + timedelta(hours=24)
 
 
-def test_failed_periodic_request_waits_for_next_interval(db_session, test_settings, caplog):
+def test_failed_periodic_request_waits_for_next_interval(
+    db_session, test_settings, caplog
+):
     request = Mock()
     calls = []
 
@@ -194,7 +217,9 @@ def test_failed_periodic_request_waits_for_next_interval(db_session, test_settin
     request.execute.side_effect = execute
     coordinator = _coordinator(db_session, request)
     coordinator._next_refresh_at = float("inf")
-    coordinator._libraries = tuple(WatchedLibrary(name, Path(".")) for name in ("healthy", "failing"))
+    coordinator._libraries = tuple(
+        WatchedLibrary(name, Path(".")) for name in ("healthy", "failing")
+    )
     coordinator._next_periodic_at = datetime.now(UTC) - timedelta(seconds=1)
     for _ in range(4):
         coordinator.tick()
@@ -204,10 +229,10 @@ def test_failed_periodic_request_waits_for_next_interval(db_session, test_settin
     assert "synthetic enqueue failure" in caplog.text
 
 
-def test_disabled_schedule_stays_off_across_startup_refresh_and_reenable(db_session, test_settings):
-    update_library_scan_settings(
-        db_session, LibraryScanSettings(interval_minutes=0)
-    )
+def test_disabled_schedule_stays_off_across_startup_refresh_and_reenable(
+    db_session, test_settings
+):
+    update_library_scan_settings(db_session, LibraryScanSettings(interval_minutes=0))
     request = Mock()
     coordinator = _coordinator(db_session, request)
     for _ in range(3):
@@ -215,15 +240,15 @@ def test_disabled_schedule_stays_off_across_startup_refresh_and_reenable(db_sess
         coordinator.tick()
     request.execute.assert_not_called()
     assert coordinator._next_periodic_at is None
-    update_library_scan_settings(
-        db_session, LibraryScanSettings(interval_minutes=1440)
-    )
+    update_library_scan_settings(db_session, LibraryScanSettings(interval_minutes=1440))
     coordinator._next_refresh_at = 0
     coordinator.tick()
     assert coordinator._next_periodic_at > datetime.now(UTC)
     coordinator._next_periodic_at = datetime.now(UTC) - timedelta(seconds=1)
     coordinator.tick()
-    assert [call.args[0].trigger for call in request.execute.call_args_list] == ["PERIODIC"]
+    assert [call.args[0].trigger for call in request.execute.call_args_list] == [
+        "PERIODIC"
+    ]
 
 
 def test_failed_startup_request_is_not_retried_every_tick(db_session, test_settings):

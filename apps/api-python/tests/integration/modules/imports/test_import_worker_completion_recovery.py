@@ -41,10 +41,14 @@ def scanning_pipeline(
     library = db_session.get(Library, "test-library")
     assert library is not None
     library.root_path = str(first_root)
-    db_session.add(Library(
-        id="second-library", name="Second library", root_path=str(second_root),
-        organization_mode="FLAT",
-    ))
+    db_session.add(
+        Library(
+            id="second-library",
+            name="Second library",
+            root_path=str(second_root),
+            organization_mode="FLAT",
+        )
+    )
     db_session.commit()
     pipeline = build_readable_resource_pipeline(db_session, test_settings)
     first = pipeline.queue.enqueue(kind="SCAN_LIBRARY", library_id="test-library")
@@ -231,10 +235,14 @@ def test_outer_loop_continues_after_one_task_cannot_persist_terminal(
     _pipeline, first_id, second_id = scanning_pipeline
     third_root = tmp_path / "third"
     third_root.mkdir()
-    db_session.add(Library(
-        id="third-library", name="Third library", root_path=str(third_root),
-        organization_mode="FLAT",
-    ))
+    db_session.add(
+        Library(
+            id="third-library",
+            name="Third library",
+            root_path=str(third_root),
+            organization_mode="FLAT",
+        )
+    )
     db_session.commit()
     engine = db_session.get_bind()
     third_id: list[str] = []
@@ -242,7 +250,9 @@ def test_outer_loop_continues_after_one_task_cannot_persist_terminal(
     startup_calls: list[int] = []
     terminal_attempts = 0
 
-    def fail_first_terminal(_connection, _cursor, statement, parameters, context, _many):
+    def fail_first_terminal(
+        _connection, _cursor, statement, parameters, context, _many
+    ):
         nonlocal terminal_attempts
         if (
             context.isupdate
@@ -316,20 +326,32 @@ def test_outer_loop_continues_after_one_task_cannot_persist_terminal(
     monkeypatch.setattr(worker_main, "worker_ready_file", lambda: tmp_path / "ready")
     monkeypatch.setattr(worker_main, "verify_current_schema", lambda _engine: None)
     monkeypatch.setattr(worker_main, "configure_logging", lambda: None)
-    monkeypatch.setattr(worker_main, "configure_exception_storage", lambda _factory: None)
+    monkeypatch.setattr(
+        worker_main, "configure_exception_storage", lambda _factory: None
+    )
     monkeypatch.setattr(worker_main, "install_exception_hooks", lambda: None)
     monkeypatch.setattr(worker_main, "build_readable_resource_pipeline", build_pipeline)
     monkeypatch.setattr(worker_main, "build_readable_resource_worker", build_worker)
     monkeypatch.setattr(worker_main, "build_automation_uploads", lambda _db: Mock())
     monkeypatch.setattr(worker_main, "build_file_move_worker", lambda _db: Mock())
     monkeypatch.setattr(worker_main, "LibraryScanCoordinator", lambda **_kw: Mock())
-    monkeypatch.setattr(worker_main, "QueueHeartbeatPump", lambda *_a, **_kw: SimpleNamespace(
-        start=lambda: None, stop=lambda: None, pulse=pulse,
-    ))
+    monkeypatch.setattr(
+        worker_main,
+        "QueueHeartbeatPump",
+        lambda *_a, **_kw: SimpleNamespace(
+            start=lambda: None,
+            stop=lambda: None,
+            pulse=pulse,
+        ),
+    )
     monkeypatch.setattr(worker_main.threading, "Event", StopAfterIndependentTasks)
     monkeypatch.setattr(worker_main.signal, "signal", lambda *_args: None)
-    monkeypatch.setattr(metadata_lookup_queue, "MetadataLookupWorker", lambda *_a, **_kw: Mock())
-    monkeypatch.setattr(organize_scheduler, "OrganizerScheduler", lambda *_a, **_kw: Mock())
+    monkeypatch.setattr(
+        metadata_lookup_queue, "MetadataLookupWorker", lambda *_a, **_kw: Mock()
+    )
+    monkeypatch.setattr(
+        organize_scheduler, "OrganizerScheduler", lambda *_a, **_kw: Mock()
+    )
     try:
         worker_main.main()
     finally:
@@ -343,7 +365,12 @@ def test_outer_loop_continues_after_one_task_cannot_persist_terminal(
         assert observer.get(LibraryImportTask, first_id).state == "RUNNING"
         assert observer.get(LibraryImportTask, second_id).state == "SUCCEEDED"
         assert observer.get(LibraryImportTask, third_id[0]).state == "SUCCEEDED"
-    failures = [record for record in caplog.records if "disk I/O error" in record.getMessage()]
+    failures = [
+        record for record in caplog.records if "disk I/O error" in record.getMessage()
+    ]
     assert len(failures) == 2
-    assert all("Traceback (most recent call last):" in record.getMessage() for record in failures)
+    assert all(
+        "Traceback (most recent call last):" in record.getMessage()
+        for record in failures
+    )
     assert all(not hasattr(record, "task_id") for record in failures)

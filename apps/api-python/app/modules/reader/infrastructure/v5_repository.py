@@ -280,7 +280,8 @@ class SqlAlchemyReaderV5Repository:
         playback = presentation.playback
         row = ReaderResourceProgressV5
         fields = {
-            row.client_id: client_id, row.mutation_id: mutation_id,
+            row.client_id: client_id,
+            row.mutation_id: mutation_id,
             row.locator_json: stored_position.locator.serialized,
             row.presentation_json: stored_position.presentation_json,
             row.display_percent: presentation.display_percent,
@@ -291,18 +292,32 @@ class SqlAlchemyReaderV5Repository:
             row.chapter_index: chapter.index if chapter else None,
             row.page_number: page.number if page else None,
             row.page_total: page.total if page else None,
-            row.playback_position_millis: playback.position_millis if playback else None,
-            row.playback_duration_millis: playback.duration_millis if playback else None,
-            row.captured_at: captured_at, row.received_at: received_at, row.updated_at: received_at,
+            row.playback_position_millis: playback.position_millis
+            if playback
+            else None,
+            row.playback_duration_millis: playback.duration_millis
+            if playback
+            else None,
+            row.captured_at: captured_at,
+            row.received_at: received_at,
+            row.updated_at: received_at,
         }
         updated = {**fields, row.revision: row.revision + 1}
-        insert = sqlite_insert(row).values({
-            **fields, row.user_id: user_id, row.resource_id: resource_id, row.revision: 1,
-        })
+        insert = sqlite_insert(row).values(
+            {
+                **fields,
+                row.user_id: user_id,
+                row.resource_id: resource_id,
+                row.revision: 1,
+            }
+        )
         statement = insert.on_conflict_do_update(
-            index_elements=[row.user_id, row.resource_id], set_=updated,
+            index_elements=[row.user_id, row.resource_id],
+            set_=updated,
         ).returning(row)
-        progress = self._session.scalar(statement.execution_options(populate_existing=True))
+        progress = self._session.scalar(
+            statement.execution_options(populate_existing=True)
+        )
         if progress is None:
             raise RuntimeError("Reader v5 progress upsert returned no row")
         self._session.add(

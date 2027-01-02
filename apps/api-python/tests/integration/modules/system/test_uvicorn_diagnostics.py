@@ -12,7 +12,7 @@ import pytest
 
 API_ROOT = Path(__file__).resolve().parents[4]
 
-APP_SOURCE = '''
+APP_SOURCE = """
 from app.api.diagnostics_middleware import DiagnosticBoundaryMiddleware
 from app.core.logging_config import configure_logging
 
@@ -75,7 +75,7 @@ async def app(scope, receive, send):
                 await send({"type": "lifespan.shutdown.complete"})
                 return
     await _outer(scope, receive, send)
-'''
+"""
 
 SECRETS = (
     "uvicorn-route-secret",
@@ -103,16 +103,13 @@ def _wait_for_port(port: int, timeout: float = 20.0) -> bool:
 
 
 def _get(port: int, path: str) -> httpx.Response:
-    return httpx.get(
-        f"http://127.0.0.1:{port}{path}", timeout=5.0, trust_env=False
-    )
+    return httpx.get(f"http://127.0.0.1:{port}{path}", timeout=5.0, trust_env=False)
 
 
 def _read_stream(port: int) -> bytes:
     with socket.create_connection(("127.0.0.1", port), timeout=5.0) as sock:
         sock.sendall(
-            b"GET /stream HTTP/1.1\r\nHost: localhost\r\n"
-            b"Connection: close\r\n\r\n"
+            b"GET /stream HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
         )
         chunks: list[bytes] = []
         while True:

@@ -84,7 +84,9 @@ def test_provider_network_test_runs_after_the_read_transaction_is_closed(
 ) -> None:
     if same_millisecond:
         instant = datetime.now(UTC)
-        monkeypatch.setattr("app.services.metadata_provider_registry._now", lambda: instant)
+        monkeypatch.setattr(
+            "app.services.metadata_provider_registry._now", lambda: instant
+        )
     settings = Settings(storage_root=str(tmp_path / "storage"))
     engine = create_sqlite_engine(settings.database_path)
     bootstrap_database(engine, settings)
@@ -102,7 +104,9 @@ def test_provider_network_test_runs_after_the_read_transaction_is_closed(
 
             assert result == {"ok": True, "message": "连接正常"}
             assert provider["lastTestStatus"] == "ok"
-            unchanged = update_metadata_provider(db, "douban", {"config": provider["config"]})
+            unchanged = update_metadata_provider(
+                db, "douban", {"config": provider["config"]}
+            )
             assert unchanged["lastTestAt"] == provider["lastTestAt"]
             changed = update_metadata_provider(
                 db, "douban", {"config": {"baseUrl": "https://example.invalid"}}
@@ -210,22 +214,47 @@ def test_provider_state_and_audit_event_roll_back_together(
 def test_generate_switch_defaults_off_and_reuses_existing_configuration(db_session):
     from app.models.import_pipeline import Source
     from app.services.metadata_provider_registry import MetadataProviderRequestError
-    db_session.add(Source(id="switch-ai", name="AI", kind="metadata", provider_type="ai", enabled=True,
-                          config=json.dumps({"baseUrl": "http://model.test", "model": "local"})))
+
+    db_session.add(
+        Source(
+            id="switch-ai",
+            name="AI",
+            kind="metadata",
+            provider_type="ai",
+            enabled=True,
+            config=json.dumps({"baseUrl": "http://model.test", "model": "local"}),
+        )
+    )
     db_session.commit()
     initial = get_metadata_provider(db_session, "ai")
     assert initial["config"]["generateEnabled"] is False
-    assert next(field for field in initial["configFields"] if field["key"] == "generateEnabled")["kind"] == "boolean"
+    assert (
+        next(
+            field
+            for field in initial["configFields"]
+            if field["key"] == "generateEnabled"
+        )["kind"]
+        == "boolean"
+    )
     for enabled in (True, False):
-        prepared = prepare_metadata_provider_update(db_session, "ai", {"config": {"generateEnabled": enabled}})
+        prepared = prepare_metadata_provider_update(
+            db_session, "ai", {"config": {"generateEnabled": enabled}}
+        )
         saved = persist_metadata_provider_update(db_session, prepared)
         assert saved["config"]["generateEnabled"] is enabled
-        assert saved["config"]["baseUrl"] == "http://model.test" and saved["enabled"] is True
+        assert (
+            saved["config"]["baseUrl"] == "http://model.test"
+            and saved["enabled"] is True
+        )
     with pytest.raises(MetadataProviderRequestError):
-        prepare_metadata_provider_update(db_session, "ai", {"config": {"generateEnabled": "true"}})
+        prepare_metadata_provider_update(
+            db_session, "ai", {"config": {"generateEnabled": "true"}}
+        )
 
 
-def test_douban_connection_test_uses_same_address_as_search(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_douban_connection_test_uses_same_address_as_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from contextlib import nullcontext
     from types import SimpleNamespace
     from urllib.request import Request

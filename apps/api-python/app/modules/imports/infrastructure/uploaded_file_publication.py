@@ -62,7 +62,9 @@ class AtomicUploadedFilePublisher:
                         raise UploadPublicationError("invalid relative directory")
                     parent = parent / part
                     if parent.is_symlink() or parent.resolve() != parent:
-                        raise UploadPublicationError("upload path escapes target directory")
+                        raise UploadPublicationError(
+                            "upload path escapes target directory"
+                        )
                     parent.mkdir(exist_ok=True)
                 target = self._unique_target(parent, source.filename, reserved_paths)
                 reserved_paths.add(target)
@@ -79,7 +81,9 @@ class AtomicUploadedFilePublisher:
                             break
                         except FileExistsError as collision:
                             capture_exception(collision, level="debug")
-                            target = self._unique_target(parent, source.filename, reserved_paths)
+                            target = self._unique_target(
+                                parent, source.filename, reserved_paths
+                            )
                             reserved_paths.add(target)
                 finally:
                     staged.unlink(missing_ok=True)
@@ -91,7 +95,7 @@ class AtomicUploadedFilePublisher:
                     )
                 )
                 if command.after_publish:
-                    command.after_publish(index,saved_files[-1])
+                    command.after_publish(index, saved_files[-1])
         except ImportFileTooLargeError as exc:
             capture_exception(exc, persist=False)
             raise UploadFileTooLargeError(

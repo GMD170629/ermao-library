@@ -75,7 +75,9 @@ def test_delta_visibility_and_private_progress(client, db_session):
     assert _page(client, restored)["removedResources"] == hidden["removedResources"]
 
 
-def test_resumes_fixed_window_and_reconciles_later_changes(client, db_session, monkeypatch):
+def test_resumes_fixed_window_and_reconciles_later_changes(
+    client, db_session, monkeypatch
+):
     db = db_session
     _prepare(client, db)
     monkeypatch.setattr(mobile_catalog, "_PAGE_SIZE", 2)
@@ -105,13 +107,18 @@ def test_existing_database_gets_bootstrap_index(client, db_session):
     db.close()
     command.downgrade(alembic_config_for_engine(engine), "0070_external_entries")
     apply_schema(engine)
-    assert db.scalar(select(MobileCatalogChange.sequence).where(
-        MobileCatalogChange.kind == "resource", MobileCatalogChange.entity_id == resource.id,
-    ))
+    assert db.scalar(
+        select(MobileCatalogChange.sequence).where(
+            MobileCatalogChange.kind == "resource",
+            MobileCatalogChange.entity_id == resource.id,
+        )
+    )
     assert _page(client)["resources"][0]["id"] == resource.id
 
 
-def test_shelf_snapshot_preserves_smart_rules_and_collections(client, db_session, monkeypatch):
+def test_shelf_snapshot_preserves_smart_rules_and_collections(
+    client, db_session, monkeypatch
+):
     from app.modules.shelf.presentation import http
 
     assert client.get("/api/mobile/shelves").status_code == 401
@@ -127,7 +134,9 @@ def test_shelf_snapshot_preserves_smart_rules_and_collections(client, db_session
     second = create(kind="STATIC", name="Night", bookIds=[resource.book_id])
     group = create(kind="COLLECTION", name="Travel", memberShelfIds=[ordinary, second])
     smart = create(kind="SMART", name="Unread", rules={"statuses": ["UNREAD"]})
-    other = create(kind="SMART", name="Included", rules={"includedBookIds": [resource.book_id]})
+    other = create(
+        kind="SMART", name="Included", rules={"includedBookIds": [resource.book_id]}
+    )
     updated = _page(client, initial)
     assert updated["shelvesChanged"]
     monkeypatch.setattr(http, "_MOBILE_MEMBER_PAGE", 1)
@@ -149,5 +158,7 @@ def test_shelf_snapshot_preserves_smart_rules_and_collections(client, db_session
         if page["nextBatch"] is None:
             break
         params = {"batch": page["nextBatch"], "offset": page["nextOffset"]}
-    assert results == {key: [resource.book_id] for key in [ordinary, second, smart, other]}
+    assert results == {
+        key: [resource.book_id] for key in [ordinary, second, smart, other]
+    }
     assert not _page(client, updated)["shelvesChanged"]

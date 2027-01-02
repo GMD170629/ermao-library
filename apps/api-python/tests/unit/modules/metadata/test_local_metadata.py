@@ -60,6 +60,12 @@ def test_opf_subtitle_keeps_its_own_source_and_year_precision():
         serialize_opf_metadata,
     )
 
-    data = PublicationMetadata(title="作品", subtitle="副标题 & 更多", published_at="2018")
+    data = PublicationMetadata(
+        title="作品", subtitle="副标题 & 更多", published_at="2018"
+    )
     parsed = parse_opf_metadata(serialize_opf_metadata(data))
-    assert (parsed.title, parsed.subtitle, parsed.published_at) == ("作品", data.subtitle, "2018")
+    assert (parsed.title, parsed.subtitle, parsed.published_at) == (
+        "作品",
+        data.subtitle,
+        "2018",
+    )

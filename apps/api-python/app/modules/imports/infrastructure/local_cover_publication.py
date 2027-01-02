@@ -96,7 +96,11 @@ class FilesystemLocalCoverPublication:
             return target.read_bytes()
         except OSError as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.local_cover_publication.read_candidate.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.imports.infrastructure.local_cover_publication.read_candidate.failed",
+                error,
+            )
             return None
 
     def matches(self, stored_path: str | None, content: bytes) -> bool:
@@ -111,7 +115,11 @@ class FilesystemLocalCoverPublication:
             )
         except OSError as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.local_cover_publication.matches.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.imports.infrastructure.local_cover_publication.matches.failed",
+                error,
+            )
             return False
 
     def publish(self, prepared: PreparedLocalCover) -> None:

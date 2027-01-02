@@ -3,8 +3,6 @@ package com.ermao.library.features.auth
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Bitmap
-import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -16,13 +14,9 @@ import com.ermao.library.ui.components.BrandImage
 import com.ermao.library.ui.components.WarmPageToolbarIcon
 import android.os.Bundle
 import android.webkit.CookieManager
-import android.webkit.WebResourceError
-import android.webkit.WebResourceResponse
-import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Toast
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -91,6 +85,10 @@ class FnosLoginActivity : AppCompatActivity() {
             finish()
         }
         fun reload(changeMode: Boolean) {
+            if (browser == null) {
+                recreate()
+                return
+            }
             failed = false
             if (changeMode) {
                 desktop = !desktop
@@ -176,25 +174,18 @@ class FnosLoginActivity : AppCompatActivity() {
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView, newProgress: Int) { progress = newProgress }
             }
-            webViewClient = object : WebViewClient() {
-                override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                    val uri = url.toUri()
-                    if (uri.scheme == "https" && uri.host != null) {
-                        shownOrigin = "https://" + uri.host + if (uri.port > 0) ":${uri.port}" else ""
+            webViewClient = FnosWebViewClient(
+                { view ->
+                    if (browser === view) {
+                        browser = null
+                        failed = true
                     }
-                }
-
-                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    if (request.isForMainFrame) failed = true
-                }
-
-                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                    if (request.isForMainFrame) failed = true
-                }
-
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                    request.url.scheme != "https"
-            }
+                    root.removeView(view)
+                    view.destroy()
+                },
+                { failed = true },
+                { shownOrigin = it },
+            )
         }
         browser = page
         root.addView(controls, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))

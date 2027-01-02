@@ -8,7 +8,9 @@ from app.db.runner import alembic_config_for_engine, apply_schema
 from app.db.sqlite import create_sqlite_engine
 
 
-@pytest.mark.parametrize("revision", ["0041_system_setting_json", "0042_remove_metadata_task_payloads"])
+@pytest.mark.parametrize(
+    "revision", ["0041_system_setting_json", "0042_remove_metadata_task_payloads"]
+)
 @pytest.mark.parametrize("partial", [False, True])
 def test_upgrade_discards_legacy_logs_and_preserves_cache(tmp_path, revision, partial):
     engine = create_sqlite_engine(tmp_path / "legacy.sqlite3")
@@ -16,28 +18,46 @@ def test_upgrade_discards_legacy_logs_and_preserves_cache(tmp_path, revision, pa
         command.upgrade(alembic_config_for_engine(engine), revision)
         with engine.begin() as connection:
             logs = sa.Table("SystemEvent", sa.MetaData(), autoload_with=connection)
-            cache = sa.Table("ExternalMetadataCache", sa.MetaData(), autoload_with=connection)
-            connection.execute(logs.insert().values(
-                id="old-log", source="test", action="failure",
-                message="old diagnostic", metadata='{"trace":"' + "x" * 600_000 + '"}',
-            ))
-            connection.execute(cache.insert().values(
-                id="cache", provider="test", queryKey="query", rawJson='{"candidates":[]}',
-                expiresAt=1, createdAt=0, updatedAt=0,
-            ))
+            cache = sa.Table(
+                "ExternalMetadataCache", sa.MetaData(), autoload_with=connection
+            )
+            connection.execute(
+                logs.insert().values(
+                    id="old-log",
+                    source="test",
+                    action="failure",
+                    message="old diagnostic",
+                    metadata='{"trace":"' + "x" * 600_000 + '"}',
+                )
+            )
+            connection.execute(
+                cache.insert().values(
+                    id="cache",
+                    provider="test",
+                    queryKey="query",
+                    rawJson='{"candidates":[]}',
+                    expiresAt=1,
+                    createdAt=0,
+                    updatedAt=0,
+                )
+            )
             if partial:
                 operations = Operations(MigrationContext.configure(connection))
                 operations.drop_table("SystemEvent")
                 operations.create_index(
                     "ExternalMetadataCache_expiresAt_id_idx",
-                    "ExternalMetadataCache", ["expiresAt", "id"],
+                    "ExternalMetadataCache",
+                    ["expiresAt", "id"],
                 )
         apply_schema(engine)
         apply_schema(engine)
         inspector = sa.inspect(engine)
         assert not inspector.has_table("SystemEvent")
-        index = next(i for i in inspector.get_indexes("ExternalMetadataCache")
-                     if i["name"] == "ExternalMetadataCache_expiresAt_id_idx")
+        index = next(
+            i
+            for i in inspector.get_indexes("ExternalMetadataCache")
+            if i["name"] == "ExternalMetadataCache_expiresAt_id_idx"
+        )
         assert index["column_names"] == ["expiresAt", "id"]
         with engine.connect() as connection:
             assert connection.scalar(sa.select(cache.c.rawJson)) == '{"candidates":[]}'

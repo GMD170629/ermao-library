@@ -19,7 +19,10 @@ from app.models.auth import User
 
 
 def test_scan_then_reimport_creates_new_visible_execution(
-    client: TestClient, db_session: Session, test_settings: Settings, tmp_path: Path,
+    client: TestClient,
+    db_session: Session,
+    test_settings: Settings,
+    tmp_path: Path,
 ) -> None:
     root = tmp_path / "books"
     root.mkdir()
@@ -29,14 +32,24 @@ def test_scan_then_reimport_creates_new_visible_execution(
     library.root_path = str(root)
     library.min_file_size_bytes = 0
     user = User(
-        id="reimport-user", account="reimport@example.com", name="Reimport",
-        password_hash=hash_password("starshipnas"), role="admin",
+        id="reimport-user",
+        account="reimport@example.com",
+        name="Reimport",
+        password_hash=hash_password("starshipnas"),
+        role="admin",
     )
     db_session.add(user)
     db_session.commit()
-    assert client.post("/api/auth/login", json={
-        "account": user.account, "password": "starshipnas",
-    }).status_code == 200
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={
+                "account": user.account,
+                "password": "starshipnas",
+            },
+        ).status_code
+        == 200
+    )
 
     response = client.post("/api/libraries/test-library/scan")
     assert response.status_code == 202, response.text
@@ -45,9 +58,11 @@ def test_scan_then_reimport_creates_new_visible_execution(
         build_readable_resource_pipeline(db_session, test_settings)
     )
     assert worker.process_once() == "scan"
-    book = db_session.scalar(select(LibraryImportTask).where(
-        LibraryImportTask.kind == "IMPORT_BOOK",
-    ))
+    book = db_session.scalar(
+        select(LibraryImportTask).where(
+            LibraryImportTask.kind == "IMPORT_BOOK",
+        )
+    )
     assert book is not None and book.state == "QUEUED"
     assert worker.process_once() == "book"
     old_id = book.id

@@ -42,33 +42,41 @@ class DatabaseFeedbackDiagnostics:
         return events
 
 
-
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, response, code, message, headers, newurl):
         raise FeedbackDeliveryError("Receiver redirected feedback")
 
 
-def send_to_official_site(payload: dict[str, object], attachments: tuple[Attachment, ...]) -> FeedbackReceipt:
+def send_to_official_site(
+    payload: dict[str, object], attachments: tuple[Attachment, ...]
+) -> FeedbackReceipt:
     if not RECEIVER_URL:
         raise FeedbackDeliveryError("Feedback receiver is not configured")
     boundary = f"ermao-{uuid4().hex}"
     chunks = [
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"payload\"\r\n\r\n".encode(),
+        f'--{boundary}\r\nContent-Disposition: form-data; name="payload"\r\n\r\n'.encode(),
         json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode(),
         b"\r\n",
     ]
     for attachment in attachments:
-        safe_name = attachment.name.replace('"', "_").replace("\r", "_").replace("\n", "_")
-        chunks.extend((
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"{safe_name}\"\r\nContent-Type: {attachment.media_type}\r\n\r\n".encode(),
-            attachment.content,
-            b"\r\n",
-        ))
+        safe_name = (
+            attachment.name.replace('"', "_").replace("\r", "_").replace("\n", "_")
+        )
+        chunks.extend(
+            (
+                f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="{safe_name}"\r\nContent-Type: {attachment.media_type}\r\n\r\n'.encode(),
+                attachment.content,
+                b"\r\n",
+            )
+        )
     chunks.append(f"--{boundary}--\r\n".encode())
     request = urllib.request.Request(
         RECEIVER_URL,
         data=b"".join(chunks),
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "Accept": "application/json"},
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Accept": "application/json",
+        },
         method="POST",
     )
     try:

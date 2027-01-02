@@ -418,7 +418,9 @@ class ApplyRecognizedMetadata:
         if not command.actor.can_manage_system:
             raise RecognizedMetadataAuthorizationError
         entries = command.candidate.external_entries
-        if (not command.fields and not entries) or len(set(command.fields)) != len(command.fields):
+        if (not command.fields and not entries) or len(set(command.fields)) != len(
+            command.fields
+        ):
             raise InvalidRecognizedMetadataError(
                 "a confirmed entry or distinct metadata fields are required"
             )
@@ -472,8 +474,21 @@ class ApplyRecognizedMetadata:
                 current, value = self._field_values(field, state, command.candidate)
                 key = field.value.split(".")[-1]
                 if key in command.candidate.generated_fields:
-                    protected = state.resource_protected if field.value.startswith("resource.") else state.book_protected
-                    if command.candidate.generation_revision != state.generation_revision or (bool(current.strip()) if isinstance(current, str) else bool(current)) or key in protected:
+                    protected = (
+                        state.resource_protected
+                        if field.value.startswith("resource.")
+                        else state.book_protected
+                    )
+                    if (
+                        command.candidate.generation_revision
+                        != state.generation_revision
+                        or (
+                            bool(current.strip())
+                            if isinstance(current, str)
+                            else bool(current)
+                        )
+                        or key in protected
+                    ):
                         skipped.append(field)
                         continue
                 if value is None or value == ():
@@ -496,7 +511,13 @@ class ApplyRecognizedMetadata:
             raise
 
         link_only = not command.fields and bool(entries)
-        if book_changes or resource_changes or next_tags is not None or (cover_field and entries) or link_only:
+        if (
+            book_changes
+            or resource_changes
+            or next_tags is not None
+            or (cover_field and entries)
+            or link_only
+        ):
             try:
                 self._port.apply_changes(
                     book_id=command.book_id,

@@ -1,4 +1,4 @@
-// Opt-in RG-03/04 device UI acceptance only. This does not build a deliverable.
+// Isolated instrumentation and opt-in RG-03/04 UI acceptance. Never used for delivery.
 // Keep the normal release source set (empty login defaults), but install into
 // a separate Android UID so MainActivity can run without touching user data.
 gradle.beforeProject { project ->
@@ -6,6 +6,9 @@ gradle.beforeProject { project ->
         project.plugins.withId('com.android.application') {
             project.extensions.getByName('androidComponents').finalizeDsl { android ->
                 android.defaultConfig.applicationId = 'com.ermao.library.releasecheck'
+                if (project.providers.gradleProperty('isolatedDebugTests').orNull == 'true') {
+                    return
+                }
                 android.testBuildType = 'release'
                 if (project.providers.gradleProperty('enableReleaseLiveProbe').orNull == 'true') {
                     // This separate opt-in APK contains only the live gate. The normal

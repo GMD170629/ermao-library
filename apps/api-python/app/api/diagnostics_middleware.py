@@ -56,8 +56,7 @@ class DiagnosticBoundaryMiddleware:
             return
         pending: list[DiagnosticSnapshot] = []
         try:
-            with deferred_exception_persistence(
-            ) as pending:
+            with deferred_exception_persistence() as pending:
                 await self._invoke(scope, receive, send)
         finally:
             # The application has unwound its sessions and transactions before
@@ -78,7 +77,9 @@ class DiagnosticBoundaryMiddleware:
 
         try:
             await self.app(scope, receive, send_wrapper)
-        except BaseException as error:  # record cancellation without converting it to HTTP 500
+        except (
+            BaseException
+        ) as error:  # record cancellation without converting it to HTTP 500
             capture_exception(error)
             snapshot = self._prepare(scope, error)
             await run_in_threadpool(
@@ -87,7 +88,11 @@ class DiagnosticBoundaryMiddleware:
                 snapshot,
                 self.session_factory,
             )
-            if isinstance(error, Exception) and self.respond_with_json and not response_started:
+            if (
+                isinstance(error, Exception)
+                and self.respond_with_json
+                and not response_started
+            ):
                 await self._send_failure(scope, receive, send, snapshot, error)
                 return
             raise

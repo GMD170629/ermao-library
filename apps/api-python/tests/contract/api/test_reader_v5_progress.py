@@ -1001,7 +1001,9 @@ def test_v5_concurrent_writes_allocate_monotonic_revisions(
         engine.dispose()
 
 
-def test_later_upload_overwrites_even_with_older_capture_and_stale_version(client, db_session: Session) -> None:
+def test_later_upload_overwrites_even_with_older_capture_and_stale_version(
+    client, db_session: Session
+) -> None:
     _seed_reader_resource(client, db_session)
     url = _progress_url()
     original = {"If-Match": '"reader-v5-progress-0"'}
@@ -1024,13 +1026,16 @@ def test_later_upload_overwrites_even_with_older_capture_and_stale_version(clien
     assert client.get(url).headers["etag"] == '"reader-v5-progress-3"'
 
 
-def test_progress_accepts_stale_revision_after_status_reset(client, db_session: Session) -> None:
+def test_progress_accepts_stale_revision_after_status_reset(
+    client, db_session: Session
+) -> None:
     _seed_reader_resource(client, db_session)
     url = _progress_url()
     first = client.put(url, json=_payload(_MUTATION_A)).json()["data"]
     assert first["acceptedRevision"] == 1
     reset = client.put(
-        f"/api/reader/v5/resources/{_RESOURCE_ID}/reading-status", json={"status": "UNREAD"}
+        f"/api/reader/v5/resources/{_RESOURCE_ID}/reading-status",
+        json={"status": "UNREAD"},
     )
     assert reset.status_code == 200
     second = client.put(url, json=_payload(_MUTATION_B)).json()["data"]
@@ -1039,4 +1044,9 @@ def test_progress_accepts_stale_revision_after_status_reset(client, db_session: 
     saved = client.put(url, headers=stale, json=_payload(_MUTATION_A))
     assert saved.status_code == 200, saved.text
     assert saved.json()["data"]["acceptedRevision"] == 2
-    assert client.put(url, headers=stale, json=_payload(_MUTATION_A)).json()["data"]["acceptedRevision"] == 2
+    assert (
+        client.put(url, headers=stale, json=_payload(_MUTATION_A)).json()["data"][
+            "acceptedRevision"
+        ]
+        == 2
+    )

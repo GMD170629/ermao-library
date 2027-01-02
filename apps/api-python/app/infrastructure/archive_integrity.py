@@ -76,7 +76,11 @@ def zip_entry_data_span(
         return start, start + info.compress_size
     except (OSError, ValueError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "infrastructure.archive_integrity.zip_entry_data_span.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "infrastructure.archive_integrity.zip_entry_data_span.failed",
+            error,
+        )
         return None
     finally:
         file_pointer.seek(position)

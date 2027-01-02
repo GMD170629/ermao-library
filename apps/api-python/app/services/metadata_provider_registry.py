@@ -131,12 +131,18 @@ class BuiltinMetadataProvider:
         if self.manifest.id == "ai":
             book = context["book"]
             identity = recognize_metadata_identity(
-                db, book_id=str(book["id"]), title=str(book.get("title") or ""),
+                db,
+                book_id=str(book["id"]),
+                title=str(book.get("title") or ""),
                 author=str(book.get("author") or "") or None,
             )
-            return {"provider": "ai", "enabled": identity is not None, "cacheHit": False,
-                    "candidates": [identity.candidate()] if identity else [],
-                    "identity": identity.payload() if identity else None}
+            return {
+                "provider": "ai",
+                "enabled": identity is not None,
+                "cacheHit": False,
+                "candidates": [identity.candidate()] if identity else [],
+                "identity": identity.payload() if identity else None,
+            }
         return metadata_search_candidates(
             db,
             context,
@@ -149,7 +155,10 @@ class BuiltinMetadataProvider:
         )
 
     def lookup(
-        self, external_id: str, *, config: dict[str, Any],
+        self,
+        external_id: str,
+        *,
+        config: dict[str, Any],
         automatic_request_gate: AutomaticMetadataRequestGate | None = None,
     ) -> dict[str, Any] | None:
         from app.services.organize_service import (
@@ -161,8 +170,10 @@ class BuiltinMetadataProvider:
 
         if self.manifest.id == "douban":
             result = fetch_douban_subject(
-                douban_base_url(config), f"/subject/{external_id}/",
-                douban_crawler_headers(config), {"id": external_id},
+                douban_base_url(config),
+                f"/subject/{external_id}/",
+                douban_crawler_headers(config),
+                {"id": external_id},
                 automatic_request_gate=automatic_request_gate,
             )
             return normalize_douban_candidate(result) if result else None
@@ -202,8 +213,16 @@ class BuiltinMetadataProvider:
         else:
             if not model_configured(config):
                 return {"ok": False, "message": "AI 服务地址或模型未配置"}
-            identify_metadata(config, {"title": None, "author": None,
-                                                  "fileNames": [], "directories": [], "embeddedMetadata": []})
+            identify_metadata(
+                config,
+                {
+                    "title": None,
+                    "author": None,
+                    "fileNames": [],
+                    "directories": [],
+                    "embeddedMetadata": [],
+                },
+            )
             return {"ok": True, "message": "连接正常"}
         with urlopen(request, timeout=10) as response:
             status = int(getattr(response, "status", 200) or 200)
@@ -309,7 +328,9 @@ def prepare_metadata_provider_order_update(
                 plugin.manifest, _source_config(source, plugin.manifest), True
             )
             if errors:
-                raise MetadataProviderRequestError(f"{plugin.manifest.name}：{'；'.join(errors)}")
+                raise MetadataProviderRequestError(
+                    f"{plugin.manifest.name}：{'；'.join(errors)}"
+                )
     now = _now()
     provider_rows = tuple(
         {
@@ -410,11 +431,18 @@ def get_metadata_provider(db: Session, provider_id: str) -> dict[str, Any] | Non
 
 
 def _validate_config(
-    manifest: ProviderManifest, config: dict[str, Any], enabled: bool, locale: str = "zh-CN"
+    manifest: ProviderManifest,
+    config: dict[str, Any],
+    enabled: bool,
+    locale: str = "zh-CN",
 ) -> list[str]:
     errors: list[str] = []
     if "generateEnabled" in config and not isinstance(config["generateEnabled"], bool):
-        errors.append("AI generation toggle must be boolean" if locale == "en-US" else "AI 模拟补全开关必须为布尔值")
+        errors.append(
+            "AI generation toggle must be boolean"
+            if locale == "en-US"
+            else "AI 模拟补全开关必须为布尔值"
+        )
     allowed = {field.key for field in manifest.config_fields}
     unknown = sorted(set(config) - allowed)
     if unknown:
@@ -454,7 +482,9 @@ def prepare_metadata_provider_update(
         if str(key) in _secret_fields(plugin.manifest):
             next_config.pop(str(key), None)
     enabled = bool(source.get("enabled"))
-    errors = _validate_config(plugin.manifest, next_config, enabled, configured_locale(db))
+    errors = _validate_config(
+        plugin.manifest, next_config, enabled, configured_locale(db)
+    )
     if errors:
         raise MetadataProviderRequestError("；".join(errors))
     now = _now()
@@ -513,7 +543,9 @@ def test_metadata_provider(
     source_id = str(source["id"])
     source_updated_at = source.get("updatedAt")
     locale = configured_locale(db)
-    failure_message = _provider_test_message(locale, "连接测试失败", "Provider test failed")
+    failure_message = _provider_test_message(
+        locale, "连接测试失败", "Provider test failed"
+    )
     configuration_message = _provider_test_message(
         locale, "插件配置校验失败", "Provider configuration rejected"
     )
@@ -527,27 +559,45 @@ def test_metadata_provider(
     db.close()
     if validation:
         reason = "；".join(validation)
-        record_exception(LOGGER, "metadata_provider.configuration_rejected", MetadataProviderTestRejected(reason))
+        record_exception(
+            LOGGER,
+            "metadata_provider.configuration_rejected",
+            MetadataProviderTestRejected(reason),
+        )
         result = {"ok": False, "message": configuration_message}
     else:
         try:
             result = plugin.test(config)
             if not result.get("ok"):
-                record_exception(LOGGER, "metadata_provider.test_rejected", MetadataProviderTestRejected(str(result.get("message") or "Provider returned ok=false; further reason not provided")))
+                record_exception(
+                    LOGGER,
+                    "metadata_provider.test_rejected",
+                    MetadataProviderTestRejected(
+                        str(
+                            result.get("message")
+                            or "Provider returned ok=false; further reason not provided"
+                        )
+                    ),
+                )
                 result = {"ok": False, "message": failure_message}
         except Exception as exc:  # noqa: BLE001 - contains provider failures.
             capture_exception(exc, persist=False)
-            record_exception(logging.getLogger(__name__), "services.metadata_provider_registry.test_metadata_provider.failed", exc)
+            record_exception(
+                logging.getLogger(__name__),
+                "services.metadata_provider_registry.test_metadata_provider.failed",
+                exc,
+            )
             result = {"ok": False, "message": failure_message}
     now = _now()
     status = "ok" if result.get("ok") else "failed"
     error = None if result.get("ok") else str(result.get("message") or "连接测试失败")
+    expected_config = source.get("config")
     with MetadataWriteTransaction(db):
         recorded = update_source_test_result(
             db,
             source_id,
             expected_updated_at=source_updated_at,
-            expected_config=source.get("config"),
+            expected_config=expected_config,
             status=status,
             error=error,
             now=now,
@@ -580,7 +630,9 @@ def provider_entry(provider_id: str, external_id: str) -> ExternalEntry | None:
 
 
 def selected_provider_entries(
-    source: str, candidate_id: str, related: Iterable[tuple[str, str]],
+    source: str,
+    candidate_id: str,
+    related: Iterable[tuple[str, str]],
 ) -> tuple[ExternalEntry, ...]:
     """Strip the candidate namespace once, preserving the site's original identifier."""
     primary = provider_entry(source, candidate_id.removeprefix(f"{source}:"))
@@ -594,19 +646,28 @@ def selected_provider_entries(
     return tuple(entries)
 
 
-def external_entry_views(entries: Iterable[dict[str, str]]) -> list[dict[str, str | None]]:
+def external_entry_views(
+    entries: Iterable[dict[str, str]],
+) -> list[dict[str, str | None]]:
     """Resolve public links without exposing configured API hosts or credentials."""
     views: list[dict[str, str | None]] = []
     for entry in entries:
         provider_id, external_id = entry["providerId"], entry["externalId"]
         plugin = metadata_provider_registry().get(provider_id)
-        template = getattr(plugin.manifest, "entry_url_template", None) if plugin else None
-        url = template.replace("{id}", quote(external_id, safe="")) if template else None
-        views.append({
-            "providerId": provider_id, "externalId": external_id,
-            "providerName": plugin.manifest.name if plugin else provider_id,
-            "url": url if url and url.startswith(("https://", "http://")) else None,
-        })
+        template = (
+            getattr(plugin.manifest, "entry_url_template", None) if plugin else None
+        )
+        url = (
+            template.replace("{id}", quote(external_id, safe="")) if template else None
+        )
+        views.append(
+            {
+                "providerId": provider_id,
+                "externalId": external_id,
+                "providerName": plugin.manifest.name if plugin else provider_id,
+                "url": url if url and url.startswith(("https://", "http://")) else None,
+            }
+        )
     return views
 
 
@@ -678,10 +739,20 @@ def recognize_metadata_identity(
         return None
     locale = configured_locale(db)
     if not model_configured(config):
-        reason = "AI endpoint or model is not configured" if locale == "en-US" else "AI 服务地址或模型未配置"
+        reason = (
+            "AI endpoint or model is not configured"
+            if locale == "en-US"
+            else "AI 服务地址或模型未配置"
+        )
         return MetadataIdentity(None, None, True, reason)
     clues = identity_clues(db, book_id, source_node_id)
     db.close()
     return identify_metadata(
-        config, {"title": title[:500], "author": (author or "")[:500], "language": locale, **clues}
+        config,
+        {
+            "title": title[:500],
+            "author": (author or "")[:500],
+            "language": locale,
+            **clues,
+        },
     )

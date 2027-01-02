@@ -120,7 +120,11 @@ def _provider_order(task: dict[str, Any]) -> list[str]:
         parsed = json.loads(str(task.get("providerOrder") or "[]"))
     except json.JSONDecodeError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "services.metadata_lookup_queue._provider_order.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "services.metadata_lookup_queue._provider_order.failed",
+            error,
+        )
         parsed = []
     registered = metadata_provider_registry().ids()
     return [str(item) for item in parsed if str(item) in registered]
@@ -159,8 +163,9 @@ def _start_provider_execution(
         now=now,
     )
     task_id = str(task["id"])
+    owner_id = task.get("leaseOwnerId")
     with MetadataWriteTransaction(db):
-        if not lookup_persist.lock_active_lookup_task(db, task_id, owner_id=task.get("leaseOwnerId")):
+        if not lookup_persist.lock_active_lookup_task(db, task_id, owner_id=owner_id):
             return None
         persisted_id = lookup_persist.write_prepared_provider_execution(db, prepared)
     return persisted_id
@@ -185,7 +190,6 @@ def _finish_provider_execution(
         lookup_persist.write_prepared_provider_execution(db, prepared)
 
 
-
 def _parse_tags(value: Any) -> list[str]:
     if isinstance(value, list):
         return [str(item).strip() for item in value if str(item).strip()]
@@ -194,7 +198,11 @@ def _parse_tags(value: Any) -> list[str]:
             parsed = json.loads(value)
         except json.JSONDecodeError as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "services.metadata_lookup_queue._parse_tags.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "services.metadata_lookup_queue._parse_tags.failed",
+                error,
+            )
             return []
         return _parse_tags(parsed)
     return []
@@ -245,7 +253,11 @@ def _cleanup_orphan_remote_cover_parts(
             removed += 1
         except OSError as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "services.metadata_lookup_queue._cleanup_orphan_remote_cover_parts.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "services.metadata_lookup_queue._cleanup_orphan_remote_cover_parts.failed",
+                error,
+            )
     return removed
 
 
@@ -330,7 +342,9 @@ class _PreparedCandidateApplication:
 
     @property
     def organize_job_status(self) -> str:
-        return "APPLIED" if self.applied and not self.cover_error else self.lookup_status
+        return (
+            "APPLIED" if self.applied and not self.cover_error else self.lookup_status
+        )
 
 
 def _prepare_candidate_application(
@@ -372,7 +386,11 @@ def _prepare_candidate_application(
     if (
         candidate_title
         and candidate_title != current_title
-        and (candidate.get("identity") is not None or not prefer_local or not current_title)
+        and (
+            candidate.get("identity") is not None
+            or not prefer_local
+            or not current_title
+        )
     ):
         book_patch["title"] = candidate_title
         applied.append("title")
@@ -380,7 +398,11 @@ def _prepare_candidate_application(
     if (
         candidate_author
         and candidate_author != current_author
-        and (candidate.get("identity") is not None or not prefer_local or local_author_is_missing)
+        and (
+            candidate.get("identity") is not None
+            or not prefer_local
+            or local_author_is_missing
+        )
     ):
         book_patch["author"] = candidate_author
         applied.append("author")
@@ -394,7 +416,9 @@ def _prepare_candidate_application(
             or not _has_metadata_value(field, book.get(field))
         )
 
-    if can_fill("description") and _has_metadata_value("description", candidate.get("description")):
+    if can_fill("description") and _has_metadata_value(
+        "description", candidate.get("description")
+    ):
         book_patch["description"] = str(candidate["description"]).strip()
         applied.append("description")
     candidate_tags = _parse_tags(candidate.get("tags"))
@@ -416,7 +440,11 @@ def _prepare_candidate_application(
             applied.append("seriesIndex")
         except (TypeError, ValueError) as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "services.metadata_lookup_queue._prepare_candidate_application.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "services.metadata_lookup_queue._prepare_candidate_application.failed",
+                error,
+            )
     if (
         "cover_path"
         not in protected_metadata_fields(str(book.get("protectedFields") or "[]"))
@@ -458,11 +486,25 @@ def _prepare_candidate_application(
     }
     # Generated values only fill blanks, even when local-priority is disabled.
     for field in generated:
-        if (_parse_tags(book.get(field)) if field == "tags" else str(book.get(field) or "").strip()):
+        if (
+            _parse_tags(book.get(field))
+            if field == "tags"
+            else str(book.get(field) or "").strip()
+        ):
             book_patch.pop(field, None)
-    applied = [field for field in applied if aliases.get(field, field) not in protected and (field not in generated or field in book_patch)]
+    applied = [
+        field
+        for field in applied
+        if aliases.get(field, field) not in protected
+        and (field not in generated or field in book_patch)
+    ]
     changed_generated = set(book_patch) & {"description", "tags"}
-    book_patch["generatedFields"] = json.dumps(sorted((previous_generated - changed_generated - protected) | (changed_generated & generated)))
+    book_patch["generatedFields"] = json.dumps(
+        sorted(
+            (previous_generated - changed_generated - protected)
+            | (changed_generated & generated)
+        )
+    )
 
     if "title" in book_patch or "author" in book_patch:
         title = str(book_patch.get("title", book.get("title")) or "").strip()
@@ -493,21 +535,27 @@ def _prepare_candidate_application(
     job_id = str(task.get("organizeJobId") or "") or None
     if english and fill_only:
         organize_job_summary = (
-            f"Filled {len(applied)} missing metadata fields." if applied else "No missing fields could be filled."
+            f"Filled {len(applied)} missing metadata fields."
+            if applied
+            else "No missing fields could be filled."
         )
     elif fill_only:
         organize_job_summary = (
-            f"已补全 {len(applied)} 项元数据" if applied else "关联条目没有可补全的元数据"
+            f"已补全 {len(applied)} 项元数据"
+            if applied
+            else "关联条目没有可补全的元数据"
         )
     elif english:
         organize_job_summary = (
             f"Applied {len(applied)} metadata fields from {provider}."
-            if applied else f"Matched the book on {provider}. No updates were needed."
+            if applied
+            else f"Matched the book on {provider}. No updates were needed."
         )
     else:
         organize_job_summary = (
             f"已从 {provider} 自动应用 {len(applied)} 项元数据"
-            if applied else f"已从 {provider} 完成识别，现有元数据无需更新"
+            if applied
+            else f"已从 {provider} 完成识别，现有元数据无需更新"
         )
     if cover_error:
         organize_job_summary = cover_error
@@ -645,8 +693,9 @@ def _finish_without_match(
 ) -> None:
     if status in {"FAILED", "NO_PROVIDER"}:
         record_exception(
-            LOGGER, "metadata.lookup_rule_failed", MetadataLookupRuleFailure(message),
-
+            LOGGER,
+            "metadata.lookup_rule_failed",
+            MetadataLookupRuleFailure(message),
         )
     finished_at = _now()
     unresolved = _prepare_unresolved_organize_update(
@@ -674,20 +723,27 @@ def _finish_without_match(
 
 
 def _schedule_retry(
-    db: Session, task: dict[str, Any], message: str,
-    *, import_status: str | None = None,
+    db: Session,
+    task: dict[str, Any],
+    message: str,
+    *,
+    import_status: str | None = None,
 ) -> str:
     attempts = int(task.get("attempts") or 0) + 1
     now = _now()
     retry_exhausted = attempts > len(RETRY_DELAYS_SECONDS)
     if retry_exhausted:
         record_exception(
-            LOGGER, "metadata.lookup_retry_limit_reached",
+            LOGGER,
+            "metadata.lookup_retry_limit_reached",
             MetadataLookupRetryLimitReached(
                 f"Attempt {attempts} exhausted {len(RETRY_DELAYS_SECONDS)} scheduled retries; last observed result: {message}"
-                + (f"; upstream import state={import_status}" if import_status is not None else "")
+                + (
+                    f"; upstream import state={import_status}"
+                    if import_status is not None
+                    else ""
+                )
             ),
-
         )
     unresolved = (
         _prepare_unresolved_organize_update(
@@ -753,7 +809,9 @@ class _LookupSelection:
 
 
 def _missing_book_fields(
-    db: Session, settings: Settings, book: dict[str, Any],
+    db: Session,
+    settings: Settings,
+    book: dict[str, Any],
 ) -> frozenset[str] | None:
     protected = protected_metadata_fields(str(book.get("protectedFields") or "[]"))
     projections = load_book_facet_projections(db, (str(book["id"]),))
@@ -761,20 +819,29 @@ def _missing_book_fields(
         return None
     values = {**book, "tags": projections[0].tags_source}
     missing = {
-        key for key, column in (
-            ("title", "title"), ("author", "author"),
-            ("description", "description"), ("tags", "tags"),
-            ("seriesName", "series_name"), ("seriesIndex", "series_index"),
+        key
+        for key, column in (
+            ("title", "title"),
+            ("author", "author"),
+            ("description", "description"),
+            ("tags", "tags"),
+            ("seriesName", "series_name"),
+            ("seriesIndex", "series_index"),
         )
         if column not in protected and not _has_metadata_value(key, values.get(key))
     }
-    if "cover_path" not in protected and not _local_cover_exists(db, book, None, settings):
+    if "cover_path" not in protected and not _local_cover_exists(
+        db, book, None, settings
+    ):
         missing.add("coverUrl")
     return frozenset(missing)
 
 
 def _linked_selection(
-    db: Session, settings: Settings, task: dict[str, Any], book: dict[str, Any],
+    db: Session,
+    settings: Settings,
+    task: dict[str, Any],
+    book: dict[str, Any],
     effective_request_gate: AutomaticMetadataRequestGate | None,
 ) -> _LookupSelection | str:
     """Read confirmed entries by ID, without invoking title search or identity inference."""
@@ -812,24 +879,33 @@ def _linked_selection(
                 capture_exception(exc, persist=False)
                 record_exception(LOGGER, "metadata.entry_lookup_failed", exc)
                 failed = True
-                _finish_provider_execution(db, execution, status="FAILED", error=str(exc))
+                _finish_provider_execution(
+                    db, execution, status="FAILED", error=str(exc)
+                )
                 continue
             if details is None:
                 _finish_provider_execution(db, execution, status="SKIPPED")
                 continue
             _finish_provider_execution(db, execution, status="COMPLETED")
             supplied = {
-                key: details[key] for key in pending.intersection(fields)
+                key: details[key]
+                for key in pending.intersection(fields)
                 if _has_metadata_value(key, details.get(key))
             }
             series = book.get("seriesName") or selected.get("seriesName")
             if (
-                series and details.get("seriesName")
-                and normalize_identity_part(series) != normalize_identity_part(details["seriesName"])
+                series
+                and details.get("seriesName")
+                and normalize_identity_part(series)
+                != normalize_identity_part(details["seriesName"])
             ):
                 supplied.pop("seriesIndex", None)
             # Attribute a failed cover download to the source that supplied its URL.
-            if not selected or (supplied and pending == missing) or "coverUrl" in supplied:
+            if (
+                not selected
+                or (supplied and pending == missing)
+                or "coverUrl" in supplied
+            ):
                 selected.update(source=source, id=entry.external_id)
                 selected_execution = execution
             selected.update(supplied)
@@ -860,7 +936,9 @@ def _linked_selection(
 
 
 def _search_selection(
-    db: Session, task: dict[str, Any], book: dict[str, Any],
+    db: Session,
+    task: dict[str, Any],
+    book: dict[str, Any],
     effective_request_gate: AutomaticMetadataRequestGate | None,
 ) -> _LookupSelection | str:
     context = metadata_context_for_book(db, str(book["id"]))
@@ -873,12 +951,15 @@ def _search_selection(
         )
         return "FAILED"
     identity_failure_message = (
-        "AI title and author analysis failed" if configured_locale(db) == "en-US"
+        "AI title and author analysis failed"
+        if configured_locale(db) == "en-US"
         else "AI 标题作者分析失败"
     )
     try:
         identity = recognize_metadata_identity(
-            db, book_id=str(book["id"]), title=str(book.get("title") or ""),
+            db,
+            book_id=str(book["id"]),
+            title=str(book.get("title") or ""),
             author=str(book.get("author") or "") or None,
         )
     except Exception as error:  # noqa: BLE001 - task failure retries without stale identity.
@@ -886,9 +967,14 @@ def _search_selection(
         record_exception(LOGGER, "metadata.identity_failed", error)
         return _schedule_retry(db, task, identity_failure_message)
     if identity is not None:
-        context = {**context, "book": {**context["book"],
-            "title": identity.title or context["book"].get("title"),
-            "author": identity.author}}
+        context = {
+            **context,
+            "book": {
+                **context["book"],
+                "title": identity.title or context["book"].get("title"),
+                "author": identity.author,
+            },
+        }
     search_title = str(context["book"].get("title") or "")
     search_author = str(context["book"].get("author") or "")
 
@@ -905,11 +991,15 @@ def _search_selection(
             return "CANCELLED"
         executions[provider] = execution_id
         try:
-            result = _search_provider(db, context, provider, search_title, effective_request_gate)
+            result = _search_provider(
+                db, context, provider, search_title, effective_request_gate
+            )
         except Exception as exc:  # noqa: BLE001 - contains one provider attempt.
             capture_exception(exc, persist=False)
             record_exception(LOGGER, "metadata.source_search_failed", exc)
-            _finish_provider_execution(db, execution_id, status="FAILED", error=str(exc))
+            _finish_provider_execution(
+                db, execution_id, status="FAILED", error=str(exc)
+            )
             errors.append(f"{provider}: {exc}")
             continue
         if not result.get("enabled"):
@@ -918,19 +1008,27 @@ def _search_selection(
         enabled_providers += 1
         raw = result.get("candidates", [])
         if isinstance(raw, list):
-            candidates.extend({**item, "source": provider} for item in raw[:10]
-                              if isinstance(item, dict) and item.get("id"))
+            candidates.extend(
+                {**item, "source": provider}
+                for item in raw[:10]
+                if isinstance(item, dict) and item.get("id")
+            )
         _finish_provider_execution(db, execution_id, status="COMPLETED")
     try:
         match = match_metadata_candidates(
-            db, book_id=str(book["id"]), title=search_title, author=search_author,
-            identity=identity, candidates=candidates,
+            db,
+            book_id=str(book["id"]),
+            title=search_title,
+            author=search_author,
+            identity=identity,
+            candidates=candidates,
         )
     except Exception as error:  # noqa: BLE001 - failed matching retries with original diagnosis.
         capture_exception(error, persist=False)
         record_exception(LOGGER, "metadata.match_failed", error)
         match_failure_message = (
-            "AI source matching failed" if configured_locale(db) == "en-US"
+            "AI source matching failed"
+            if configured_locale(db) == "en-US"
             else "AI 条目对应判断失败"
         )
         return _schedule_retry(db, task, match_failure_message)
@@ -938,17 +1036,24 @@ def _search_selection(
     if not lookup_persist.lookup_task_is_active(db, str(task["id"])):
         return "CANCELLED"
     candidate = (
-        None if final_identity and (final_identity.needs_review or not final_identity.title)
-        else prepare_matched_metadata(db, match, candidates, automatic_request_gate=effective_request_gate)
+        None
+        if final_identity and (final_identity.needs_review or not final_identity.title)
+        else prepare_matched_metadata(
+            db, match, candidates, automatic_request_gate=effective_request_gate
+        )
     )
     if not lookup_persist.lookup_task_is_active(db, str(task["id"])):
         return "CANCELLED"
     if candidate:
         source = str(candidate["source"])
-        execution_id = executions.get(source) or _start_provider_execution(db, task, source)
+        execution_id = executions.get(source) or _start_provider_execution(
+            db, task, source
+        )
         if not execution_id:
             return "CANCELLED"
-        return _LookupSelection(candidate, execution_id, match.external_entries(candidates))
+        return _LookupSelection(
+            candidate, execution_id, match.external_entries(candidates)
+        )
     if enabled_providers == 0 and not errors:
         if not lookup_persist.lookup_task_is_active(db, str(task["id"])):
             return "CANCELLED"
@@ -968,8 +1073,12 @@ def _search_selection(
     if not lookup_persist.lookup_task_is_active(db, str(task["id"])):
         return "CANCELLED"
     _finish_without_match(
-        db, task, "NO_MATCH",
-        "No confirmed matching entry" if configured_locale(db) == "en-US" else "未找到可确认的对应条目"
+        db,
+        task,
+        "NO_MATCH",
+        "No confirmed matching entry"
+        if configured_locale(db) == "en-US"
+        else "未找到可确认的对应条目",
     )
     return "NO_MATCH"
 
@@ -982,9 +1091,13 @@ def process_metadata_lookup_task(
 ) -> str:
     with exception_diagnostic_boundary(LOGGER, "metadata.task_failed"):
         try:
-            import_status = lookup_persist.get_import_task_status(db, task.get("importTaskId"))
+            import_status = lookup_persist.get_import_task_status(
+                db, task.get("importTaskId")
+            )
             if import_status is not None and import_status != "SUCCEEDED":
-                return _schedule_retry(db, task, "等待本地导入任务完成", import_status=import_status)
+                return _schedule_retry(
+                    db, task, "等待本地导入任务完成", import_status=import_status
+                )
             book = lookup_persist.get_book(db, task.get("bookId"))
             if not book:
                 _finish_without_match(db, task, "FAILED", "图书已不存在")
@@ -1008,7 +1121,9 @@ def process_metadata_lookup_task(
                     )
                 return "PENDING"
             if lookup_persist.local_identification_failed(db, str(book["id"])):
-                _finish_without_match(db, task, "FAILED", "本地元数据识别失败，请重试识别")
+                _finish_without_match(
+                    db, task, "FAILED", "本地元数据识别失败，请重试识别"
+                )
                 return "FAILED"
             automatic, rematch = lookup_persist.lookup_job_intent(db, task)
             gate = automatic_request_gate if automatic else None
@@ -1024,22 +1139,43 @@ def process_metadata_lookup_task(
             execution_id = selection.execution_id
             missing = selection.missing
             if missing is None or (
-                execution_id and any(
-                    field in missing and not _has_metadata_value(field, candidate.get(field))
+                execution_id
+                and any(
+                    field in missing
+                    and not _has_metadata_value(field, candidate.get(field))
                     for field in ("description", "tags")
                 )
             ):
                 # A linked lookup may use the existing identity to generate missing text,
                 # but must never write that identity back over the current book.
                 if missing is not None:
-                    candidate = {"title": book["title"], "author": book["author"], **candidate}
-                generated = complete_missing_metadata(db, book_id=str(book["id"]), candidate=candidate, scope="book")
+                    candidate = {
+                        "title": book["title"],
+                        "author": book["author"],
+                        **candidate,
+                    }
+                generated = complete_missing_metadata(
+                    db, book_id=str(book["id"]), candidate=candidate, scope="book"
+                )
                 if generated:
                     candidate = generated
                 if candidate.get("generationNeedsReview"):
-                    candidate = {**candidate, **{field: None for field in cast(list[str], candidate.get("generatedFields", []))}, "generatedFields": []}
+                    candidate = {
+                        **candidate,
+                        **{
+                            field: None
+                            for field in cast(
+                                list[str], candidate.get("generatedFields", [])
+                            )
+                        },
+                        "generatedFields": [],
+                    }
                 if missing is not None:
-                    candidate = {key: value for key, value in candidate.items() if key in missing or key in ("id", "source", "generatedFields")}
+                    candidate = {
+                        key: value
+                        for key, value in candidate.items()
+                        if key in missing or key in ("id", "source", "generatedFields")
+                    }
             if not lookup_persist.lookup_task_is_active(db, str(task["id"])):
                 return "CANCELLED"
             prepared_application: _PreparedCandidateApplication | None = None
@@ -1069,11 +1205,18 @@ def process_metadata_lookup_task(
                 owner_id = str(task.get("leaseOwnerId") or "") or None
                 guarded_book_id = str(book["id"])
                 with MetadataWriteTransaction(db):
-                    active = lookup_persist.lock_active_lookup_task(db, task_id, owner_id=owner_id)
+                    active = lookup_persist.lock_active_lookup_task(
+                        db, task_id, owner_id=owner_id
+                    )
                     if active:
-                        if not lookup_persist.lock_book_metadata_write(db, guarded_book_id):
+                        if not lookup_persist.lock_book_metadata_write(
+                            db, guarded_book_id
+                        ):
                             raise RuntimeError("BOOK_METADATA_CHANGED")
-                        if lookup_persist.book_metadata_guard(db, guarded_book_id) != metadata_guard:
+                        if (
+                            lookup_persist.book_metadata_guard(db, guarded_book_id)
+                            != metadata_guard
+                        ):
                             raise RuntimeError("BOOK_METADATA_CHANGED")
                         _persist_candidate_application(db, prepared_application)
                 if not active:
@@ -1084,7 +1227,9 @@ def process_metadata_lookup_task(
                         _publish_remote_cover(prepared_application.remote_cover)
                     except OSError as publish_error:
                         capture_exception(publish_error, persist=False)
-                        record_exception(LOGGER, "metadata.cover_publish_failed", publish_error)
+                        record_exception(
+                            LOGGER, "metadata.cover_publish_failed", publish_error
+                        )
                         try:
                             _compensate_remote_cover_publish_failure(
                                 db,
@@ -1092,11 +1237,17 @@ def process_metadata_lookup_task(
                             )
                         except Exception as compensation_error:
                             capture_exception(compensation_error, persist=False)
-                            record_exception(LOGGER, "metadata.cover_compensation_failed", compensation_error)
+                            record_exception(
+                                LOGGER,
+                                "metadata.cover_compensation_failed",
+                                compensation_error,
+                            )
                             raise RuntimeError(
                                 "REMOTE_COVER_PUBLISH_COMPENSATION_FAILED"
                             ) from compensation_error
-                        raise RuntimeError("REMOTE_COVER_PUBLISH_FAILED") from publish_error
+                        raise RuntimeError(
+                            "REMOTE_COVER_PUBLISH_FAILED"
+                        ) from publish_error
                 with MetadataWriteTransaction(db):
                     finished = _update_task(
                         db,
@@ -1146,7 +1297,11 @@ def process_metadata_lookup_task(
                 return prepared_application.lookup_status
             except Exception as exc:  # noqa: BLE001 - contains candidate application.
                 capture_exception(exc, persist=False)
-                record_exception(logging.getLogger(__name__), "services.metadata_lookup_queue.process_metadata_lookup_task.failed", exc)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "services.metadata_lookup_queue.process_metadata_lookup_task.failed",
+                    exc,
+                )
                 _discard_remote_cover(
                     prepared_application.remote_cover
                     if prepared_application is not None
@@ -1350,7 +1505,9 @@ class MetadataLookupWorker:
 
     def _record_iteration_error(self, error: BaseException) -> None:
         record_exception(
-            LOGGER, "metadata.iteration_failed", error,
+            LOGGER,
+            "metadata.iteration_failed",
+            error,
             source="metadata",
         )
 

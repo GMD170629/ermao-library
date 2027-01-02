@@ -82,14 +82,18 @@ class SqlAlchemyImportedBookMetadata:
         self._resolve_cover_path = resolve_cover_path
         self._priority = SqlAlchemyLocalMetadataPriority(db)
 
-    def _sole_resource_observations(self, book_id: str) -> tuple[LocalMetadataObservation, ...]:
+    def _sole_resource_observations(
+        self, book_id: str
+    ) -> tuple[LocalMetadataObservation, ...]:
         # Even failed enabled volumes count when deciding whether the book
         # may inherit its sole resource's observations.
         resources = self._db.scalars(
-            select(LibraryReadableResource.id).where(
+            select(LibraryReadableResource.id)
+            .where(
                 LibraryReadableResource.book_id == book_id,
                 LibraryReadableResource.enablement_state == "ENABLED",
-            ).limit(2)
+            )
+            .limit(2)
         ).all()
         if len(resources) != 1:
             return ()
@@ -97,7 +101,11 @@ class SqlAlchemyImportedBookMetadata:
         candidates = self._db.scalars(
             select(asset.local_metadata_candidates)
             .where(asset.resource_id == resources[0], asset.import_state == "READY")
-            .order_by(asset.sequence_index.asc().nulls_last(), func.lower(asset.sort_key), asset.id)
+            .order_by(
+                asset.sequence_index.asc().nulls_last(),
+                func.lower(asset.sort_key),
+                asset.id,
+            )
         )
         return tuple(item for raw in candidates for item in decode_observations(raw))
 
@@ -106,9 +114,12 @@ class SqlAlchemyImportedBookMetadata:
     ) -> ImportedBookSnapshot | None:
         row = self._db.execute(
             select(
-                LibraryBook.id.label("book_id"), LibrarySourceNode.relative_path,
-                LibrarySourceNode.physical_kind, Library.root_path,
-                Library.organization_mode, Library.filename_template,
+                LibraryBook.id.label("book_id"),
+                LibrarySourceNode.relative_path,
+                LibrarySourceNode.physical_kind,
+                Library.root_path,
+                Library.organization_mode,
+                Library.filename_template,
             )
             .select_from(LibraryBook)
             .join(LibraryBookMetadata)
@@ -120,7 +131,9 @@ class SqlAlchemyImportedBookMetadata:
                 LibraryBookMetadata.metadata_pending.is_(True),
             )
         ).one_or_none()
-        if row is None or (not ignore_import_activity and not self._idle_check(row.book_id)):
+        if row is None or (
+            not ignore_import_activity and not self._idle_check(row.book_id)
+        ):
             return None
         observations = self._sole_resource_observations(row.book_id)
         cover = self._db.scalar(
@@ -142,7 +155,10 @@ class SqlAlchemyImportedBookMetadata:
                 ),
             )
             .returning(
-                model.import_revision, model.protected_fields, model.cover_path, model.updated_at,
+                model.import_revision,
+                model.protected_fields,
+                model.cover_path,
+                model.updated_at,
                 (
                     effective_book_cover_exists(model.book_id)
                     & (func.json_array_length(model.external_entries) > 0)
@@ -172,7 +188,8 @@ class SqlAlchemyImportedBookMetadata:
 
     def inspect(self, snapshot: ImportedBookSnapshot) -> IdentifiedBookMetadata:
         keep_cover = bool(
-            snapshot.linked_cover_ready and not snapshot.cover_protected
+            snapshot.linked_cover_ready
+            and not snapshot.cover_protected
             and self._cover_url_resolver("/cover", snapshot.previous_cover_path)
         )
         if keep_cover:
@@ -193,7 +210,8 @@ class SqlAlchemyImportedBookMetadata:
             )
         grouped = merge_observations(observations)
         grouped["PATH"] = metadata_from_source_name(
-            Path(snapshot.relative_path).name, is_directory=snapshot.is_directory,
+            Path(snapshot.relative_path).name,
+            is_directory=snapshot.is_directory,
             template=snapshot.filename_template,
         )
         if snapshot.organization_mode is LibraryOrganizationMode.FLAT:
@@ -215,12 +233,15 @@ class SqlAlchemyImportedBookMetadata:
             if kind in grouped
         )
         result = resolve_local_metadata(
-            candidates, filename_source_order(snapshot.priority, snapshot.filename_template)
+            candidates,
+            filename_source_order(snapshot.priority, snapshot.filename_template),
         )
         cover = valid_local_cover(result.cover)
         if cover is None and not snapshot.cover_protected:
             cover = self._read_cover(snapshot.resource_cover_path)
-        return IdentifiedBookMetadata(result.metadata, cover, keep_existing_cover=keep_cover)
+        return IdentifiedBookMetadata(
+            result.metadata, cover, keep_existing_cover=keep_cover
+        )
 
     def _candidate_cover(
         self,
@@ -253,7 +274,11 @@ class SqlAlchemyImportedBookMetadata:
             return valid_local_cover(content)
         except OSError as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.library.infrastructure.imported_book_metadata._read_cover.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.library.infrastructure.imported_book_metadata._read_cover.failed",
+                error,
+            )
             return None
 
     def still_current(
@@ -292,10 +317,17 @@ class SqlAlchemyImportedBookMetadata:
         if snapshot.filename_only:
             # This refresh owns only the name-based fields. Keep enrichment
             # even when an earlier automatic lookup did not mark it manual.
-            protected = protected.union({"description", "series_name", "series_index", "cover_path", "tags"})
-            if metadata.author and metadata.author != metadata_from_source_name(
-                Path(snapshot.relative_path).name, is_directory=snapshot.is_directory
-            ).author:
+            protected = protected.union(
+                {"description", "series_name", "series_index", "cover_path", "tags"}
+            )
+            if (
+                metadata.author
+                and metadata.author
+                != metadata_from_source_name(
+                    Path(snapshot.relative_path).name,
+                    is_directory=snapshot.is_directory,
+                ).author
+            ):
                 protected = protected.union({"author"})
         title = result.metadata.title or (
             Path(snapshot.relative_path).name
@@ -313,13 +345,17 @@ class SqlAlchemyImportedBookMetadata:
         # fields for this pass without turning automatic matches into manual locks.
         tags_source = json.dumps(result.metadata.subjects, ensure_ascii=False)
         if metadata.external_entries or "tags" in protected:
-            existing_tags = load_book_facet_projections(self._db, (snapshot.book_id,))[0].tags_source
+            existing_tags = load_book_facet_projections(self._db, (snapshot.book_id,))[
+                0
+            ].tags_source
             if "tags" in protected or parse_tag_names(existing_tags):
                 protected = protected.union({"tags"})
                 tags_source = existing_tags
         if metadata.external_entries:
             protected = protected.union(
-                field for field in values if has_bibliographic_value(field, getattr(metadata, field))
+                field
+                for field in values
+                if has_bibliographic_value(field, getattr(metadata, field))
             )
             if result.keep_existing_cover:
                 protected = protected.union({"cover_path"})

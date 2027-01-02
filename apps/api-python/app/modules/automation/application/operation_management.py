@@ -241,7 +241,8 @@ class ManageAutomationOperations:
             ) as error:
                 capture_exception(error, persist=False)
                 diagnostic = self.diagnostics.prepare(
-                    error, event="automation.operation_unavailable",
+                    error,
+                    event="automation.operation_unavailable",
                 )
                 self.uow.rollback()
                 self.diagnostics.persist(diagnostic)

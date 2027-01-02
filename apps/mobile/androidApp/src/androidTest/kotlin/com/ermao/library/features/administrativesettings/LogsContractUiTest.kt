@@ -95,11 +95,11 @@ class LogsContractUiTest {
         saveFixtureDisplay("settings-ui", "log-retention")
         compose.onNodeWithText(AdministrativeCopy.ClearInformationAndWarnings.text(locale)).performClick()
         compose.onNodeWithText(AdministrativeCopy.ConfirmClearLogsBody.text(locale)).assertIsDisplayed()
-        compose.onNodeWithText("Retention").assertIsDisplayed()
         saveFixtureDisplay("settings-ui", "log-confirmation")
         compose.onNode(hasText(AdministrativeCopy.Cancel.text(locale)) and
             hasAnyAncestor(hasAnyDescendant(hasText(AdministrativeCopy.ConfirmClearLogsBody.text(locale))))).performClick()
         compose.onNodeWithText(AdministrativeCopy.ConfirmClearLogsBody.text(locale)).assertDoesNotExist()
+        compose.onNodeWithText(AdministrativeCopy.RetentionDays.text(locale)).assertIsDisplayed()
         compose.onNodeWithText("4").assertIsDisplayed()
         compose.runOnIdle { assertEquals(emptyList<AdministrativeCommand>(), commands) }
         compose.onNodeWithText(AdministrativeCopy.SaveRetention.text(locale)).performClick()

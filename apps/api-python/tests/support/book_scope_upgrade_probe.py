@@ -42,7 +42,9 @@ def run(book_count: int, *, kill_during_upgrade: bool = False) -> None:
         command.upgrade(config, _REVISION)
         with Session(engine) as session:
             insert_historical_library(
-                session, root_path=root / "books", library_id="scale-library",
+                session,
+                root_path=root / "books",
+                library_id="scale-library",
                 name="Upgrade scale",
             )
             session.commit()
@@ -167,7 +169,7 @@ def run(book_count: int, *, kill_during_upgrade: bool = False) -> None:
             )
             session.commit()
         if kill_during_upgrade:
-            child = r'''
+            child = r"""
 import os
 import sys
 from pathlib import Path
@@ -186,7 +188,7 @@ with engine.connect() as connection:
     config.attributes['connection'] = connection
     command.upgrade(config, 'head')
 os._exit(99)
-'''
+"""
             interrupted = subprocess.run(
                 [
                     sys.executable,
@@ -253,10 +255,15 @@ os._exit(99)
             )
             for index in (0, book_count // 2, book_count - 1):
                 suffix = f"{index:06d}"
-                assert connection.scalar(
-                    sa.text("SELECT sourceNodeId FROM LibraryBook WHERE id=:book_id"),
-                    {"book_id": f"book-{suffix}"},
-                ) == f"source-{suffix}"
+                assert (
+                    connection.scalar(
+                        sa.text(
+                            "SELECT sourceNodeId FROM LibraryBook WHERE id=:book_id"
+                        ),
+                        {"book_id": f"book-{suffix}"},
+                    )
+                    == f"source-{suffix}"
+                )
                 assert connection.execute(
                     sa.text(
                         "SELECT resourceId, processedSourceVersion "
@@ -264,7 +271,12 @@ os._exit(99)
                     ),
                     {"asset_id": f"asset-{suffix}"},
                 ).one() == (f"resource-{suffix}", "pre-upgrade-version")
-            for index, state in ((0, "QUEUED"), (100, "FAILED"), (200, "RUNNING"), (300, "SUCCEEDED")):
+            for index, state in (
+                (0, "QUEUED"),
+                (100, "FAILED"),
+                (200, "RUNNING"),
+                (300, "SUCCEEDED"),
+            ):
                 if index >= book_count:
                     continue
                 old_state, destination = connection.execute(

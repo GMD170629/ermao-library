@@ -41,7 +41,11 @@ def _discover_candidates(candidates: tuple[Path, ...]) -> SidecarOpfResult | Non
             metadata = parse_opf_metadata(content)
         except (OSError, OpfMetadataError) as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.sidecar_opf._discover_candidates.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.imports.infrastructure.sidecar_opf._discover_candidates.failed",
+                error,
+            )
             continue
         return SidecarOpfResult(
             metadata=metadata,
@@ -68,7 +72,11 @@ def safe_sidecar_cover_path(opf_path: Path, href: str | None) -> Path | None:
         return candidate
     except (OSError, ValueError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.sidecar_opf.safe_sidecar_cover_path.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.imports.infrastructure.sidecar_opf.safe_sidecar_cover_path.failed",
+            error,
+        )
         return None
 
 
@@ -80,13 +88,13 @@ def _safe_cover_content(opf_path: Path, href: str | None) -> bytes | None:
         content = read_optional_file(candidate)
     except (OSError, ValueError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.sidecar_opf._safe_cover_content.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.imports.infrastructure.sidecar_opf._safe_cover_content.failed",
+            error,
+        )
         return None
-    if (
-        content is None
-        or not content
-        or not _image_signature(content)
-    ):
+    if content is None or not content or not _image_signature(content):
         return None
     return content
 

@@ -96,11 +96,16 @@ class PublicationSnapshotCache(Generic[V]):
                         while self._entries and (
                             len(self._entries) >= self._maximum_entries
                             or sum(entry[1] for entry in self._entries.values())
-                            + active.weight > self._maximum_weight
+                            + active.weight
+                            > self._maximum_weight
                         ):
                             _, evicted = self._entries.popitem(last=False)
                             self._dispose(evicted[0])
-                        self._entries[key] = (active.value, active.weight, self._clock())
+                        self._entries[key] = (
+                            active.value,
+                            active.weight,
+                            self._clock(),
+                        )
                     else:
                         self._dispose(active.value)
 

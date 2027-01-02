@@ -4,7 +4,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import TypeVar
 
-from sqlalchemy import event, insert
+from sqlalchemy import MetaData, Table, event, insert
 from sqlalchemy.orm import Session
 
 from app.core.authorization import AuthorizationContext
@@ -38,25 +38,46 @@ from app.modules.reader.infrastructure.v5_library_queries import (
 _ResultT = TypeVar("_ResultT")
 
 
-def test_full_dashboard_projection_only_visits_selected_books(db_session: Session) -> None:
+def test_full_dashboard_projection_only_visits_selected_books(
+    db_session: Session,
+) -> None:
     _seed_manual_library(db_session, book_count=10_000)
     context = AuthorizationContext("dashboard-admin", True, True, True, (), 1)
     reader = SqlAlchemyReaderV5LibraryPresentationQueries(db_session)
     activity = SqlAlchemyDashboardActivityQueries(db_session, reader_queries=reader)
     shelf = SqlAlchemyBookshelfItemQueries(db_session, reader_queries=reader)
-    result, steps = _sqlite_vm_steps(db_session, lambda: shelf.list_items(
-        context=context, book_ids=activity.recent_book_ids(context=context, limit=10),
-    ))
+    result, steps = _sqlite_vm_steps(
+        db_session,
+        lambda: shelf.list_items(
+            context=context,
+            book_ids=activity.recent_book_ids(context=context, limit=10),
+        ),
+    )
     assert len(result) == 10
     assert steps < 10_000
-    empty, empty_steps = _sqlite_vm_steps(db_session, lambda: shelf.list_items(
-        context=context, book_ids=(),
-    ))
+    empty, empty_steps = _sqlite_vm_steps(
+        db_session,
+        lambda: shelf.list_items(
+            context=context,
+            book_ids=(),
+        ),
+    )
     assert empty == () and empty_steps == 0
 
 
 def _seed_manual_library(db: Session, *, book_count: int) -> None:
     now = datetime.now(UTC)
+    # This seed also runs on revision 0056, before externalEntries was added.
+    schema = MetaData()
+    books = Table(
+        LibraryBookMetadata.__tablename__, schema, autoload_with=db.connection()
+    )
+    resources = Table(
+        LibraryReadableResourceMetadata.__tablename__,
+        schema,
+        autoload_with=db.connection(),
+    )
+    timestamp = int(now.timestamp() * 1000)
     chunk_size = 500
     for start in range(0, book_count, chunk_size):
         stop = min(book_count, start + chunk_size)
@@ -114,16 +135,16 @@ def _seed_manual_library(db: Session, *, book_count: int) -> None:
             ],
         )
         db.execute(
-            insert(LibraryBookMetadata),
+            books.insert(),
             [
                 {
-                    "book_id": f"scale-book-{index:06d}",
+                    "bookId": f"scale-book-{index:06d}",
                     "title": f"Scale book {index}",
-                    "normalized_title": f"scalebook{index}",
+                    "normalizedTitle": f"scalebook{index}",
                     "author": "Scale author",
-                    "normalized_author": "scaleauthor",
-                    "created_at": now,
-                    "updated_at": now,
+                    "normalizedAuthor": "scaleauthor",
+                    "createdAt": timestamp,
+                    "updatedAt": timestamp,
                 }
                 for index in range(start, stop)
             ],
@@ -148,14 +169,14 @@ def _seed_manual_library(db: Session, *, book_count: int) -> None:
             ],
         )
         db.execute(
-            insert(LibraryReadableResourceMetadata),
+            resources.insert(),
             [
                 {
-                    "resource_id": f"scale-resource-{index:06d}",
+                    "resourceId": f"scale-resource-{index:06d}",
                     "title": f"Scale book {index}",
-                    "resource_index": 0,
-                    "created_at": now,
-                    "updated_at": now,
+                    "resourceIndex": 0,
+                    "createdAt": timestamp,
+                    "updatedAt": timestamp,
                 }
                 for index in range(start, stop)
             ],
@@ -202,10 +223,18 @@ def _sqlite_vm_steps(
     return result, callback_count * step_interval
 
 
-def test_indexed_pages_batch_count_and_offset_callbacks_only(db_session: Session) -> None:
+def test_indexed_pages_batch_count_and_offset_callbacks_only(
+    db_session: Session,
+) -> None:
     db = db_session
     _seed_manual_library(db, book_count=41)
-    user = User(id="pages", account="pages@example.test", name="Pages", role="admin", password_hash="test")
+    user = User(
+        id="pages",
+        account="pages@example.test",
+        name="Pages",
+        role="admin",
+        password_hash="test",
+    )
     db.add(user)
     db.commit()
     reader = SqlAlchemyReaderV5LibraryPresentationQueries(db)
@@ -221,7 +250,11 @@ def test_indexed_pages_batch_count_and_offset_callbacks_only(db_session: Session
         for page, expected in [(1, 1), (2, 2), (3, 2), (4, 2), (5, 1), (6, 1)]:
             batched.clear()
             result = list_books(
-                db, user, BookListQuery(page, 10, sort="recent_import", projection="import-status"),
+                db,
+                user,
+                BookListQuery(
+                    page, 10, sort="recent_import", projection="import-status"
+                ),
                 reader_queries=reader,
             )
             assert result.total == 41
@@ -283,7 +316,9 @@ def test_member_recent_import_listing_has_bounded_query_work(
     )
     recent, recent_vm_steps = _sqlite_vm_steps(
         db_session,
-        lambda: SqlAlchemyDashboardActivityQueries(db_session, reader_queries=reader_queries).recent_book_ids(context=context, limit=10),
+        lambda: SqlAlchemyDashboardActivityQueries(
+            db_session, reader_queries=reader_queries
+        ).recent_book_ids(context=context, limit=10),
     )
 
     assert len(recent) == 10
@@ -493,9 +528,12 @@ def test_continue_reading_does_not_scan_every_visible_resource(
     hidden_book.visibility_state = "HIDDEN"
     db_session.commit()
 
-    assert continue_reading_progress(
-        db_session, context, user.id, reader_queries=reader_queries
-    )["resourceId"] == "scale-resource-001999"
+    assert (
+        continue_reading_progress(
+            db_session, context, user.id, reader_queries=reader_queries
+        )["resourceId"]
+        == "scale-resource-001999"
+    )
     no_access = AuthorizationContext(
         user_id=user.id,
         is_admin=False,
@@ -511,10 +549,15 @@ def test_continue_reading_does_not_scan_every_visible_resource(
         is None
     )
 
-    original_progress = db_session.get(ReaderResourceProgressV5, "scale-reader-progress")
+    original_progress = db_session.get(
+        ReaderResourceProgressV5, "scale-reader-progress"
+    )
     assert original_progress is not None
     original_progress.display_percent = 100
     db_session.commit()
-    assert continue_reading_progress(
-        db_session, context, user.id, reader_queries=reader_queries
-    )["resourceId"] == "scale-resource-001998"
+    assert (
+        continue_reading_progress(
+            db_session, context, user.id, reader_queries=reader_queries
+        )["resourceId"]
+        == "scale-resource-001998"
+    )

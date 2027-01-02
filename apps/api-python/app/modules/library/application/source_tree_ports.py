@@ -306,7 +306,11 @@ class BookResourceRepositoryPort(Protocol):
     def directory_failure_summary(self, resource_id: str) -> str | None: ...
 
     def page_ready_directory_cover_candidates(
-        self, resource_id: str, *, after_asset_id: str | None, limit: int,
+        self,
+        resource_id: str,
+        *,
+        after_asset_id: str | None,
+        limit: int,
     ) -> tuple[DirectoryCoverCandidate, ...]: ...
 
     def save_directory_assets(
@@ -411,7 +415,9 @@ class BookResourceRepositoryPort(Protocol):
     ) -> bool:
         """Whether this source is the first registered page and cover is unprotected."""
 
-    def refresh_resource_local_metadata(self, resource_id: str, priority: tuple[LocalMetadataSource, ...]) -> None: ...
+    def refresh_resource_local_metadata(
+        self, resource_id: str, priority: tuple[LocalMetadataSource, ...]
+    ) -> None: ...
 
     def apply_local_metadata(
         self,

@@ -153,4 +153,6 @@ class BookShelfMembershipsPayload(HttpContractModel):
     memberships: list[BookShelfMembershipView]
 
 
-ShelfNavigationResponse = SuccessEnvelope[ShelfNavigationPayload | BookShelfMembershipsPayload]
+ShelfNavigationResponse = SuccessEnvelope[
+    ShelfNavigationPayload | BookShelfMembershipsPayload
+]

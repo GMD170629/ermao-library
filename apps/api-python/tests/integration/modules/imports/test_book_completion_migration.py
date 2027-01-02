@@ -21,7 +21,8 @@ from tests.historical_library import insert_historical_library
 
 @pytest.mark.parametrize("partial_schema", (False, True))
 def test_completion_intent_upgrade_preserves_historical_unknown_state(
-    tmp_path: Path, partial_schema: bool,
+    tmp_path: Path,
+    partial_schema: bool,
 ) -> None:
     engine = create_sqlite_engine(tmp_path / "completion-upgrade.sqlite3")
     config = alembic_config_for_engine(engine)
@@ -32,14 +33,20 @@ def test_completion_intent_upgrade_preserves_historical_unknown_state(
             db.commit()
         historical = sa.table(
             "LibraryImportTask",
-            sa.column("id", sa.String), sa.column("kind", sa.String),
-            sa.column("libraryId", sa.String), sa.column("state", sa.String),
+            sa.column("id", sa.String),
+            sa.column("kind", sa.String),
+            sa.column("libraryId", sa.String),
+            sa.column("state", sa.String),
         )
         with engine.begin() as connection:
-            connection.execute(sa.insert(historical).values(
-                id="historical-scan", kind="SCAN_LIBRARY",
-                libraryId="library", state="FAILED",
-            ))
+            connection.execute(
+                sa.insert(historical).values(
+                    id="historical-scan",
+                    kind="SCAN_LIBRARY",
+                    libraryId="library",
+                    state="FAILED",
+                )
+            )
             if partial_schema:
                 Operations(MigrationContext.configure(connection)).add_column(
                     "LibraryImportTask",

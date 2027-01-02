@@ -31,7 +31,9 @@ from app.services.email_settings import (
 
 
 def _diagnostic_summary(metadata: object) -> dict[str, object]:
-    if not isinstance(metadata, dict) or not isinstance(metadata.get("diagnostics"), dict):
+    if not isinstance(metadata, dict) or not isinstance(
+        metadata.get("diagnostics"), dict
+    ):
         return {"diagnostic_status": "HISTORICAL_INFORMATION_UNAVAILABLE"}
     diagnostics = dict(metadata["diagnostics"])
     diagnostics.pop("id", None)
@@ -100,7 +102,9 @@ class SqlAlchemyAutomationSystem:
     def logs(
         self, page: int, limit: int, search: str | None = None
     ) -> dict[str, object]:
-        rows = list_system_events_page(self.db, page=page, page_size=limit, search=search).events
+        rows = list_system_events_page(
+            self.db, page=page, page_size=limit, search=search
+        ).events
         return {
             "events": [
                 {
@@ -110,9 +114,7 @@ class SqlAlchemyAutomationSystem:
                     "action": r["action"],
                     "message": r["message"],
                     "created_at_ms": to_timestamp_ms(r["createdAt"]),
-                    **_diagnostic_summary(
-                        r["metadata"]
-                    ),
+                    **_diagnostic_summary(r["metadata"]),
                 }
                 for r in rows
             ],

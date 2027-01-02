@@ -80,15 +80,19 @@ def test_page_index_revision_is_stable_and_changes_with_asset_version() -> None:
 
 def test_archive_page_numbers_and_direction_match_mobile(tmp_path: Path) -> None:
     fixture = json.loads(
-        (Path(__file__).resolve().parents[6] / "packages/reader-contracts/fixtures/comic-archive-v1.json")
-        .read_text(encoding="utf-8")
+        (
+            Path(__file__).resolve().parents[6]
+            / "packages/reader-contracts/fixtures/comic-archive-v1.json"
+        ).read_text(encoding="utf-8")
     )
     reader = FilesystemComicArchivePageReader()
     for index, case in enumerate(fixture["cases"]):
         archive = tmp_path / f"fixture-{index}.cbz"
         with ZipFile(archive, "w") as output:
             for path in fixture["paths"]:
-                output.writestr(path, case["xml"] if path == "ComicInfo.xml" else b"attachment")
+                output.writestr(
+                    path, case["xml"] if path == "ComicInfo.xml" else b"attachment"
+                )
         source = replace(
             _page_source("asset-1", archive.name, legacy_sort_order=0),
             role="PRIMARY",
@@ -142,8 +146,13 @@ def test_archive_pages_are_resolved_on_demand_and_invalidated_by_source_change(
 
 def test_image_directory_index_retains_pages_above_former_count_limit() -> None:
     projection = ResourcePageIndexProjection(
-        resource_id="comic-1", resource_index=None, persisted_pages=(),
-        sources=tuple(_page_source(str(index), f"{index}.jpg", legacy_sort_order=index) for index in range(10_001)),
+        resource_id="comic-1",
+        resource_index=None,
+        persisted_pages=(),
+        sources=tuple(
+            _page_source(str(index), f"{index}.jpg", legacy_sort_order=index)
+            for index in range(10_001)
+        ),
     )
     resolved = ReadOnlyResourcePageIndex().execute(projection)
     assert len(resolved.pages) == 10_001

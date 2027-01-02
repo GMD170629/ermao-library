@@ -27,7 +27,9 @@ def test_official_sdk_failure_to_diagnostic_query(
 
     def failure_during_handling():
         try:
-            raise PermissionError(errno.EACCES, "original operation denied", "/private/library/book.epub")
+            raise PermissionError(
+                errno.EACCES, "original operation denied", "/private/library/book.epub"
+            )
         except PermissionError:
             try:
                 raise RuntimeError("rollback handling failed")
@@ -95,10 +97,16 @@ def test_official_sdk_failure_to_diagnostic_query(
                     async with asyncio.timeout(5):
                         while True:
                             found = await client.call_tool(
-                                "list_system_logs", {"search": "automation.request_failed"}
+                                "list_system_logs",
+                                {"search": "automation.request_failed"},
                             )
                             assert not found.is_error
-                            events = [event for event in found.structured_content["events"] if event["action"] == "automation.request_failed" and str(failure) in event["diagnostics"]["traceback"]]
+                            events = [
+                                event
+                                for event in found.structured_content["events"]
+                                if event["action"] == "automation.request_failed"
+                                and str(failure) in event["diagnostics"]["traceback"]
+                            ]
                             if events:
                                 break
                             await asyncio.sleep(0.01)
@@ -118,7 +126,11 @@ def test_official_sdk_failure_to_diagnostic_query(
                     if failure is contextual_failure:
                         assert summary["contextProvided"] is True
                         assert summary["contextsTruncated"] is False
-                        context = next(item for item in summary["contexts"] if item["type"] == "PermissionError")
+                        context = next(
+                            item
+                            for item in summary["contexts"]
+                            if item["type"] == "PermissionError"
+                        )
                         assert context["relationship"] == "context"
                         assert context["parentIndex"] == root["chainIndex"]
                         assert context["errno"] == errno.EACCES
@@ -126,7 +138,7 @@ def test_official_sdk_failure_to_diagnostic_query(
                         assert root["message"] == "rollback handling failed"
                     assert "correlation" not in events[0]
                     with factory() as _db:
-                        persisted = find_log(events[0]['id'])
+                        persisted = find_log(events[0]["id"])
                         assert persisted is not None
                         assert (
                             persisted.metadata_json["diagnostics"]["rootCause"]["type"]

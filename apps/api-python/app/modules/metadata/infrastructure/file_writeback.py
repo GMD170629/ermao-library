@@ -66,7 +66,11 @@ def cleanup_orphan_prepared_files(
             resolved_directory = directory.resolve()
         except OSError as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.metadata.infrastructure.file_writeback.cleanup_orphan_prepared_files.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.metadata.infrastructure.file_writeback.cleanup_orphan_prepared_files.failed",
+                error,
+            )
             continue
         if not resolved_directory.is_dir():
             continue
@@ -82,7 +86,11 @@ def cleanup_orphan_prepared_files(
                     stat = candidate.lstat()
                 except (OSError, ValueError) as error:
                     capture_exception(error, persist=False)
-                    record_exception(logging.getLogger(__name__), "modules.metadata.infrastructure.file_writeback.cleanup_orphan_prepared_files.failed", error)
+                    record_exception(
+                        logging.getLogger(__name__),
+                        "modules.metadata.infrastructure.file_writeback.cleanup_orphan_prepared_files.failed",
+                        error,
+                    )
                     continue
                 if (
                     resolved_candidate in protected
@@ -97,12 +105,20 @@ def cleanup_orphan_prepared_files(
                     candidate.unlink()
                 except OSError as error:
                     capture_exception(error, persist=False)
-                    record_exception(logging.getLogger(__name__), "modules.metadata.infrastructure.file_writeback.cleanup_orphan_prepared_files.failed", error)
+                    record_exception(
+                        logging.getLogger(__name__),
+                        "modules.metadata.infrastructure.file_writeback.cleanup_orphan_prepared_files.failed",
+                        error,
+                    )
                     continue
                 removed += 1
         except OSError as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.metadata.infrastructure.file_writeback.cleanup_orphan_prepared_files.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.metadata.infrastructure.file_writeback.cleanup_orphan_prepared_files.failed",
+                error,
+            )
             continue
     return removed
 
@@ -125,7 +141,11 @@ def _publication(
             resolved.relative_to(storage_root.resolve())
         except (OSError, ValueError) as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.metadata.infrastructure.file_writeback._publication.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.metadata.infrastructure.file_writeback._publication.failed",
+                error,
+            )
             resolved = None
         if resolved is not None and resolved.is_file() and not resolved.is_symlink():
             cover_path = resolved
@@ -252,8 +272,11 @@ def _replace_package_metadata(
         "cover",
     }
     title_refs = {
-        f"#{node.get('id')}" for node in package_metadata
-        if isinstance(node.tag, str) and etree.QName(node).localname == "title" and node.get("id")
+        f"#{node.get('id')}"
+        for node in package_metadata
+        if isinstance(node.tag, str)
+        and etree.QName(node).localname == "title"
+        and node.get("id")
     }
     for child in list(package_metadata):
         local = etree.QName(child).localname

@@ -49,7 +49,9 @@ SOURCE = Path(__file__).resolve().parents[4] / "test-data/library/epub/reader-v2
 def _rss_peak_bytes() -> int:
     # macOS reports bytes; Linux reports KiB.
     value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return value * 1024 if os.name == "posix" and os.uname().sysname == "Linux" else value
+    return (
+        value * 1024 if os.name == "posix" and os.uname().sysname == "Linux" else value
+    )
 
 
 def run(books: int, *, drain: bool) -> None:
@@ -102,7 +104,9 @@ def run(books: int, *, drain: bool) -> None:
                 if (book_count, resource_count) != (books, books):
                     raise AssertionError((book_count, resource_count, books))
                 if books >= 200 and not ready_after_scan:
-                    raise AssertionError("no Book imported during bounded root discovery")
+                    raise AssertionError(
+                        "no Book imported during bounded root discovery"
+                    )
                 print(
                     json.dumps(
                         {
@@ -113,7 +117,9 @@ def run(books: int, *, drain: bool) -> None:
                             "generation_seconds": generation_seconds,
                             "scan_seconds": scan_seconds,
                             "peak_rss_bytes": _rss_peak_bytes(),
-                            "database_bytes": (temporary / "books.sqlite3").stat().st_size,
+                            "database_bytes": (temporary / "books.sqlite3")
+                            .stat()
+                            .st_size,
                         }
                     ),
                     flush=True,
@@ -133,7 +139,8 @@ def run(books: int, *, drain: bool) -> None:
                                 {
                                     "phase": "progress",
                                     "worker_calls": attempt + 1,
-                                    "elapsed_seconds": time.perf_counter() - import_started,
+                                    "elapsed_seconds": time.perf_counter()
+                                    - import_started,
                                     "peak_rss_bytes": _rss_peak_bytes(),
                                 }
                             ),
@@ -162,7 +169,9 @@ def run(books: int, *, drain: bool) -> None:
                             "assets": asset_count,
                             "import_seconds": time.perf_counter() - import_started,
                             "peak_rss_bytes": _rss_peak_bytes(),
-                            "database_bytes": (temporary / "books.sqlite3").stat().st_size,
+                            "database_bytes": (temporary / "books.sqlite3")
+                            .stat()
+                            .st_size,
                         }
                     ),
                     flush=True,

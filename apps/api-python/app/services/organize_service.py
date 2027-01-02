@@ -213,7 +213,8 @@ def choose_metadata_candidate(
         source_author = normalize_identity_part(exact[0].get("author"))
         identity_author = normalize_identity_part(author)
         if (
-            source_author and identity_author
+            source_author
+            and identity_author
             and source_author != normalize_identity_part(UNKNOWN_AUTHOR)
             and identity_author != normalize_identity_part(UNKNOWN_AUTHOR)
             and source_author != identity_author
@@ -359,7 +360,11 @@ def publication_datetime_or_none(*values: Any) -> str | None:
         )
     except ValueError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "services.organize_service.publication_datetime_or_none.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "services.organize_service.publication_datetime_or_none.failed",
+            error,
+        )
         return None
     return parsed.isoformat()
 
@@ -417,7 +422,11 @@ def parse_json_ld_book(html: str) -> dict[str, Any] | None:
         return payload if isinstance(payload, dict) else None
     except json.JSONDecodeError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "services.organize_service.parse_json_ld_book.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "services.organize_service.parse_json_ld_book.failed",
+            error,
+        )
         return None
 
 
@@ -522,7 +531,8 @@ def parse_douban_subject_html(
         "title": title,
         "author": author,
         "description": description,
-        "tags": string_array(json_ld.get("keywords")) or string_array(fallback.get("tags")),
+        "tags": string_array(json_ld.get("keywords"))
+        or string_array(fallback.get("tags")),
         "seriesName": series_name,
         "coverUrl": cover_url,
         "confidence": float(fallback.get("confidence") or 0.78),
@@ -547,7 +557,11 @@ def parse_douban_search_html(html: str, confidence: float) -> list[dict[str, Any
         payload = json.loads(match.group(1))
     except json.JSONDecodeError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "services.organize_service.parse_douban_search_html.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "services.organize_service.parse_douban_search_html.failed",
+            error,
+        )
         return []
     items: list[Any] = cast(
         list[Any],
@@ -567,7 +581,9 @@ def parse_douban_search_html(html: str, confidence: float) -> list[dict[str, Any
             continue
         abstract = first_string(item.get("abstract"))
         abstract_parts = douban_abstract_parts(abstract)
-        subject_match = re.search(r"/subject/([0-9]+)(?:[/?#]|$)", str(item.get("url") or ""))
+        subject_match = re.search(
+            r"/subject/([0-9]+)(?:[/?#]|$)", str(item.get("url") or "")
+        )
         cover_url = first_url(item.get("cover_url"))
         candidates.append(
             {
@@ -733,7 +749,9 @@ def run_douban_crawler_provider(
             ],
             match_title or query_text,
         )
-        selected, _ = choose_metadata_candidate(candidates, match_title or title, author)
+        selected, _ = choose_metadata_candidate(
+            candidates, match_title or title, author
+        )
         candidate = selected
     if not candidate:
         message: str | None = (
@@ -967,7 +985,8 @@ def _bangumi_request_settings(config: dict[str, Any]) -> tuple[str, dict[str, st
 
 
 def fetch_bangumi_subject(
-    config: dict[str, Any], external_id: str,
+    config: dict[str, Any],
+    external_id: str,
     automatic_request_gate: AutomaticMetadataRequestGate | None = None,
 ) -> dict[str, Any] | None:
     base_url, headers = _bangumi_request_settings(config)
@@ -1019,7 +1038,8 @@ def run_bangumi_metadata_provider(
         bangumi_candidates(payload, 0.82), match_title or title
     )
     subject, _ = choose_metadata_candidate(
-        candidates, match_title or str(context["book"].get("title") or title),
+        candidates,
+        match_title or str(context["book"].get("title") or title),
         str(context["book"].get("author") or ""),
     )
     suggestions = bangumi_candidate_suggestions(subject, 0.82)
@@ -1138,7 +1158,9 @@ def external_metadata_cache_put(
     except SQLAlchemyError as exc:
         capture_exception(exc, persist=False)
         record_exception(
-            LOGGER, "metadata.cache_write_failed", exc,
+            LOGGER,
+            "metadata.cache_write_failed",
+            exc,
         )
         if not is_database_busy_error(exc):
             raise

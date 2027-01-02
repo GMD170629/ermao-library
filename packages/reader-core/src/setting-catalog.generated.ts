@@ -89,6 +89,16 @@ export const READER_SETTINGS_CATALOG = {
   },
   "availabilityRules": {
     "textLayout": [
+      "fontSize",
+      "fontFamily",
+      "lineHeight",
+      "fontWeight",
+      "letterSpacing",
+      "preservePublisherStyles",
+      "paragraphIndent",
+      "paragraphSpacing",
+      "textAlign",
+      "pageMargin",
       "customThemes",
       "imageFilter",
       "wordSpacing",

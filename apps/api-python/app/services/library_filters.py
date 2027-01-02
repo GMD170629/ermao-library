@@ -125,7 +125,11 @@ def compile_filter_predicate(
         expression = parse_filter_expression(normalized)
     except InvalidFilterExpression as exc:
         capture_exception(exc, persist=False)
-        record_exception(logging.getLogger(__name__), "services.library_filters.compile_filter_predicate.failed", exc)
+        record_exception(
+            logging.getLogger(__name__),
+            "services.library_filters.compile_filter_predicate.failed",
+            exc,
+        )
         return None, str(exc)
     context = _authorization_context_for_user(db, user_id)
     try:
@@ -141,7 +145,11 @@ def compile_filter_predicate(
         )
     except ValueError as exc:
         capture_exception(exc, persist=False)
-        record_exception(logging.getLogger(__name__), "services.library_filters.compile_filter_predicate.failed", exc)
+        record_exception(
+            logging.getLogger(__name__),
+            "services.library_filters.compile_filter_predicate.failed",
+            exc,
+        )
         return None, str(exc)
 
 

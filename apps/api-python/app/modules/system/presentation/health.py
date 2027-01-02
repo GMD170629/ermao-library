@@ -1,4 +1,3 @@
-
 import asyncio
 import json
 import logging
@@ -300,7 +299,12 @@ def update_log_settings(
         metadata={"key": "system.logs.retentionDays", "retentionDays": retention_days},
     )
 
-    persist_log_settings_update(db, retention_days=retention_days, minimum_level=payload.minimum_level, event=prepared_event)
+    persist_log_settings_update(
+        db,
+        retention_days=retention_days,
+        minimum_level=payload.minimum_level,
+        event=prepared_event,
+    )
     return LogSettingsResponse(
         data=LogSettingsPayload.model_validate(
             {"storage": system_event_storage_view(db)}

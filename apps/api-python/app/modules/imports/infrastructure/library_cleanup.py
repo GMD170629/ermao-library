@@ -40,10 +40,12 @@ class SqlAlchemyLibraryCleanupStore:
         # Serialize cleanup workers before selecting the batch. No book IDs
         # are loaded into Python, and all deletes use the same ordered subset.
         claimed = self._db.execute(
-            update(Library).where(
+            update(Library)
+            .where(
                 Library.id == library_id,
                 Library.deletion_requested_at.is_not(None),
-            ).values(enabled=False, updated_at=Library.updated_at)
+            )
+            .values(enabled=False, updated_at=Library.updated_at)
         )
         if not cast(CursorResult[Any], claimed).rowcount:
             return False
@@ -55,7 +57,8 @@ class SqlAlchemyLibraryCleanupStore:
         )
         for model in (MetadataWritebackPreparation, MetadataWritebackOperation):
             self._db.execute(
-                delete(model).where(model.book_id.in_(books))
+                delete(model)
+                .where(model.book_id.in_(books))
                 .execution_options(synchronize_session=False)
             )
         for parent, parent_key in (
@@ -63,30 +66,50 @@ class SqlAlchemyLibraryCleanupStore:
             (OrganizeJob, MetadataProviderExecution.job_id),
         ):
             self._db.execute(
-                delete(MetadataProviderExecution).where(parent_key.in_(
-                    select(parent.id).where(parent.book_id.in_(books)),
-                )).execution_options(synchronize_session=False)
+                delete(MetadataProviderExecution)
+                .where(
+                    parent_key.in_(
+                        select(parent.id).where(parent.book_id.in_(books)),
+                    )
+                )
+                .execution_options(synchronize_session=False)
             )
         # These rows would otherwise be rewritten with SET NULL while the
         # selected books/resources/import tasks cascade away.
         for task_model in (MetadataLookupTask, OrganizeJob, LibraryImportTask):
             self._db.execute(
-                delete(task_model).where(task_model.book_id.in_(books))
+                delete(task_model)
+                .where(task_model.book_id.in_(books))
                 .execution_options(synchronize_session=False)
             )
         self._db.execute(
-            delete(LibraryBook).where(LibraryBook.id.in_(books))
+            delete(LibraryBook)
+            .where(LibraryBook.id.in_(books))
             .execution_options(synchronize_session=False)
         )
-        if self._db.scalar(select(LibraryBook.id).where(
-            LibraryBook.library_id == library_id,
-        ).limit(1)) is None:
+        if (
+            self._db.scalar(
+                select(LibraryBook.id)
+                .where(
+                    LibraryBook.library_id == library_id,
+                )
+                .limit(1)
+            )
+            is None
+        ):
             # Source nodes and library-wide scan tasks belong to the library,
             # not a single book. Finish them with the final book batch.
-            self._db.execute(delete(LibraryImportTask).where(
-                LibraryImportTask.library_id == library_id,
-            ).execution_options(synchronize_session=False))
-            self._db.execute(delete(Library).where(
-                Library.id == library_id, Library.deletion_requested_at.is_not(None),
-            ))
+            self._db.execute(
+                delete(LibraryImportTask)
+                .where(
+                    LibraryImportTask.library_id == library_id,
+                )
+                .execution_options(synchronize_session=False)
+            )
+            self._db.execute(
+                delete(Library).where(
+                    Library.id == library_id,
+                    Library.deletion_requested_at.is_not(None),
+                )
+            )
         return True

@@ -259,9 +259,7 @@ def test_health_external_checks_run_without_a_checked_out_read_session(
 
 def test_log_retention_can_be_updated_from_system_settings(client):
     _setup_admin(client)
-    response = client.put(
-        "/api/system/log-settings", json={"retentionDays": 2}
-    )
+    response = client.put("/api/system/log-settings", json={"retentionDays": 2})
     assert response.status_code == 200
     assert response.json()["data"]["storage"]["retentionDays"] == 2
     assert response.json()["data"]["storage"]["minimumLevel"] == "error"

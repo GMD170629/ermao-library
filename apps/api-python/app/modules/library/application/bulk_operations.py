@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal, Protocol, TypeVar
+from typing import Literal, Protocol
 
 from app.contracts.mutation_receipt import MutationReceipt
 from app.core.authorization import AuthorizationContext
@@ -151,7 +152,9 @@ class BulkBookOperationPort(Protocol):
         now: datetime,
     ) -> BulkBookOperationResult: ...
 
-    def begin_book_shelf_edit(self, command: BookShelfChanges, now: datetime) -> None: ...
+    def begin_book_shelf_edit(
+        self, command: BookShelfChanges, now: datetime
+    ) -> None: ...
 
     def update_reading_status(
         self, command: BulkReadingStatusCommand
@@ -204,17 +207,11 @@ def _validate_selection(
         raise BulkBookAccessError
 
 
-_Result = TypeVar("_Result")
-
-
-def _execute(
-    unit_of_work: BulkBookOperationUnitOfWork,
-    callback: Callable[[], _Result],
-) -> _Result:
+@contextmanager
+def _bulk_transaction(unit_of_work: BulkBookOperationUnitOfWork) -> Iterator[None]:
     try:
-        result = callback()
+        yield
         unit_of_work.commit()
-        return result
     except Exception as _caught_error:
         capture_exception(_caught_error)
         unit_of_work.rollback()
@@ -279,10 +276,8 @@ class ExecuteBulkFindReplace:
 
     def execute(self, command: BulkFindReplaceCommand) -> BulkBookOperationResult:
         PreviewBulkFindReplace(self._port).execute(command)
-        return _execute(
-            self._unit_of_work,
-            lambda: self._port.apply_find_replace(command),
-        )
+        with _bulk_transaction(self._unit_of_work):
+            return self._port.apply_find_replace(command)
 
 
 class ExecuteBulkShelfMembership:
@@ -297,7 +292,9 @@ class ExecuteBulkShelfMembership:
         self._memberships = memberships
 
     def _require_static_shelves(self, user_id: str, shelf_ids: tuple[str, ...]) -> None:
-        if not self._memberships.owns_static_shelves(user_id=user_id, shelf_ids=shelf_ids):
+        if not self._memberships.owns_static_shelves(
+            user_id=user_id, shelf_ids=shelf_ids
+        ):
             raise InvalidBulkBookOperationError("STATIC_SHELF_REQUIRED")
 
     def for_book(self, changes: BookShelfChanges) -> int:
@@ -346,7 +343,7 @@ class ExecuteBulkShelfMembership:
         if not command.shelf_id:
             raise InvalidBulkBookOperationError("SHELF_REQUIRED")
 
-        def save() -> BulkBookOperationResult:
+        with _bulk_transaction(self._unit_of_work):
             self._require_static_shelves(command.context.user_id, (command.shelf_id,))
             existing = self._memberships.existing_book_ids(
                 shelf_id=command.shelf_id, book_ids=command.book_ids
@@ -356,7 +353,9 @@ class ExecuteBulkShelfMembership:
                 linked = set(existing)
                 updated = self._memberships.add_books(
                     shelf_id=command.shelf_id,
-                    book_ids=tuple(book_id for book_id in command.book_ids if book_id not in linked),
+                    book_ids=tuple(
+                        book_id for book_id in command.book_ids if book_id not in linked
+                    ),
                     now=now,
                 )
             else:
@@ -370,8 +369,6 @@ class ExecuteBulkShelfMembership:
                 receipt.complete(result)
             return result
 
-        return _execute(self._unit_of_work, save)
-
 
 class ExecuteBulkReadingStatus:
     def __init__(
@@ -384,10 +381,8 @@ class ExecuteBulkReadingStatus:
         _validate_selection(
             self._port, context=command.context, book_ids=command.book_ids
         )
-        return _execute(
-            self._unit_of_work,
-            lambda: self._port.update_reading_status(command),
-        )
+        with _bulk_transaction(self._unit_of_work):
+            return self._port.update_reading_status(command)
 
 
 class ExecuteBulkCovers:

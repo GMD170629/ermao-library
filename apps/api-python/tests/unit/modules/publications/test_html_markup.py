@@ -161,7 +161,9 @@ def test_html_rejects_empty_or_undecodable_input(content: bytes) -> None:
 
 
 def test_html_source_size_does_not_consume_entity_expansion_budget(monkeypatch) -> None:
-    monkeypatch.setattr("app.modules.publications.infrastructure.locator_dom.MAXIMUM_MARKUP_BYTES", 4)
+    monkeypatch.setattr(
+        "app.modules.publications.infrastructure.locator_dom.MAXIMUM_MARKUP_BYTES", 4
+    )
     result = sanitize_markup_resource(b"<p>Ordinary readable text</p>", syntax="html")
     assert b"Ordinary readable text" in result
 
@@ -516,7 +518,9 @@ def test_html_attribute_serialization_has_no_document_size_cap(budget: int) -> N
     from app.modules.publications.infrastructure.xml_policy import prepare_xml
 
     source = b"<p a=&amp;>Readable</p>"
-    projection = prepare_xml(source, expansion_limit_bytes=budget, prepare_markup=prepare_html_markup)
+    projection = prepare_xml(
+        source, expansion_limit_bytes=budget, prepare_markup=prepare_html_markup
+    )
     assert "Readable" in projection.parser_source
     assert 'a="' in projection.parser_source
 

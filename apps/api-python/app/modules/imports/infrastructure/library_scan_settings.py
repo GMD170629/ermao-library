@@ -58,7 +58,11 @@ class SqlAlchemyLibraryScanSettingsRepository(LibraryScanSettingsRepositoryPort)
             )
         except ValueError as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.library_scan_settings.load.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.imports.infrastructure.library_scan_settings.load.failed",
+                error,
+            )
             return LibraryScanSettings(watch_enabled=watch_enabled)
 
     @staticmethod

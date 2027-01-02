@@ -190,6 +190,7 @@ class _ReadableArchive:
         import io
 
         from PIL import Image
+
         output = io.BytesIO()
         Image.new("RGB", (1, 1)).save(output, format="PNG")
         return output.getvalue()

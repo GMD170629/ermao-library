@@ -63,7 +63,11 @@ def read_optional_file(path: Path) -> bytes | None:
         return None
     except OSError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "infrastructure.bounded_inspection.read_optional_file.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "infrastructure.bounded_inspection.read_optional_file.failed",
+            error,
+        )
         return None
 
 

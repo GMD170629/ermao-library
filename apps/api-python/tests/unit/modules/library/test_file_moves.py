@@ -342,7 +342,9 @@ def test_file_move_planning_releases_read_transaction_before_file_inspection(tmp
         def source(self, node_id, library_ids):
             nonlocal active
             active = True
-            return MoveSource(node_id, "library", "source.epub", tmp_path, "r1", ("book",))
+            return MoveSource(
+                node_id, "library", "source.epub", tmp_path, "r1", ("book",)
+            )
 
         def destination(self, source, request, library_ids):
             assert active

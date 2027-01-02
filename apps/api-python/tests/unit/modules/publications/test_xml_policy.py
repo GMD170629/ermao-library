@@ -269,7 +269,9 @@ def test_literal_source_has_no_document_size_cap(budget: int) -> None:
     def prepare(session: MarkupPreparationSession) -> None:
         session.literal(MarkupSourceRange(len("<xmp>"), session.source.index("</xmp>")))
 
-    projection = prepare_xml(content, expansion_limit_bytes=budget, prepare_markup=prepare)
+    projection = prepare_xml(
+        content, expansion_limit_bytes=budget, prepare_markup=prepare
+    )
     assert projection.parser_source.encode() == content
 
 

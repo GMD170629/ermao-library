@@ -39,6 +39,8 @@ _DIAGNOSTIC_ATTR = "_ermao_diagnostic_snapshot"
 
 _session_factory: SessionFactory | None = None
 _hooks_installed = False
+
+
 @dataclass
 class _PendingDiagnostics:
     items: list[DiagnosticSnapshot] = field(default_factory=list)
@@ -455,9 +457,22 @@ def emergency_diagnostic(event: str, error: BaseException) -> None:
             f"{_qualified_type(current)}: {_safe_message(current, report_formatting_failure=False)}\n"
         )
         for attribute in (
-            "statement", "params", "cmd", "stdout", "stderr", "__notes__",
-            "errno", "winerror", "filename", "filename2", "sqlite_errorcode",
-            "sqlite_errorname", "returncode", "status", "status_code", "code",
+            "statement",
+            "params",
+            "cmd",
+            "stdout",
+            "stderr",
+            "__notes__",
+            "errno",
+            "winerror",
+            "filename",
+            "filename2",
+            "sqlite_errorcode",
+            "sqlite_errorname",
+            "returncode",
+            "status",
+            "status_code",
+            "code",
         ):
             try:
                 value = getattr(current, attribute, None)
@@ -560,9 +575,17 @@ def _build_snapshot(
     try:
         log_text = _format_log_text(diagnostics)
         logger.log(
-            {"debug": logging.DEBUG, "info": logging.INFO, "warning": logging.WARNING, "error": logging.ERROR}.get(level, logging.ERROR),
+            {
+                "debug": logging.DEBUG,
+                "info": logging.INFO,
+                "warning": logging.WARNING,
+                "error": logging.ERROR,
+            }.get(level, logging.ERROR),
             log_text,
-            extra={"database_operations": diagnostics.get("databaseOperations", []), "unified_diagnostic": True},
+            extra={
+                "database_operations": diagnostics.get("databaseOperations", []),
+                "unified_diagnostic": True,
+            },
         )
     except Exception as logging_error:  # noqa: BLE001 - independent stderr fallback
         emergency_diagnostic(event, error)
@@ -736,15 +759,21 @@ def persist_exception_diagnostic(
         from app.modules.system.infrastructure.log_files import append_log_event
 
         prepared = prepare_system_event(
-            event_id=snapshot.diagnostic_id, level=snapshot.level,
-            source=snapshot.source, action=snapshot.action,
-            actor_type=snapshot.actor_type, actor_id=snapshot.actor_id,
-            message=snapshot.message, metadata=snapshot.metadata,
+            event_id=snapshot.diagnostic_id,
+            level=snapshot.level,
+            source=snapshot.source,
+            action=snapshot.action,
+            actor_type=snapshot.actor_type,
+            actor_id=snapshot.actor_id,
+            message=snapshot.message,
+            metadata=snapshot.metadata,
         )
         snapshot.persisted = append_log_event(event_record(prepared))
         return snapshot.persisted
     except Exception as persistence_error:  # noqa: BLE001 - preserve the original failure
-        _storage_failure("exception_diagnostics.persist_failed", persistence_error, snapshot)
+        _storage_failure(
+            "exception_diagnostics.persist_failed", persistence_error, snapshot
+        )
         return False
     finally:
         _persisting.reset(token)
@@ -778,7 +807,9 @@ def record_exception(
     return snapshot.diagnostic_id
 
 
-def capture_exception(error: BaseException, *, level: str | None = None, persist: bool = True) -> None:
+def capture_exception(
+    error: BaseException, *, level: str | None = None, persist: bool = True
+) -> None:
     """Observe a local catch without changing its return, raise or cleanup behavior.
 
     Capture every path; configured severity decides whether to save the record.
@@ -791,9 +822,22 @@ def capture_exception(error: BaseException, *, level: str | None = None, persist
             return
         logger = logging.getLogger("ermao.exceptions")
         observed_level = level or (
-            "debug" if isinstance(error, (BlockingIOError, AsyncCancelledError, FutureCancelledError, StopIteration, StopAsyncIteration)) else "error"
+            "debug"
+            if isinstance(
+                error,
+                (
+                    BlockingIOError,
+                    AsyncCancelledError,
+                    FutureCancelledError,
+                    StopIteration,
+                    StopAsyncIteration,
+                ),
+            )
+            else "error"
         )
-        snapshot = prepare_exception_diagnostic(logger, "exception.caught", error, level=observed_level)
+        snapshot = prepare_exception_diagnostic(
+            logger, "exception.caught", error, level=observed_level
+        )
         if persist:
             persist_exception_diagnostic(logger, snapshot)
     except BaseException as recording_error:  # noqa: BLE001 - diagnostic failure must not replace the observed exception

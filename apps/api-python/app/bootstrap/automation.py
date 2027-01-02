@@ -300,7 +300,9 @@ def build_automation_operation_manager(db: Session) -> ManageAutomationOperation
         ),
         db,
         now_timestamp_ms,
-        RuntimeFailureDiagnostics(logging.getLogger(__name__), "automation", lambda: Session(db.get_bind())),
+        RuntimeFailureDiagnostics(
+            logging.getLogger(__name__), "automation", lambda: Session(db.get_bind())
+        ),
     )
 
 

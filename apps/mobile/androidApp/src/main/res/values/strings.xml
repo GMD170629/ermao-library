@@ -450,7 +450,6 @@
     <string name="reader_advanced_settings">Advanced settings</string>
     <string name="reader_done">Done</string>
     <string name="reader_contents_title">Table of contents</string>
-    <string name="reader_chapter_heading">Chapters</string>
     <string name="reader_comic_toc_detail">Page %1$d of %2$d</string>
     <plurals name="reader_pdf_page_count_detail">
         <item quantity="one">%1$d of %2$d page</item>

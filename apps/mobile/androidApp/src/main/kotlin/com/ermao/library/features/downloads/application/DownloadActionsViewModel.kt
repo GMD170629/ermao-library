@@ -174,7 +174,7 @@ class DownloadActionsViewModel(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                android.util.Log.w("OfflineLibrary", "Unable to schedule download", error)
+                LOGGER.log(java.util.logging.Level.WARNING, "Unable to schedule download", error)
             }
         }
     }

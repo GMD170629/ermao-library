@@ -95,7 +95,9 @@ class SourceScanCancelledError(SourceScanStartUnavailableError):
 def _only_template_changed(previous: str | None, current: str | None) -> bool:
     # The base hash includes sidecars and source order, the suffix only naming.
     return bool(
-        previous and current and previous != current
+        previous
+        and current
+        and previous != current
         and previous.partition(":")[0] == current.partition(":")[0]
     )
 
@@ -140,15 +142,20 @@ class ScanLibrarySourceTree:
         self._queue.begin_discovery(task_id or uuid4().hex)
         try:
             return self._execute_library(
-                library_id, task_id=task_id,
+                library_id,
+                task_id=task_id,
                 missing_entry_policy=missing_entry_policy,
-                scan_scopes=scan_scopes, after_batch=after_batch,
+                scan_scopes=scan_scopes,
+                after_batch=after_batch,
             )
         finally:
             self._queue.end_discovery()
 
     def _execute_library(
-        self, library_id: str, *, task_id: str | None,
+        self,
+        library_id: str,
+        *,
+        task_id: str | None,
         missing_entry_policy: MissingEntryPolicy,
         scan_scopes: tuple[ScanScope, ...] | None,
         after_batch: Callable[[], None] | None,
@@ -209,14 +216,19 @@ class ScanLibrarySourceTree:
         self._queue.begin_discovery(task_id or uuid4().hex)
         try:
             return self._execute_source(
-                source_node_id, task_id=task_id,
-                missing_entry_policy=missing_entry_policy, after_batch=after_batch,
+                source_node_id,
+                task_id=task_id,
+                missing_entry_policy=missing_entry_policy,
+                after_batch=after_batch,
             )
         finally:
             self._queue.end_discovery()
 
     def _execute_source(
-        self, source_node_id: str, *, task_id: str | None,
+        self,
+        source_node_id: str,
+        *,
+        task_id: str | None,
         missing_entry_policy: MissingEntryPolicy,
         after_batch: Callable[[], None] | None,
     ) -> ScanLibrarySourceTreeResult:
@@ -407,7 +419,11 @@ class ScanLibrarySourceTree:
                 SourceNodePhysicalKind.REGULAR_FILE,
             ):
                 continue
-            if relative and node is not None and node.physical_kind is SourceNodePhysicalKind.DIRECTORY:
+            if (
+                relative
+                and node is not None
+                and node.physical_kind is SourceNodePhysicalKind.DIRECTORY
+            ):
                 self._uow.release_before_io()
                 absolute = self._filesystem.resolve_under_root(
                     config.root_path, relative
@@ -611,7 +627,8 @@ class ScanLibrarySourceTree:
         # Names affect the metadata context, never source identity or file bytes.
         template_suffix = (
             ":" + hashlib.sha256(config.filename_template.encode()).hexdigest()
-            if config.filename_template else ""
+            if config.filename_template
+            else ""
         )
         owner_anchors = (
             {initial_owner.id: initial_anchor.relative_path}
@@ -724,23 +741,27 @@ class ScanLibrarySourceTree:
                     )
                     observation_batches = active_stream
                 # Includes non-asset sidecars without making them SourceNodes or resources.
-                context_version = hashlib.sha256(
-                    json.dumps(
-                        [
-                            config.metadata_priority,
-                            config.ignore_hidden,
-                            config.ignore_patterns,
-                            config.global_ignore_patterns,
-                            self._filesystem.metadata_input_observations(
-                                absolute, directory=True
-                            )
-                            if owner is not None and owner.source_node_id == parent_id
-                            else (),
-                            sidecar_observations,
-                        ],
-                        sort_keys=True,
-                    ).encode()
-                ).hexdigest() + template_suffix
+                context_version = (
+                    hashlib.sha256(
+                        json.dumps(
+                            [
+                                config.metadata_priority,
+                                config.ignore_hidden,
+                                config.ignore_patterns,
+                                config.global_ignore_patterns,
+                                self._filesystem.metadata_input_observations(
+                                    absolute, directory=True
+                                )
+                                if owner is not None
+                                and owner.source_node_id == parent_id
+                                else (),
+                                sidecar_observations,
+                            ],
+                            sort_keys=True,
+                        ).encode()
+                    ).hexdigest()
+                    + template_suffix
+                )
                 # Only the anchor owns directory metadata; child listings still contribute
                 # member changes through the same durable resource task.
                 owner_refresh_requested = False
@@ -768,7 +789,8 @@ class ScanLibrarySourceTree:
                             resource_id=owner.id,
                             source_node_id=owner.source_node_id,
                             changed=changed,
-                            filename_only=not missing_cover and _only_template_changed(
+                            filename_only=not missing_cover
+                            and _only_template_changed(
                                 owner.scan_context_version, context_version
                             ),
                         )
@@ -820,7 +842,8 @@ class ScanLibrarySourceTree:
                                             ),
                                         ]
                                     ).encode()
-                                ).hexdigest() + template_suffix
+                                ).hexdigest()
+                                + template_suffix
                                 for entry in batch
                                 if entry.physical_kind
                                 is SourceNodePhysicalKind.REGULAR_FILE
@@ -849,7 +872,10 @@ class ScanLibrarySourceTree:
                                     )
                                     continue
                                 inserted += int(created)
-                                if entry.physical_kind is SourceNodePhysicalKind.DIRECTORY:
+                                if (
+                                    entry.physical_kind
+                                    is SourceNodePhysicalKind.DIRECTORY
+                                ):
                                     if (
                                         resource_root_folder_creates_empty_book_on_discovery(
                                             config.organization_mode,
@@ -894,15 +920,17 @@ class ScanLibrarySourceTree:
                                             covered_ids.append(node.id)
                                         affected |= changed
                                     else:
-                                        created_r, enqueued = self._process_regular_file(
-                                            config,
-                                            node.id,
-                                            entry.relative_path,
-                                            observation_changed=changed,
-                                            owner_known=True,
-                                            context_version=file_contexts[
-                                                entry.relative_path.value
-                                            ],
+                                        created_r, enqueued = (
+                                            self._process_regular_file(
+                                                config,
+                                                node.id,
+                                                entry.relative_path,
+                                                observation_changed=changed,
+                                                owner_known=True,
+                                                context_version=file_contexts[
+                                                    entry.relative_path.value
+                                                ],
+                                            )
                                         )
                                         resources_created += created_r
                                         tasks_enqueued += enqueued

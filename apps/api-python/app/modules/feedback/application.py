@@ -30,19 +30,26 @@ class FeedbackDiagnosticsPort(Protocol):
     def event_bundle(self, event_id: str) -> list[dict[str, object]]: ...
 
 
-
 def _safe(value: object, limit: int = 500) -> str:
     if value is None:
         return ""
     sanitized = diagnostic_text(value)
-    sanitized = re.sub(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])", "[ip-redacted]", sanitized)
-    sanitized = re.sub(r"(?<![\w:])(?:[0-9a-fA-F]{1,4}:){2,}[0-9a-fA-F]{0,4}(?![\w:])", "[ip-redacted]", sanitized)
+    sanitized = re.sub(
+        r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])", "[ip-redacted]", sanitized
+    )
+    sanitized = re.sub(
+        r"(?<![\w:])(?:[0-9a-fA-F]{1,4}:){2,}[0-9a-fA-F]{0,4}(?![\w:])",
+        "[ip-redacted]",
+        sanitized,
+    )
     return sanitized[:limit]
 
 
-
-
-def prepare_preview(context: FeedbackContext, diagnostics_reader: FeedbackDiagnosticsPort, draft: FeedbackDraft) -> FeedbackPreview:
+def prepare_preview(
+    context: FeedbackContext,
+    diagnostics_reader: FeedbackDiagnosticsPort,
+    draft: FeedbackDraft,
+) -> FeedbackPreview:
     diagnostics: dict[str, object] = {}
     if draft.include_environment:
         client = draft.client_environment
@@ -55,13 +62,17 @@ def prepare_preview(context: FeedbackContext, diagnostics_reader: FeedbackDiagno
         }
         diagnostics["environment"] = {
             "appVersion": context.app_version,
-            "installationMethod": installation_labels[draft.installation_method][0 if client.locale == "zh-CN" else 1],
+            "installationMethod": installation_labels[draft.installation_method][
+                0 if client.locale == "zh-CN" else 1
+            ],
             **client.model_dump(mode="json", by_alias=True),
             "userAgent": _safe(client.user_agent, 2048),
             "platform": _safe(client.platform, 200),
         }
     if draft.event_id:
-        if draft.kind != "issue" or not (context.role == "admin" or context.can_manage_system):
+        if draft.kind != "issue" or not (
+            context.role == "admin" or context.can_manage_system
+        ):
             raise FeedbackAccessError()
         events = diagnostics_reader.event_bundle(draft.event_id)
         if not events:
@@ -69,19 +80,27 @@ def prepare_preview(context: FeedbackContext, diagnostics_reader: FeedbackDiagno
         log_events: list[dict[str, object]] = []
         for event in events:
             metadata = event.get("metadata")
-            details = metadata.get("diagnostics") if isinstance(metadata, dict) else None
+            details = (
+                metadata.get("diagnostics") if isinstance(metadata, dict) else None
+            )
             detail = details if isinstance(details, dict) else {}
             created_at = event.get("createdAt")
-            log_events.append({
-                "id": str(event["id"]),
-                "level": str(event.get("level") or ""),
-                "source": str(event.get("source") or ""),
-                "message": str(event.get("message") or ""),
-                "createdAt": timestamp_ms_to_iso(created_at) if isinstance(created_at, datetime) else _safe(created_at, 40),
-                "exceptionType": str(detail.get("exceptionType") or ""),
-                "diagnosticMessage": str(detail.get("message") or ""),
-                "traceback": str(detail.get("traceback") or "") if event["id"] == draft.event_id else "",
-            })
+            log_events.append(
+                {
+                    "id": str(event["id"]),
+                    "level": str(event.get("level") or ""),
+                    "source": str(event.get("source") or ""),
+                    "message": str(event.get("message") or ""),
+                    "createdAt": timestamp_ms_to_iso(created_at)
+                    if isinstance(created_at, datetime)
+                    else _safe(created_at, 40),
+                    "exceptionType": str(detail.get("exceptionType") or ""),
+                    "diagnosticMessage": str(detail.get("message") or ""),
+                    "traceback": str(detail.get("traceback") or "")
+                    if event["id"] == draft.event_id
+                    else "",
+                }
+            )
         diagnostics["log"] = {
             "selectedEventId": draft.event_id,
             "events": log_events,

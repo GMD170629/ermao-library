@@ -41,40 +41,74 @@ class SqlAlchemyCatalogShelfQueries:
         self._smart_book_ids = smart_book_ids
 
     def list_navigation(self, *, user_id: str) -> tuple[ShelfNavigationItem, ...]:
-        rows = self._db.execute(select(Shelf.id, Shelf.name, Shelf.kind).where(
-            Shelf.owner_user_id == user_id,
-        ).order_by(*_NAVIGATION_ORDER)).all()
+        rows = self._db.execute(
+            select(Shelf.id, Shelf.name, Shelf.kind)
+            .where(
+                Shelf.owner_user_id == user_id,
+            )
+            .order_by(*_NAVIGATION_ORDER)
+        ).all()
         if not rows:
             return ()
         memberships = self._collection_ids(user_id, [row.id for row in rows])
-        return tuple(ShelfNavigationItem(
-            id=row.id, name=row.name, kind=str(row.kind or "STATIC").upper(),
-            collection_ids=tuple(memberships.get(row.id, ())),
-        ) for row in rows)
+        return tuple(
+            ShelfNavigationItem(
+                id=row.id,
+                name=row.name,
+                kind=str(row.kind or "STATIC").upper(),
+                collection_ids=tuple(memberships.get(row.id, ())),
+            )
+            for row in rows
+        )
 
-    def _collection_ids(self, user_id: str, shelf_ids: list[str]) -> dict[str, list[str]]:
+    def _collection_ids(
+        self, user_id: str, shelf_ids: list[str]
+    ) -> dict[str, list[str]]:
         collection = aliased(Shelf)
         memberships: dict[str, list[str]] = {}
-        for shelf_id, collection_id in self._db.execute(select(
-            ShelfCollectionMembership.shelf_id, ShelfCollectionMembership.collection_id,
-        ).join(collection, collection.id == ShelfCollectionMembership.collection_id).where(
-            ShelfCollectionMembership.shelf_id.in_(shelf_ids),
-            collection.owner_user_id == user_id,
-        ).order_by(ShelfCollectionMembership.created_at, ShelfCollectionMembership.collection_id)):
+        for shelf_id, collection_id in self._db.execute(
+            select(
+                ShelfCollectionMembership.shelf_id,
+                ShelfCollectionMembership.collection_id,
+            )
+            .join(collection, collection.id == ShelfCollectionMembership.collection_id)
+            .where(
+                ShelfCollectionMembership.shelf_id.in_(shelf_ids),
+                collection.owner_user_id == user_id,
+            )
+            .order_by(
+                ShelfCollectionMembership.created_at,
+                ShelfCollectionMembership.collection_id,
+            )
+        ):
             memberships.setdefault(shelf_id, []).append(collection_id)
         return memberships
 
-    def mobile_headers(self, user_id: str) -> list[tuple[ShelfNavigationItem, str | None, str]]:
+    def mobile_headers(
+        self, user_id: str
+    ) -> list[tuple[ShelfNavigationItem, str | None, str]]:
         rows = self._db.execute(
-            select(Shelf.id, Shelf.name, Shelf.kind, Shelf.description, Shelf.rules_json)
+            select(
+                Shelf.id, Shelf.name, Shelf.kind, Shelf.description, Shelf.rules_json
+            )
             .where(Shelf.owner_user_id == user_id)
             .order_by(*_NAVIGATION_ORDER)
         ).all()
-        collections = self._collection_ids(user_id, [row.id for row in rows]) if rows else {}
+        collections = (
+            self._collection_ids(user_id, [row.id for row in rows]) if rows else {}
+        )
         return [
-            (ShelfNavigationItem(
-                row.id, row.name, row.kind.upper(), tuple(collections.get(row.id, ())),
-            ), row.description, row.rules_json) for row in rows
+            (
+                ShelfNavigationItem(
+                    row.id,
+                    row.name,
+                    row.kind.upper(),
+                    tuple(collections.get(row.id, ())),
+                ),
+                row.description,
+                row.rules_json,
+            )
+            for row in rows
         ]
 
     def editable_memberships(
@@ -91,7 +125,9 @@ class SqlAlchemyCatalogShelfQueries:
             )
             .outerjoin(
                 ShelfBook,
-                and_(ShelfBook.shelf_id == Shelf.id, ShelfBook.book_id == LibraryBook.id),
+                and_(
+                    ShelfBook.shelf_id == Shelf.id, ShelfBook.book_id == LibraryBook.id
+                ),
             )
             .where(LibraryBook.id == book_id, book_visibility_predicate(context))
             .order_by(*_NAVIGATION_ORDER)
@@ -136,7 +172,8 @@ class SqlAlchemyCatalogShelfQueries:
                 name=shelf.name,
                 description=shelf.description,
                 updated_at=shelf.updated_at,
-                kind=shelf.kind, rules_json=shelf.rules_json or "{}",
+                kind=shelf.kind,
+                rules_json=shelf.rules_json or "{}",
             )
             for shelf in rows
         )
@@ -175,7 +212,11 @@ class SqlAlchemyCatalogShelfQueries:
                 )
             except (TypeError, ValueError, json.JSONDecodeError) as error:
                 capture_exception(error, persist=False)
-                record_exception(logging.getLogger(__name__), "modules.shelf.infrastructure.catalog.list_shelf_book_ids.failed", error)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "modules.shelf.infrastructure.catalog.list_shelf_book_ids.failed",
+                    error,
+                )
                 book_ids = []
             # Smart rules resolve for the user, while a caller may carry a
             # narrower resource grant. Apply that scope before counts/pagination.
@@ -198,7 +239,8 @@ class SqlAlchemyCatalogShelfQueries:
                 name=shelf.name,
                 description=shelf.description,
                 updated_at=shelf.updated_at,
-                kind=shelf.kind, rules_json=shelf.rules_json or "{}",
+                kind=shelf.kind,
+                rules_json=shelf.rules_json or "{}",
             )
             return CatalogShelfBookPage(
                 shelf=catalog_shelf,
@@ -235,7 +277,8 @@ class SqlAlchemyCatalogShelfQueries:
             name=shelf.name,
             description=shelf.description,
             updated_at=shelf.updated_at,
-                kind=shelf.kind, rules_json=shelf.rules_json or "{}",
+            kind=shelf.kind,
+            rules_json=shelf.rules_json or "{}",
         )
         return CatalogShelfBookPage(
             shelf=catalog_shelf,

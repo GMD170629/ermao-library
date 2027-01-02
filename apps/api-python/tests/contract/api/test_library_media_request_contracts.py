@@ -73,21 +73,45 @@ def test_missing_request_body_is_a_validation_error(
     assert response.status_code == expected_status, (method, path, response.text)
 
 
-@pytest.mark.parametrize("body", [None, {"confirmation": "old title"}, {"confirmation": ""}])
-@pytest.mark.parametrize("role, expected", [("admin", 404), ("member", 403), (None, 401)])
+@pytest.mark.parametrize(
+    "body", [None, {"confirmation": "old title"}, {"confirmation": ""}]
+)
+@pytest.mark.parametrize(
+    "role, expected", [("admin", 404), ("member", 403), (None, 401)]
+)
 def test_resource_delete_accepts_no_body_and_legacy_body_without_bypassing_access(
     client, db_session, body, role, expected
 ) -> None:
     if role is not None:
-        db_session.add(User(id="delete-contract", account="delete-contract@example.com",
-                            name="Delete contract", password_hash=hash_password("starshipnas"), role=role))
+        db_session.add(
+            User(
+                id="delete-contract",
+                account="delete-contract@example.com",
+                name="Delete contract",
+                password_hash=hash_password("starshipnas"),
+                role=role,
+            )
+        )
         db_session.commit()
-        assert client.post("/api/auth/login", json={"account": "delete-contract@example.com", "password": "starshipnas"}).status_code == 200
+        assert (
+            client.post(
+                "/api/auth/login",
+                json={
+                    "account": "delete-contract@example.com",
+                    "password": "starshipnas",
+                },
+            ).status_code
+            == 200
+        )
     kwargs = {} if body is None else {"json": body}
-    response = client.request("DELETE", "/api/books/book-id/resources/resource-id/source", **kwargs)
+    response = client.request(
+        "DELETE", "/api/books/book-id/resources/resource-id/source", **kwargs
+    )
     assert response.status_code == expected, response.text
 
 
 def test_resource_delete_no_longer_requires_request_body() -> None:
-    operation = create_app().openapi()["paths"]["/api/books/{book_id}/resources/{resource_id}/source"]["delete"]
+    operation = create_app().openapi()["paths"][
+        "/api/books/{book_id}/resources/{resource_id}/source"
+    ]["delete"]
     assert "requestBody" not in operation

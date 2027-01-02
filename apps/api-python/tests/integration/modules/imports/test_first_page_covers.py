@@ -102,7 +102,9 @@ def test_directory_cover_candidates_yield_after_bounded_page(library, monkeypatc
     monkeypatch.setattr(extractor, "extract", extract)
     worker = build_readable_resource_worker(pipeline)
     assert worker.process_once() == "book"
-    task = db.scalar(select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK"))
+    task = db.scalar(
+        select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
+    )
     assert task is not None and task.state == "SUCCEEDED"
     resource = db.scalar(select(LibraryReadableResource))
     assert len(visited) == 17
@@ -359,11 +361,14 @@ def test_fallback_publication_preserves_previous_cover_on_cancel_failure_or_prot
     assert next_task_id != task_id
     task_id = next_task_id
     result = build_readable_resource_worker(pipeline).process_once()
-    assert result == {
-        "cancelled": "cancelled",
-        "failed": "failed",
-        "protected": "book",
-    }[outcome]
+    assert (
+        result
+        == {
+            "cancelled": "cancelled",
+            "failed": "failed",
+            "protected": "book",
+        }[outcome]
+    )
     db.expire_all()
     assert db.get(LibraryReadableResourceMetadata, resource_id).cover_path == previous
     assert (settings.resolved_storage_root / previous).read_bytes() == previous_content
@@ -500,10 +505,15 @@ def test_import_phase_counts_and_finalization_rollback(
             assert db.scalar(select(LibraryReadableResourceMetadata)) is None
             # Published digest files survive rollback because committed records
             # may share them; temporary files must always be discarded.
-            retained = list((settings.resolved_storage_root / "covers" / "resources").iterdir())
+            retained = list(
+                (settings.resolved_storage_root / "covers" / "resources").iterdir()
+            )
             assert len(retained) == (1 if kind == "PDF" else 0)
             assert all(path.suffix != ".part" for path in retained)
-            from app.modules.imports.application.readable_resource.continue_import import ContinueImportTask
+            from app.modules.imports.application.readable_resource.continue_import import (
+                ContinueImportTask,
+            )
+
             retried = pipeline.continue_import.execute(ContinueImportTask(task_id))
             assert retried.task_id != task_id
             tasks[filenames[0]] = retried.task_id
@@ -607,7 +617,6 @@ def test_thousand_images_batch_import_and_incremental_reuse(
     library, monkeypatch, image_count, interrupt_after_three
 ):
     from collections import Counter
-    from datetime import UTC, datetime
     from time import perf_counter
 
     from sqlalchemy import event
@@ -723,9 +732,7 @@ def test_thousand_images_batch_import_and_incremental_reuse(
         assert (
             db.scalars(
                 select(LibraryImportTask).where(
-                    LibraryImportTask.kind.in_(
-                        ("IMPORT_ASSET", "IMPORT_RESOURCE")
-                    )
+                    LibraryImportTask.kind.in_(("IMPORT_ASSET", "IMPORT_RESOURCE"))
                 )
             ).all()
             == []
@@ -947,7 +954,6 @@ def test_thousand_images_batch_import_and_incremental_reuse(
 
 
 def test_image_finalization_rollback_reuses_committed_pages(library, monkeypatch):
-    from datetime import UTC, datetime
 
     from app.models import LibraryResourceAsset
     from app.modules.imports.application.readable_resource.continue_import import (
@@ -994,14 +1000,16 @@ def test_image_finalization_rollback_reuses_committed_pages(library, monkeypatch
     assert worker.process_once() == "book"
     assert {a.id for a in db.scalars(select(LibraryResourceAsset))} == ids
     assert db.scalar(select(LibraryReadableResourceMetadata)).page_count == 3
-    assert len(list((settings.resolved_storage_root / "covers" / "resources").iterdir())) == 1
+    assert (
+        len(list((settings.resolved_storage_root / "covers" / "resources").iterdir()))
+        == 1
+    )
 
 
 @pytest.mark.parametrize("delete_resource", [False, True])
 def test_image_cancellation_prevents_batch_writeback(
     library, monkeypatch, delete_resource
 ):
-    from datetime import UTC, datetime
 
     from sqlalchemy import delete
 
@@ -1066,7 +1074,9 @@ def test_image_batch_keeps_topology_and_file_type_validation(library, invalid):
     )
 
     repository = SqlAlchemyBookResourceRepository(db)
-    member = repository.page_directory_members(resource_id, after_id=None, limit=128).members[0]
+    member = repository.page_directory_members(
+        resource_id, after_id=None, limit=128
+    ).members[0]
     node_id = member.node.id
     if invalid == "directory":
         node_id = db.get(LibraryImportTask, task_id).source_node_id
@@ -1382,13 +1392,7 @@ def test_audio_resource_batches_reuse_tracks_and_finalize_once(
         tracks * 3000,
     )
     assert (
-        len(
-            list(
-                (settings.resolved_storage_root / "covers/resources").glob(
-                    "*.png"
-                )
-            )
-        )
+        len(list((settings.resolved_storage_root / "covers/resources").glob("*.png")))
         == 1
     )
     if interrupted:
@@ -1598,9 +1602,7 @@ def test_scan_node_batches_and_unchanged_scan(library, monkeypatch, file_count):
         old_tasks = {
             t.id: t.finished_at
             for t in db.scalars(
-                select(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_BOOK"
-                )
+                select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
             )
         }
 
@@ -1626,9 +1628,7 @@ def test_scan_node_batches_and_unchanged_scan(library, monkeypatch, file_count):
         assert old_tasks == {
             t.id: t.finished_at
             for t in db.scalars(
-                select(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_BOOK"
-                )
+                select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
             )
         }
         for page in folder.glob("*.png"):
@@ -1667,9 +1667,7 @@ def test_scan_node_batches_and_unchanged_scan(library, monkeypatch, file_count):
         event.remove(engine, "commit", commit)
 
 
-def test_scan_committed_batch_keeps_independent_book_intent(
-    library, monkeypatch
-):
+def test_scan_committed_batch_keeps_independent_book_intent(library, monkeypatch):
     from collections import Counter
 
     from sqlalchemy import event
@@ -2179,10 +2177,12 @@ def test_unchanged_directory_continue_recovers_failed_resource(
     )
     db.expire_all()
     assert db.get(LibraryImportTask, task_id).state == "FAILED"
-    retry = db.scalar(select(LibraryImportTask).where(
-        LibraryImportTask.kind == "IMPORT_BOOK",
-        LibraryImportTask.state == "QUEUED",
-    ))
+    retry = db.scalar(
+        select(LibraryImportTask).where(
+            LibraryImportTask.kind == "IMPORT_BOOK",
+            LibraryImportTask.state == "QUEUED",
+        )
+    )
     assert retry is not None and retry.id != task_id
     retry_id = retry.id
     assert worker.process_once() == ("failed" if scenario == "permanent" else "book")
@@ -2211,9 +2211,11 @@ def test_unchanged_directory_continue_recovers_failed_resource(
         assert outcome == "book"
     else:
         pytest.fail("resource retry did not terminate")
-    assert set(db.scalars(
-        select(LibraryImportTask.id).where(LibraryImportTask.kind == "IMPORT_BOOK")
-    )) == {task_id, retry_id}
+    assert set(
+        db.scalars(
+            select(LibraryImportTask.id).where(LibraryImportTask.kind == "IMPORT_BOOK")
+        )
+    ) == {task_id, retry_id}
     assert db.get(LibraryReadableResource, resource_id).import_state == "READY"
     assert {a.id for a in db.scalars(select(LibraryResourceAsset))} == asset_ids
     assert chapter_ids <= {

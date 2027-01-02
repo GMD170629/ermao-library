@@ -1,29 +1,43 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 
-import json
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
-from app.modules.system.infrastructure.log_files import log_directory
 from app.modules.system.application.queries import parse_event_date_bounds
 from app.modules.system.infrastructure.events import list_system_events_page
+from app.modules.system.infrastructure.log_files import log_directory
 
 
-def test_system_event_page_streams_files_without_database_queries(db_session: Session) -> None:
+def test_system_event_page_streams_files_without_database_queries(
+    db_session: Session,
+) -> None:
     now = datetime.now(UTC)
     event_count = 100_000
     directory = log_directory() / "api"
     directory.mkdir(parents=True)
-    with (directory / f"{now.astimezone().date()}.jsonl").open("w", encoding="utf-8") as stream:
+    with (directory / f"{now.astimezone().date()}.jsonl").open(
+        "w", encoding="utf-8"
+    ) as stream:
         for index in reversed(range(event_count)):
-            stream.write(json.dumps({
-                "id": f"event-scale-{index:06d}", "level": "warning" if index % 5 == 0 else "info",
-                "source": f"source-{index % 10}", "actorType": "system", "actorId": None,
-                "action": "scale.test", "message": "bounded event query", "metadata": {},
-                "createdAt": (now - timedelta(seconds=index)).isoformat(),
-            }) + "\n")
+            stream.write(
+                json.dumps(
+                    {
+                        "id": f"event-scale-{index:06d}",
+                        "level": "warning" if index % 5 == 0 else "info",
+                        "source": f"source-{index % 10}",
+                        "actorType": "system",
+                        "actorId": None,
+                        "action": "scale.test",
+                        "message": "bounded event query",
+                        "metadata": {},
+                        "createdAt": (now - timedelta(seconds=index)).isoformat(),
+                    }
+                )
+                + "\n"
+            )
     select_count = 0
     select_statements: list[str] = []
 

@@ -50,7 +50,9 @@ def runtime(monkeypatch, tmp_path):
     monkeypatch.setattr(
         worker_main,
         "get_settings",
-        lambda: SimpleNamespace(import_queue_interval_seconds=1, resolved_storage_root=tmp_path / "storage"),
+        lambda: SimpleNamespace(
+            import_queue_interval_seconds=1, resolved_storage_root=tmp_path / "storage"
+        ),
     )
     monkeypatch.setattr(worker_main, "worker_ready_file", lambda: tmp_path / "ready")
     sessions = []
@@ -73,6 +75,7 @@ def runtime(monkeypatch, tmp_path):
     monkeypatch.setattr(worker_main, "build_file_move_worker", lambda db: move_worker)
     processor = Mock()
     processor.process_once.return_value = "idle"
+
     def build_pipeline(db):
         import_sessions.append(db)
         return SimpleNamespace(request_library_scan=None, uow=None)
@@ -125,19 +128,29 @@ def test_failed_import_recovery_leaves_independent_workers_running(runtime):
 
 
 @pytest.mark.parametrize("scan_start_fails", [False, True])
-def test_heartbeat_leaves_recovery_before_long_first_task(runtime, monkeypatch, scan_start_fails):
+def test_heartbeat_leaves_recovery_before_long_first_task(
+    runtime, monkeypatch, scan_start_fails
+):
     heartbeat = Mock()
     monkeypatch.setattr(worker_main, "QueueHeartbeatPump", lambda *a, **kw: heartbeat)
     if scan_start_fails:
         monkeypatch.setattr(
-            worker_main, "LibraryScanCoordinator", Mock(side_effect=RuntimeError("scan startup failed"))
+            worker_main,
+            "LibraryScanCoordinator",
+            Mock(side_effect=RuntimeError("scan startup failed")),
         )
 
     def first_task():
-        statuses = [c.kwargs["status"] for c in heartbeat.pulse.call_args_list if "status" in c.kwargs]
+        statuses = [
+            c.kwargs["status"]
+            for c in heartbeat.pulse.call_args_list
+            if "status" in c.kwargs
+        ]
         assert statuses[0] == "recovering"
         assert statuses[-1] == ("degraded" if scan_start_fails else "running")
-        assert not any(c.kwargs.get("processed") for c in heartbeat.pulse.call_args_list)
+        assert not any(
+            c.kwargs.get("processed") for c in heartbeat.pulse.call_args_list
+        )
         runtime.handlers[signal.SIGTERM](signal.SIGTERM, None)
         return "idle"
 
@@ -151,8 +164,12 @@ def test_failed_recovery_never_reports_running(runtime, monkeypatch):
     monkeypatch.setattr(worker_main, "QueueHeartbeatPump", lambda *a, **kw: heartbeat)
     runtime.processor.startup.side_effect = RuntimeError("recovery failure")
     worker_main.main()
-    assert not any(c.kwargs.get("status") == "running" for c in heartbeat.pulse.call_args_list)
-    assert any(c.kwargs.get("status") == "paused" for c in heartbeat.pulse.call_args_list)
+    assert not any(
+        c.kwargs.get("status") == "running" for c in heartbeat.pulse.call_args_list
+    )
+    assert any(
+        c.kwargs.get("status") == "paused" for c in heartbeat.pulse.call_args_list
+    )
 
 
 def test_transient_recovery_uses_new_context_before_claim(runtime):
@@ -174,9 +191,7 @@ def test_import_retry_classifies_only_sqlite_locks_and_marked_budget_timeouts():
     assert is_retryable_sqlite_operation_error(OperationalError("", {}, busy))
     timeout = sqlite3.OperationalError("interrupted")
     timeout.time_budget_exceeded = True
-    assert is_retryable_sqlite_operation_error(
-        OperationalError("", {}, timeout)
-    )
+    assert is_retryable_sqlite_operation_error(OperationalError("", {}, timeout))
     assert not is_retryable_sqlite_operation_error(
         OperationalError("", {}, sqlite3.OperationalError("interrupted"))
     )
@@ -185,12 +200,18 @@ def test_import_retry_classifies_only_sqlite_locks_and_marked_budget_timeouts():
     )
     fake_budget = RuntimeError("interrupted")
     fake_budget.time_budget_exceeded = True
-    assert not is_retryable_sqlite_operation_error(OperationalError("", {}, fake_budget))
     assert not is_retryable_sqlite_operation_error(
-        OperationalError("", {}, sqlite3.OperationalError("database is locked by corrupt schema"))
+        OperationalError("", {}, fake_budget)
     )
     assert not is_retryable_sqlite_operation_error(
-        OperationalError("", {}, sqlite3.OperationalError("database disk image is malformed"))
+        OperationalError(
+            "", {}, sqlite3.OperationalError("database is locked by corrupt schema")
+        )
+    )
+    assert not is_retryable_sqlite_operation_error(
+        OperationalError(
+            "", {}, sqlite3.OperationalError("database disk image is malformed")
+        )
     )
 
 
@@ -207,11 +228,14 @@ def test_import_loop_recovers_after_marked_sql_budget_timeout(runtime):
 
 
 def test_persistently_unwritable_import_component_pauses_after_bounded_attempts(
-    runtime, monkeypatch,
+    runtime,
+    monkeypatch,
 ):
     original = sqlite3.OperationalError("interrupted")
     original.time_budget_exceeded = True
-    runtime.processor.process_once.side_effect = OperationalError("completion", (), original)
+    runtime.processor.process_once.side_effect = OperationalError(
+        "completion", (), original
+    )
     heartbeat = Mock()
     monkeypatch.setattr(worker_main, "QueueHeartbeatPump", lambda *a, **kw: heartbeat)
     worker_main.main()
@@ -225,10 +249,11 @@ def test_persistently_unwritable_import_component_pauses_after_bounded_attempts(
 
 
 def test_isolated_task_reports_degraded_but_keeps_component_running(
-    runtime, monkeypatch,
+    runtime,
+    monkeypatch,
 ):
-    runtime.processor.process_once.side_effect = (
-        lambda: "isolated" if runtime.processor.process_once.call_count == 1 else "idle"
+    runtime.processor.process_once.side_effect = lambda: (
+        "isolated" if runtime.processor.process_once.call_count == 1 else "idle"
     )
     heartbeat = Mock()
     monkeypatch.setattr(worker_main, "QueueHeartbeatPump", lambda *a, **kw: heartbeat)
@@ -276,8 +301,14 @@ def test_loop_and_rollback_and_diagnostics_failure_do_not_escape(runtime, monkey
     errors = [call.args[2] for call in runtime.diagnostics.call_args_list]
     assert [str(e) for e in errors] == ["original", "rollback"]
     original, original_logger, rollback, rollback_logger = emergency.call_args_list
-    assert [str(call.args[1]) for call in (original, original_logger, rollback, rollback_logger)] == [
-        "original", "diagnostics", "rollback", "diagnostics",
+    assert [
+        str(call.args[1])
+        for call in (original, original_logger, rollback, rollback_logger)
+    ] == [
+        "original",
+        "diagnostics",
+        "rollback",
+        "diagnostics",
     ]
     assert all(not call.kwargs for call in emergency.call_args_list)
     runtime.metadata.shutdown.assert_called_once()

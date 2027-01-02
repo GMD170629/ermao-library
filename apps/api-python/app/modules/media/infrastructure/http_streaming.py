@@ -83,7 +83,11 @@ def _revalidate_regular_file(path: Path | None) -> Path | None:
         resolved = candidate.resolve(strict=True)
     except OSError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.media.infrastructure.http_streaming._revalidate_regular_file.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.media.infrastructure.http_streaming._revalidate_regular_file.failed",
+            error,
+        )
         return None
     if resolved != candidate or not resolved.is_file():
         return None
@@ -106,7 +110,11 @@ def _read_regular_file(
             return resolved, stat_result, handle.read()
     except OSError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.media.infrastructure.http_streaming._read_regular_file.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.media.infrastructure.http_streaming._read_regular_file.failed",
+            error,
+        )
         return None
 
 
@@ -125,7 +133,11 @@ def _stored_path(
         )
     except OSError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.media.infrastructure.http_streaming._stored_path.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.media.infrastructure.http_streaming._stored_path.failed",
+            error,
+        )
         return None
 
     # Relative source-node paths belong to their owning Library root. Only
@@ -142,7 +154,11 @@ def _stored_path(
             resolved = candidate.expanduser().resolve()
         except OSError as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.media.infrastructure.http_streaming._stored_path.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.media.infrastructure.http_streaming._stored_path.failed",
+                error,
+            )
             continue
         roots = source_roots if source_roots else (storage,)
         if any(resolved == root or root in resolved.parents for root in roots):
@@ -168,7 +184,11 @@ def _parse_byte_range(
             suffix_length = int(raw_end)
         except ValueError as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.media.infrastructure.http_streaming._parse_byte_range.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.media.infrastructure.http_streaming._parse_byte_range.failed",
+                error,
+            )
             return "unsatisfiable", None
         if suffix_length <= 0:
             return "unsatisfiable", None
@@ -178,7 +198,11 @@ def _parse_byte_range(
         end = int(raw_end) if raw_end else size - 1
     except ValueError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.media.infrastructure.http_streaming._parse_byte_range.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.media.infrastructure.http_streaming._parse_byte_range.failed",
+            error,
+        )
         return "unsatisfiable", None
     if start < 0 or end < start or start >= size:
         return "unsatisfiable", None
@@ -208,7 +232,11 @@ def _not_modified(request: Request, etag: str, last_modified: str) -> bool:
             return modified <= since
         except (TypeError, ValueError) as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.media.infrastructure.http_streaming._not_modified.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.media.infrastructure.http_streaming._not_modified.failed",
+                error,
+            )
             return False
     return False
 
@@ -228,7 +256,11 @@ def _should_use_range(request: Request, etag: str, last_modified: str) -> bool:
         return modified <= if_range_date
     except (TypeError, ValueError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.media.infrastructure.http_streaming._should_use_range.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.media.infrastructure.http_streaming._should_use_range.failed",
+            error,
+        )
         return False
 
 
@@ -358,8 +390,6 @@ def _reader_policy_error(
     )
 
 
-
-
 def _comic_page_cache_path(settings: Settings, cache_key: str) -> Path:
     digest = hashlib.sha256(cache_key.encode("utf-8")).hexdigest()
     return (
@@ -419,7 +449,11 @@ def _pse_image_bytes(
             return output.getvalue()
     except (OSError, ValueError, UnidentifiedImageError) as exc:
         capture_exception(exc, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.media.infrastructure.http_streaming._pse_image_bytes.failed", exc)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.media.infrastructure.http_streaming._pse_image_bytes.failed",
+            exc,
+        )
         return None
 
 
@@ -559,7 +593,11 @@ def _small_cover_webp_bytes(path: Path) -> bytes | None:
                 prepared = prepared.resize(next_size, Image.Resampling.LANCZOS)
     except (OSError, ValueError, UnidentifiedImageError) as exc:
         capture_exception(exc, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.media.infrastructure.http_streaming._small_cover_webp_bytes.failed", exc)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.media.infrastructure.http_streaming._small_cover_webp_bytes.failed",
+            exc,
+        )
         return None
 
 
@@ -618,7 +656,11 @@ def _comic_page_webp_bytes(data: bytes) -> bytes | None:
             return optimized if len(optimized) < len(data) else None
     except (OSError, ValueError, UnidentifiedImageError) as exc:
         capture_exception(exc, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.media.infrastructure.http_streaming._comic_page_webp_bytes.failed", exc)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.media.infrastructure.http_streaming._comic_page_webp_bytes.failed",
+            exc,
+        )
         return None
 
 
@@ -1390,8 +1432,14 @@ def small_cover_response(
 
 
 def _comic_memory_response(
-    data: bytes, media_type: str | None, name: str, modified: float,
-    request: Request, user_id: str, *, portable: bool,
+    data: bytes,
+    media_type: str | None,
+    name: str,
+    modified: float,
+    request: Request,
+    user_id: str,
+    *,
+    portable: bool,
 ) -> Response:
     # Decrypted bytes are scoped to the request. Neither thumbnails nor
     # data-saver pages from this path enter the persistent variant cache.
@@ -1410,14 +1458,20 @@ def _comic_memory_response(
         except (OSError, ValueError, UnidentifiedImageError) as error:
             capture_exception(error)
             return _reader_policy_error(
-                ReaderSafetyRuleId.COMIC_PAGE_DECODE_FAILURE, "无法读取此页", status_code=422
+                ReaderSafetyRuleId.COMIC_PAGE_DECODE_FAILURE,
+                "无法读取此页",
+                status_code=422,
             )
         media_type = "image/png"
         name = Path(name).with_suffix(".png").name
     return _with_comic_page_variant_header(
         _bytes_response(
-            data, request, media_type or "application/octet-stream", name,
-            mtime=modified, extra=f"{name}:{variant}",
+            data,
+            request,
+            media_type or "application/octet-stream",
+            name,
+            mtime=modified,
+            extra=f"{name}:{variant}",
         ),
         variant,
     )
@@ -1431,7 +1485,8 @@ def send_comic_page_file(
     media_type: str | None = None,
     route: str = "volume-page",
     asset_id: str | None = None,
-    *, portable: bool = False,
+    *,
+    portable: bool = False,
 ) -> Response:
     if portable and needs_portable_image(media_type):
         loaded = _read_regular_file(path)
@@ -1439,7 +1494,12 @@ def send_comic_page_file(
             return fail("页面不存在", status_code=404)
         resolved, stat, data = loaded
         return _comic_memory_response(
-            data, media_type, resolved.name, stat.st_mtime, request, user_id,
+            data,
+            media_type,
+            resolved.name,
+            stat.st_mtime,
+            request,
+            user_id,
             portable=True,
         )
     return _send_comic_page_file(
@@ -1462,7 +1522,9 @@ def send_comic_page_zip_entry(
     media_type: str | None = None,
     route: str = "volume-page-zip",
     asset_id: str | None = None,
-    *, password: str | None = None, portable: bool = False,
+    *,
+    password: str | None = None,
+    portable: bool = False,
 ) -> Response:
     if password or (portable and needs_portable_image(media_type)):
         resolved = _revalidate_regular_file(archive_path)
@@ -1473,15 +1535,24 @@ def send_comic_page_zip_entry(
                 data = archive.read(entry_name)
         except ComicArchiveEncryptedError as error:
             capture_exception(error, persist=False)
-            return fail("密码不正确，请重试", status_code=422, code="COMIC_PASSWORD_INVALID")
+            return fail(
+                "密码不正确，请重试", status_code=422, code="COMIC_PASSWORD_INVALID"
+            )
         except (KeyError, OSError, ComicArchiveError) as error:
             capture_exception(error)
             return _reader_policy_error(
-                ReaderSafetyRuleId.COMIC_PAGE_DECODE_FAILURE, "无法读取此页", status_code=422
+                ReaderSafetyRuleId.COMIC_PAGE_DECODE_FAILURE,
+                "无法读取此页",
+                status_code=422,
             )
         return _comic_memory_response(
-            data, media_type, Path(entry_name).name, resolved.stat().st_mtime,
-            request, user_id, portable=portable,
+            data,
+            media_type,
+            Path(entry_name).name,
+            resolved.stat().st_mtime,
+            request,
+            user_id,
+            portable=portable,
         )
     return _send_comic_page_zip_entry(
         archive_path,

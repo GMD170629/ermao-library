@@ -50,15 +50,21 @@ def _session_for(db_session: Session) -> Session:
 
 
 def _load_event(db_session: Session, event_id: str):
-    return next((event for event in _all_events(db_session) if event.id == event_id), None)
+    return next(
+        (event for event in _all_events(db_session) if event.id == event_id), None
+    )
 
 
 def _all_events(db_session: Session, source: str | None = None):
     from types import SimpleNamespace
 
     from app.modules.system.infrastructure.log_files import read_log_events
-    return [SimpleNamespace(**{**event, "metadata_json": event["metadata"]})
-            for event in read_log_events() if source is None or event["source"] == source]
+
+    return [
+        SimpleNamespace(**{**event, "metadata_json": event["metadata"]})
+        for event in read_log_events()
+        if source is None or event["source"] == source
+    ]
 
 
 def test_unhandled_api_exception_records_correlation_and_hides_stack(
@@ -83,10 +89,16 @@ def test_unhandled_api_exception_records_correlation_and_hides_stack(
     assert body["error"]["message"] == "RuntimeError: unexpected api failure"
     assert "X-Error-Id" not in response.headers
     assert "eventId" not in body["error"]["details"]
-    diagnostic_id = next(event.id for event in _all_events(db_session) if event.message == "unexpected api failure")
+    diagnostic_id = next(
+        event.id
+        for event in _all_events(db_session)
+        if event.message == "unexpected api failure"
+    )
 
     records = [
-        record for record in caplog.records if "unexpected api failure" in record.getMessage()
+        record
+        for record in caplog.records
+        if "unexpected api failure" in record.getMessage()
     ]
     assert records, "unhandled exception must be logged with a traceback"
     assert "_boom" in caplog.text
@@ -120,7 +132,6 @@ def test_record_exception_survives_business_rollback_and_storage_failure(
                 LOGGER,
                 "unit.business_failure",
                 error,
-
             )
 
         # A later business rollback must not remove the diagnostic event.
@@ -128,7 +139,9 @@ def test_record_exception_survives_business_rollback_and_storage_failure(
         event = _load_event(db_session, diagnostic_id)
         assert event is not None
         assert "libraryId" not in event.metadata_json
-        assert "business-path-failure" in event.metadata_json["diagnostics"]["traceback"]
+        assert (
+            "business-path-failure" in event.metadata_json["diagnostics"]["traceback"]
+        )
     finally:
         reset_exception_storage()
 
@@ -141,9 +154,7 @@ def test_record_exception_survives_business_rollback_and_storage_failure(
             try:
                 raise RuntimeError("original-failure")
             except RuntimeError as error:
-                fallback_id = record_exception(
-                    LOGGER, "unit.storage_failure", error
-                )
+                fallback_id = record_exception(LOGGER, "unit.storage_failure", error)
         assert fallback_id.startswith("diag_")
         assert _load_event(db_session, fallback_id) is not None
         assert "storage unavailable" not in capsys.readouterr().err
@@ -156,13 +167,26 @@ def test_admin_reads_full_diagnostics_and_unknown_event_returns_404(
     db_session: Session,
 ) -> None:
     from app.modules.system.infrastructure.log_files import append_log_event
-    append_log_event({
-        "id": "diag_admin", "level": "error", "source": "system", "actorType": "system",
-        "actorId": None, "action": "api.request_failed", "message": "boom",
-        "createdAt": datetime.now(UTC).isoformat(),
-        "metadata": {"diagnostics": {"exceptionType": "builtins.RuntimeError",
-            "traceback": "Traceback (most recent call last):\nRuntimeError: boom", "location": "app/x.py:1"}},
-    })
+
+    append_log_event(
+        {
+            "id": "diag_admin",
+            "level": "error",
+            "source": "system",
+            "actorType": "system",
+            "actorId": None,
+            "action": "api.request_failed",
+            "message": "boom",
+            "createdAt": datetime.now(UTC).isoformat(),
+            "metadata": {
+                "diagnostics": {
+                    "exceptionType": "builtins.RuntimeError",
+                    "traceback": "Traceback (most recent call last):\nRuntimeError: boom",
+                    "location": "app/x.py:1",
+                }
+            },
+        }
+    )
     db_session.add(
         User(
             account="diagnostics-admin@example.com",
@@ -175,7 +199,10 @@ def test_admin_reads_full_diagnostics_and_unknown_event_returns_404(
     client.cookies.clear()
     login = client.post(
         "/api/auth/login",
-        json={"account": "diagnostics-admin@example.com", "password": "Diagnostics123!"},
+        json={
+            "account": "diagnostics-admin@example.com",
+            "password": "Diagnostics123!",
+        },
     )
     assert login.status_code == 200
 
@@ -196,15 +223,25 @@ def test_admin_reads_full_diagnostics_and_unknown_event_returns_404(
     assert settings.status_code == 200
     assert settings.json()["data"]["storage"]["retentionDays"] == 3
     assert settings.json()["data"]["storage"]["minimumLevel"] == "error"
-    updated = client.put("/api/system/log-settings", json={"retentionDays": 7, "minimumLevel": "debug"})
+    updated = client.put(
+        "/api/system/log-settings", json={"retentionDays": 7, "minimumLevel": "debug"}
+    )
     assert updated.status_code == 200
     assert updated.json()["data"]["storage"]["retentionDays"] == 7
     assert updated.json()["data"]["storage"]["minimumLevel"] == "debug"
     assert "maxBytes" not in updated.text
     invalid = client.put("/api/system/log-settings", json={"retentionDays": 0})
     assert invalid.status_code == 400
-    assert client.get("/api/system/log-settings").json()["data"]["storage"]["retentionDays"] == 7
-    assert client.put("/api/system/log-settings", json={"maxBytes": 1048576}).status_code == 422
+    assert (
+        client.get("/api/system/log-settings").json()["data"]["storage"][
+            "retentionDays"
+        ]
+        == 7
+    )
+    assert (
+        client.put("/api/system/log-settings", json={"maxBytes": 1048576}).status_code
+        == 422
+    )
 
     missing = client.get("/api/management/events/does-not-exist")
     assert missing.status_code == 404
@@ -453,14 +490,15 @@ def test_secrets_never_reach_running_log_or_persisted_event(
                     LOGGER,
                     "secret.failure",
                     error,
-
                 )
     finally:
         reset_exception_storage()
 
     event = _load_event(db_session, diagnostic_id)
     assert event is not None
-    persisted_blob = f"{event.message}{json.dumps(event.metadata_json, ensure_ascii=False)}"
+    persisted_blob = (
+        f"{event.message}{json.dumps(event.metadata_json, ensure_ascii=False)}"
+    )
     for secret in ("db-secret", "db-token", "db-bearer"):
         assert secret in persisted_blob
         assert secret in caplog.text
@@ -475,12 +513,8 @@ def test_cross_layer_propagation_reuses_one_main_event(db_session: Session) -> N
     try:
         raise ValueError("cross-layer failure")
     except ValueError as error:
-        inner = prepare_exception_diagnostic(
-            LOGGER, "layer.inner", error
-        )
-        outer = prepare_exception_diagnostic(
-            LOGGER, "layer.outer", error
-        )
+        inner = prepare_exception_diagnostic(LOGGER, "layer.inner", error)
+        outer = prepare_exception_diagnostic(LOGGER, "layer.outer", error)
         assert inner is outer
         assert inner.diagnostic_id == outer.diagnostic_id
         assert persist_exception_diagnostic(LOGGER, inner, factory) is True
@@ -551,9 +585,7 @@ def test_logging_no_longer_opens_database_sessions(
     try:
         raise ValueError("original business failure")
     except ValueError as error:
-        close_only = prepare_exception_diagnostic(
-            LOGGER, "session.close_failed", error
-        )
+        close_only = prepare_exception_diagnostic(LOGGER, "session.close_failed", error)
     with caplog.at_level(logging.WARNING):
         assert (
             persist_exception_diagnostic(LOGGER, close_only, lambda: _ClosingSession())

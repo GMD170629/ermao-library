@@ -298,7 +298,9 @@ def test_standard_write_and_scan_claims_exclude_each_other(db_session, tmp_path)
     queue = db_session.get(MetadataWritebackTarget, claimed["id"])
     # Reusing a statement must never freeze the writeback lease check.
     assert queue.lease_expires_at is not None
-    with patch("app.modules.imports.infrastructure.readable_resource.task_queue.datetime") as clock:
+    with patch(
+        "app.modules.imports.infrastructure.readable_resource.task_queue.datetime"
+    ) as clock:
         clock.now.return_value = queue.lease_expires_at
         assert scans.next_queued() is not None
     assert scans.next_queued() is None

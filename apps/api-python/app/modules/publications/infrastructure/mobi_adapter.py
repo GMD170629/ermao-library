@@ -167,10 +167,23 @@ class _MobiCore:
                 # configured, discoverable or existing library that cannot load
                 # is a real adapter failure and retains the loader exception.
                 capture_exception(error, persist=False)
-                if candidate == configured or not candidate.startswith("/") or Path(candidate).exists():
-                    record_exception(logging.getLogger(__name__), "modules.publications.infrastructure.mobi_adapter.load.failed", error)
+                if (
+                    candidate == configured
+                    or not candidate.startswith("/")
+                    or Path(candidate).exists()
+                ):
+                    record_exception(
+                        logging.getLogger(__name__),
+                        "modules.publications.infrastructure.mobi_adapter.load.failed",
+                        error,
+                    )
                 else:
-                    record_exception(logging.getLogger(__name__), "modules.publications.infrastructure.mobi_adapter.load.probe", error, level="debug")
+                    record_exception(
+                        logging.getLogger(__name__),
+                        "modules.publications.infrastructure.mobi_adapter.load.probe",
+                        error,
+                        level="debug",
+                    )
                 continue
         return None
 

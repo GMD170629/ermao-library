@@ -280,6 +280,7 @@ def test_opds_authentication_is_read_only_and_does_not_log_credentials(
 
     with _client(test_settings, db_session) as client:
         from app.modules.system.infrastructure.log_files import save_log_settings
+
         save_log_settings(3, "debug")
         assert client.get("/opds/v1.2/catalog").status_code == 401
         assert (
@@ -298,7 +299,13 @@ def test_opds_authentication_is_read_only_and_does_not_log_credentials(
         )
 
     events = log_records()
-    rejected = [event for event in events if event.metadata_json.get("diagnostics", {}).get("exceptionType", "").endswith("OpdsAuthenticationRequired")]
+    rejected = [
+        event
+        for event in events
+        if event.metadata_json.get("diagnostics", {})
+        .get("exceptionType", "")
+        .endswith("OpdsAuthenticationRequired")
+    ]
     assert len(rejected) == 2
     assert len({event.id for event in rejected}) == 2
     assert all("id" not in event.metadata_json["diagnostics"] for event in events)

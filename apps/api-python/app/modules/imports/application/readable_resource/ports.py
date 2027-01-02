@@ -142,7 +142,9 @@ class BookImportTaskQueuePort(Protocol):
         self, *, book_id: str, work: BookWork, requested_at: datetime
     ) -> BookImportTaskRecord: ...
 
-    def claim_next_book(self, *, started_at: datetime) -> BookImportTaskRecord | None: ...
+    def claim_next_book(
+        self, *, started_at: datetime
+    ) -> BookImportTaskRecord | None: ...
 
     def claim_book_task(
         self, task_id: str, *, started_at: datetime
@@ -168,13 +170,21 @@ class BookImportTaskQueuePort(Protocol):
     ) -> bool: ...
 
     def advance_directory_member_cursor(
-        self, task_id: str, *, execution_version: int,
-        resource_id: str, member_id: str,
+        self,
+        task_id: str,
+        *,
+        execution_version: int,
+        resource_id: str,
+        member_id: str,
     ) -> bool: ...
 
     def advance_directory_cover_cursor(
-        self, task_id: str, *, execution_version: int,
-        resource_id: str, asset_id: str,
+        self,
+        task_id: str,
+        *,
+        execution_version: int,
+        resource_id: str,
+        asset_id: str,
     ) -> bool: ...
 
     def advance_book_phase(
@@ -274,7 +284,9 @@ class UnitOfWorkPort(Protocol):
     def release_before_io(self) -> None: ...
 
     def transaction(
-        self, *, before_rollback: BeforeRollbackDiagnostics | None = None,
+        self,
+        *,
+        before_rollback: BeforeRollbackDiagnostics | None = None,
     ) -> AbstractContextManager[None]: ...
 
     def rollback(self) -> None: ...
@@ -356,7 +368,9 @@ class LibraryImportTaskQueuePort(Protocol):
     ) -> LibraryImportTaskRecord | None:
         """Coalesce resource work; changes during execution survive completion."""
 
-    def next_queued(self, *, started_at: datetime | None = None) -> LibraryImportTaskRecord | None: ...
+    def next_queued(
+        self, *, started_at: datetime | None = None
+    ) -> LibraryImportTaskRecord | None: ...
 
     def get_task(self, task_id: str) -> LibraryImportTaskRecord | None: ...
 

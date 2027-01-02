@@ -149,7 +149,9 @@ class ListCatalogBooks:
         if (normalized_filters.facet_kind is None) != (
             normalized_filters.facet_id is None
         ):
-            raise InvalidLibraryFacetRequest("facet kind and id must be provided together")
+            raise InvalidLibraryFacetRequest(
+                "facet kind and id must be provided together"
+            )
         return self.query.list_books(
             context=context,
             filters=CatalogBookFilter(
@@ -193,7 +195,7 @@ class ListCatalogFacets:
         page: int = 1,
         page_size: int = 50,
         library_id: str | None = None,
-        order: MetadataOrder = 'name',
+        order: MetadataOrder = "name",
         management: bool = False,
     ) -> CatalogFacetPage:
         normalized_kind = kind.strip().upper()

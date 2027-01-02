@@ -80,9 +80,7 @@ def separate_volume(tmp_path):
         volume = Path("/dev/shm")
         if tmp_path.stat().st_dev == volume.stat().st_dev:
             volume = Path("/tmp")
-        with tempfile.TemporaryDirectory(
-            prefix="ermao-move-", dir=volume
-        ) as directory:
+        with tempfile.TemporaryDirectory(prefix="ermao-move-", dir=volume) as directory:
             yield Path(directory)
     else:
         pytest.skip("No disposable second filesystem available on this host")

@@ -19,7 +19,9 @@ from app.modules.reader.infrastructure.resource_locator_index import (
 
 
 class _ReaderRepository:
-    def __init__(self, source_format: str = "MOBI", page_count: int | None = None) -> None:
+    def __init__(
+        self, source_format: str = "MOBI", page_count: int | None = None
+    ) -> None:
         resource = ReaderResourceDto(
             id="resource-1",
             book_id="book-1",

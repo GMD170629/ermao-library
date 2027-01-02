@@ -61,8 +61,7 @@ class DiagnosticMcpServer(MCPServer):
     ) -> CallToolResult | InputRequiredResult:
         pending: list[DiagnosticSnapshot] = []
         try:
-            with deferred_exception_persistence(
-            ) as pending:
+            with deferred_exception_persistence() as pending:
                 try:
                     return await super().call_tool(name, arguments, context)
                 except Exception as error:
@@ -83,9 +82,7 @@ class DiagnosticMcpServer(MCPServer):
                         code = "INTERNAL_ERROR"
                     # The SDK renders only this safe text, while retaining the
                     # original exception for diagnostics and in-process callers.
-                    raise ToolError(
-                        f"{code}: 操作失败 / Operation failed"
-                    ) from error
+                    raise ToolError(f"{code}: 操作失败 / Operation failed") from error
         finally:
             for snapshot in pending:
                 await run_in_threadpool(persist_exception_diagnostic, LOGGER, snapshot)

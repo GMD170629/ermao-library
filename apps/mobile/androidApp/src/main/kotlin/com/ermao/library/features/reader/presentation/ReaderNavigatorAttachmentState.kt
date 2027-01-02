@@ -18,16 +18,7 @@ internal class ReaderNavigatorAttachmentState<Session : Any, Navigator : Any> {
         data class Bound<Session : Any>(val session: Session) : Phase<Session, Nothing>
     }
 
-    private var containerReady = false
     private var phase: Phase<Session, Navigator> = Phase.Idle
-
-    fun markContainerReady() {
-        containerReady = true
-    }
-
-    fun markContainerUnavailable() {
-        containerReady = false
-    }
 
     /** Publishes only a navigator prepared by the session which is still current. */
     fun publish(
@@ -44,7 +35,11 @@ internal class ReaderNavigatorAttachmentState<Session : Any, Navigator : Any> {
     }
 
     /** Claims a ready pair before Fragment attachment so reentrant callbacks cannot bind twice. */
-    fun claim(currentSession: Session?, fragmentStateSaved: Boolean): Prepared<Session, Navigator>? {
+    fun claim(
+        currentSession: Session?,
+        fragmentStateSaved: Boolean,
+        containerReady: Boolean,
+    ): Prepared<Session, Navigator>? {
         if (!containerReady || fragmentStateSaved || currentSession == null) return null
         val prepared = (phase as? Phase.Prepared)?.value ?: return null
         if (prepared.session !== currentSession) return null
@@ -68,7 +63,7 @@ internal class ReaderNavigatorAttachmentState<Session : Any, Navigator : Any> {
         if (owner === session) phase = Phase.Idle
     }
 
-    /** Starts another Reader session without changing the physical container readiness. */
+    /** Starts another Reader session. */
     fun resetSession() {
         phase = Phase.Idle
     }

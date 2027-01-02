@@ -307,16 +307,23 @@ def preview_filename(
     if auth_error:
         return auth_error
     try:
-        match = match_filename_template(payload.name, payload.template, is_directory=payload.directory)
+        match = match_filename_template(
+            payload.name, payload.template, is_directory=payload.directory
+        )
     except ValueError as error:
         capture_exception(error)
         return ok({"status": "invalid"})
     if match is None:
         return ok({"status": "unmatched"})
-    return ok({
-        "status": "matched", "title": match.title, "subtitle": match.subtitle,
-        "publisher": match.publisher, "year": match.published_at,
-    })
+    return ok(
+        {
+            "status": "matched",
+            "title": match.title,
+            "subtitle": match.subtitle,
+            "publisher": match.publisher,
+            "year": match.published_at,
+        }
+    )
 
 
 @router.post("/libraries", response_model=LibraryResponse)

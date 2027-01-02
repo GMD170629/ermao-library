@@ -17,6 +17,8 @@ import java.io.File
 import android.view.KeyEvent
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import com.ermao.library.R
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -66,7 +68,7 @@ class ReaderTtsInstrumentedTest {
     private val runtime get() = (context.applicationContext as com.ermao.library.ErmaoLibraryApplication).readerPlayback
 
     @Test
-    fun mobiWithUnresolvableSavedHrefPreservesProgressUntilToolbarSpeechStarts() = runBlocking {
+    fun mobiWithUnresolvableSavedHrefPreservesProgressUntilChoosingToContinueAndStartingSpeech() = runBlocking {
         val id = "tts-mobi-${UUID.randomUUID()}"
         val source = InstrumentationRegistry.getInstrumentation().context.assets.open("01-basic-mobi6.mobi").use {
             store.publishLocalPublication(id, "MOBI speech", it, sourceFormat = ReaderSourceFormat.Mobi)
@@ -89,6 +91,11 @@ class ReaderTtsInstrumentedTest {
                 withContext(Dispatchers.Main) { reader.flush() }
                 assertEquals(saved, loadLocalReaderV5Position(context, source)?.position)
                 val visibleHref = (reader.currentLocation.value as ReflowReaderLocation).resourceKey
+                scenario.onActivity { it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE)) }
+                composeRule.onNodeWithTag("reader-visit").assertIsDisplayed()
+                composeRule.onNodeWithTag("reader-tts-open").assertDoesNotExist()
+                composeRule.onNodeWithText(context.getString(R.string.reader_toc_commit)).performClick()
+                await("MOBI recovery confirmed") { reader.contentError?.value == null }
                 scenario.onActivity { it.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE)) }
                 composeRule.onNodeWithTag("reader-tts-open").performClick()
                 val display = checkNotNull(reader.speech).display
@@ -199,11 +206,15 @@ class ReaderTtsInstrumentedTest {
             return visible
         }
         try {
+            composeRule.waitForIdle()
+            assertEquals("Controls should start hidden", false, controlsVisible())
+            // Raw MotionEvents bypass Compose's test clock. Advance frames while
+            // the reader dispatches the input to its LaunchedEffect collector.
             gesture(.5f, .4f)
-            await("tap shows listening controls") { controlsVisible() }
+            composeRule.waitUntil(20_000) { controlsVisible() }
             composeRule.onNodeWithTag("reader-tts-stop").assertIsDisplayed()
             gesture(.5f, .4f)
-            await("tap hides controls") { !controlsVisible() }
+            composeRule.waitUntil(20_000) { !controlsVisible() }
             assertEquals(false, reader.browsingWhileListening?.value)
             composeRule.waitForIdle()
             var navigator: EpubNavigatorFragment? = null
@@ -215,8 +226,9 @@ class ReaderTtsInstrumentedTest {
             assertEquals(false, reader.browsingWhileListening?.value)
             scenario.onActivity { active.clearSelection() }
             await("selection cleared") { runBlocking(Dispatchers.Main) { active.currentSelection() == null } }
+            instrumentation.waitForIdleSync()
             gesture(.9f, .4f)
-            await("page turned") { reader.browsingWhileListening?.value == true }
+            composeRule.waitUntil(20_000) { reader.browsingWhileListening?.value == true }
             assertEquals(TtsPlaybackState.Playing, book.display.value.state.playbackState)
             scenario.onActivity {
                 reader.stopTts()
@@ -227,7 +239,7 @@ class ReaderTtsInstrumentedTest {
             scenario.onActivity { reader.playTts() }
             await("scroll mode listening") { book.display.value.hasSpokenPosition }
             gesture(.5f, .75f, .25f)
-            await("manual scroll") { reader.browsingWhileListening?.value == true }
+            composeRule.waitUntil(20_000) { reader.browsingWhileListening?.value == true }
             val position = book.display.value.state.locator
             await("speech continued") { book.display.value.state.locator != position }
             assertEquals(TtsPlaybackState.Playing, book.display.value.state.playbackState)

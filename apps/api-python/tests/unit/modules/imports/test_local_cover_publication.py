@@ -61,7 +61,9 @@ def test_different_books_keep_separate_covers(tmp_path: Path) -> None:
     assert first.stored_path != second.stored_path
 
 
-def test_discard_after_publication_does_not_remove_shared_content(tmp_path: Path) -> None:
+def test_discard_after_publication_does_not_remove_shared_content(
+    tmp_path: Path,
+) -> None:
     publication = FilesystemLocalCoverPublication(tmp_path)
     prepared = publication.prepare(resource_id="book-1", content=_png())
     publication.publish(prepared)
@@ -82,5 +84,7 @@ def test_same_size_corrupt_cover_is_not_reused(tmp_path: Path) -> None:
 def test_large_discovered_cover_is_published_and_reopened(tmp_path: Path) -> None:
     publication = FilesystemLocalCoverPublication(tmp_path)
     content = _png() + b"\0" * (20 * 1024 * 1024 + 1)
-    stored_path = publication.retain_audio_candidate(resource_id="large", content=content)
+    stored_path = publication.retain_audio_candidate(
+        resource_id="large", content=content
+    )
     assert publication.read_candidate(stored_path) == content

@@ -59,7 +59,11 @@ def _json_dict(value: Any, fallback: dict[str, Any]) -> dict[str, Any]:
         parsed = json.loads(str(value or "{}"))
     except (TypeError, ValueError, json.JSONDecodeError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.organize.infrastructure.policy._json_dict.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.organize.infrastructure.policy._json_dict.failed",
+            error,
+        )
         return dict(fallback)
     return parsed if isinstance(parsed, dict) else dict(fallback)
 
@@ -159,7 +163,11 @@ def _json_list(value: Any, fallback: list[str]) -> list[object]:
             raise TypeError("Stored organize policy list must be a JSON array")
     except (TypeError, ValueError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.organize.infrastructure.policy._json_list.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.organize.infrastructure.policy._json_list.failed",
+            error,
+        )
         return list(fallback)
     return parsed
 
@@ -171,7 +179,11 @@ def _stored_local_metadata_priority(value: object) -> tuple[str, ...]:
         )
     except (TypeError, ValueError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.organize.infrastructure.policy._stored_local_metadata_priority.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.organize.infrastructure.policy._stored_local_metadata_priority.failed",
+            error,
+        )
         return DEFAULT_LOCAL_METADATA_PRIORITY
 
 

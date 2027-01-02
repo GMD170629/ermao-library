@@ -83,7 +83,11 @@ class FilesystemLocalMetadataCoverParser:
             resource_path.relative_to(root)
         except (OSError, ValueError) as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.library.infrastructure.local_cover_regeneration.extract_cover.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.library.infrastructure.local_cover_regeneration.extract_cover.failed",
+                error,
+            )
             return "LOCAL_METADATA_SOURCE_UNAVAILABLE"
 
         saw_readable_source = False
@@ -110,11 +114,19 @@ class FilesystemLocalMetadataCoverParser:
                 )
             except OSError as error:
                 capture_exception(error, persist=False)
-                record_exception(logging.getLogger(__name__), "modules.library.infrastructure.local_cover_regeneration.extract_cover.failed", error)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "modules.library.infrastructure.local_cover_regeneration.extract_cover.failed",
+                    error,
+                )
                 continue
             except (RuntimeError, ValueError) as error:
                 capture_exception(error, persist=False)
-                record_exception(logging.getLogger(__name__), "modules.library.infrastructure.local_cover_regeneration.extract_cover.failed", error)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "modules.library.infrastructure.local_cover_regeneration.extract_cover.failed",
+                    error,
+                )
                 saw_parse_failure = True
                 continue
             if not page_fallback:

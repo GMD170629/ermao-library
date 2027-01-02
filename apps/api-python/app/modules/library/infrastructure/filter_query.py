@@ -252,7 +252,10 @@ def _condition(
     if field == "format":
         negative = condition.operator in {"not_equals", "is_empty"}
         positive = FilterCondition(
-            field, {"not_equals": "equals", "is_empty": "is_not_empty"}.get(condition.operator, condition.operator),
+            field,
+            {"not_equals": "equals", "is_empty": "is_not_empty"}.get(
+                condition.operator, condition.operator
+            ),
             condition.value,
         )
         matching_books = select(resource.book_id).where(

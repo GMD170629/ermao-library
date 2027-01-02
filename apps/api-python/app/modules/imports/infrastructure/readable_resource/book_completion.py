@@ -26,9 +26,13 @@ class BookImportCompletion:
     def __init__(self, session: Session) -> None:
         self._db = session
 
-    def affected_books(self, task: LibraryImportTask | BookImportTaskRecord) -> Select[tuple[str]]:
+    def affected_books(
+        self, task: LibraryImportTask | BookImportTaskRecord
+    ) -> Select[tuple[str]]:
         query = select(LibraryBook.id).where(LibraryBook.library_id == task.library_id)
-        if isinstance(task, BookImportTaskRecord) or (task.kind == "IMPORT_BOOK" and task.book_id):
+        if isinstance(task, BookImportTaskRecord) or (
+            task.kind == "IMPORT_BOOK" and task.book_id
+        ):
             return query.where(LibraryBook.id == task.book_id)
         if task.kind == "SCAN_LIBRARY":
             return query
@@ -66,7 +70,11 @@ class BookImportCompletion:
         return query.where(under)
 
     def dirty(self, task: LibraryImportTask | BookImportTaskRecord) -> None:
-        if isinstance(task, LibraryImportTask) and task.kind in {"IDENTIFY_BOOK", "SCAN_LIBRARY", "CONTINUE_SOURCE"}:
+        if isinstance(task, LibraryImportTask) and task.kind in {
+            "IDENTIFY_BOOK",
+            "SCAN_LIBRARY",
+            "CONTINUE_SOURCE",
+        }:
             return
         self._db.execute(
             update(LibraryBookMetadata)

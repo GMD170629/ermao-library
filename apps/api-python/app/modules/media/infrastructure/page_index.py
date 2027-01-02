@@ -85,13 +85,18 @@ class FilesystemComicArchivePageReader:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._cache: OrderedDict[
-            tuple[object, ...], tuple[tuple[ResourcePageUnit, ...], int, Literal["ltr", "rtl"] | None]
+            tuple[object, ...],
+            tuple[tuple[ResourcePageUnit, ...], int, Literal["ltr", "rtl"] | None],
         ] = OrderedDict()
         self._cache_bytes = 0
 
     def read(
-        self, resource_id: str, source: ResourcePageSource,
-        *, password: str | None = None, verify_password: bool = False,
+        self,
+        resource_id: str,
+        source: ResourcePageSource,
+        *,
+        password: str | None = None,
+        verify_password: bool = False,
     ) -> tuple[tuple[ResourcePageUnit, ...], ResourcePageSource]:
         try:
             root = Path(source.source_root).expanduser().resolve(strict=True)
@@ -113,12 +118,19 @@ class FilesystemComicArchivePageReader:
                 cached = self._cache.get(key)
                 if cached is not None:
                     self._cache.move_to_end(key)
-                    return cached[0], replace(current_source, reading_direction=cached[2])
+                    return cached[0], replace(
+                        current_source, reading_direction=cached[2]
+                    )
             inspection = inspect_comic_archive(
-                path, include_cover=False, read_rar_metadata=True,
-                password=password, verify_password=verify_password,
+                path,
+                include_cover=False,
+                read_rar_metadata=True,
+                password=password,
+                verify_password=verify_password,
             )
-            direction = _comic_reading_direction((inspection["comicInfo"] or {}).get("raw", {}))
+            direction = _comic_reading_direction(
+                (inspection["comicInfo"] or {}).get("raw", {})
+            )
             if self._stamp(path.stat()) != stamp:
                 raise ValueError("comic archive changed during page inspection")
             pages = tuple(

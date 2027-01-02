@@ -105,7 +105,9 @@ class LibraryScanCoordinator:
             WatchedLibrary(library_id, Path(root_path).expanduser().resolve())
             for library_id, root_path in self._session.execute(
                 select(Library.id, Library.root_path)
-                .where(Library.enabled.is_(True) & Library.deletion_requested_at.is_(None))
+                .where(
+                    Library.enabled.is_(True) & Library.deletion_requested_at.is_(None)
+                )
                 .order_by(Library.id.asc())
             ).all()
         )
@@ -177,7 +179,9 @@ class LibraryScanCoordinator:
             )
         except (OSError, RuntimeError, SQLAlchemyError) as error:
             capture_exception(error, persist=False)
-            snapshot = prepare_exception_diagnostic(logger, "library_scan.request_failed", error)
+            snapshot = prepare_exception_diagnostic(
+                logger, "library_scan.request_failed", error
+            )
             try:
                 self._uow.recover_after_failure()
             except Exception as recovery_error:

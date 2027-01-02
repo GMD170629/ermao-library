@@ -7,13 +7,11 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import require_user
 from app.api.typed_route import TypedContractRoute
-from app.bootstrap.media import build_cover_url_resolver
-from app.bootstrap.reader import reader_v5_library_queries
+from app.bootstrap.library import mobile_catalog_query
 from app.contracts.mobile_catalog import MobileCatalogResponse
 from app.core.authorization import authorization_context
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
-from app.modules.library.infrastructure.mobile_catalog import MobileCatalogQuery
 from app.modules.mobile.public import SqlAlchemyServerIdentityReader
 from app.schemas.responses import fail
 
@@ -36,12 +34,11 @@ def get_mobile_catalog(
         return cast(MobileCatalogResponse, error)
     identity = SqlAlchemyServerIdentityReader(db).read_server_identity()
     if not identity:
-        return cast(MobileCatalogResponse, fail("MOBILE_COMPATIBILITY_UNAVAILABLE", status_code=503))
-    query = MobileCatalogQuery(
-        db=db,
-        context=authorization_context(db, user),
-        reader=reader_v5_library_queries(db),
-        cover_url=build_cover_url_resolver(settings),
-        server_identity=identity,
+        return cast(
+            MobileCatalogResponse,
+            fail("MOBILE_COMPATIBILITY_UNAVAILABLE", status_code=503),
+        )
+    query = mobile_catalog_query(
+        db, authorization_context(db, user), settings, identity
     )
     return MobileCatalogResponse(data=query.page(after=after, until=until, scope=scope))

@@ -29,7 +29,10 @@ from app.models.settings import SystemSetting
 
 def _create_user(db_session, account="admin@example.com", password="starshipnas"):
     user = User(
-        account=account, name="账户", password_hash=hash_password(password), role="admin"
+        account=account,
+        name="账户",
+        password_hash=hash_password(password),
+        role="admin",
     )
     db_session.add(user)
     db_session.commit()
@@ -51,7 +54,8 @@ def test_admin_delete_user_without_legacy_log_table(client, db_session):
     assert not inspect(db_session.get_bind()).has_table("SystemEvent")
     log_files.save_log_settings(3, "info")
     response = client.request(
-        "DELETE", f"/api/admin/users/{target_id}",
+        "DELETE",
+        f"/api/admin/users/{target_id}",
         json={"confirmation": "remove@example.com"},
     )
     assert response.status_code == 200, response.text
@@ -81,13 +85,16 @@ def test_password_verification_and_hashing_run_after_read_transaction(
     monkeypatch.setattr(auth_http, "verify_password", verify_outside_transaction)
     monkeypatch.setattr(auth_http, "hash_password", hash_outside_transaction)
     assert _login(client).status_code == 200
-    assert client.patch(
-        "/api/auth/account/password",
-        json={
-            "currentPassword": "starshipnas",
-            "newPassword": "new-password-123",
-        },
-    ).status_code == 200
+    assert (
+        client.patch(
+            "/api/auth/account/password",
+            json={
+                "currentPassword": "starshipnas",
+                "newPassword": "new-password-123",
+            },
+        ).status_code
+        == 200
+    )
 
 
 def test_avatar_file_preparation_runs_after_read_transaction(
@@ -115,13 +122,19 @@ def test_avatar_file_preparation_runs_after_read_transaction(
     )
     image = BytesIO()
     Image.new("RGB", (32, 32), "blue").save(image, format="PNG")
-    assert client.post(
-        "/api/auth/avatar", files={"avatar": ("cover.png", image.getvalue(), "image/png")}
-    ).status_code == 200
+    assert (
+        client.post(
+            "/api/auth/avatar",
+            files={"avatar": ("cover.png", image.getvalue(), "image/png")},
+        ).status_code
+        == 200
+    )
 
 
 def _login(client, account="admin@example.com", password="starshipnas"):
-    return client.post("/api/auth/login", json={"account": account, "password": password})
+    return client.post(
+        "/api/auth/login", json={"account": account, "password": password}
+    )
 
 
 def test_first_run_setup_creates_only_one_admin_and_signs_in(client, db_session):
@@ -533,9 +546,7 @@ def test_login_account_change_requires_password_and_rejects_case_insensitive_dup
     assert changed.status_code == 200
     assert changed.json()["data"]["user"]["account"] == "new"
     assert db_session.get(User, user.id).account == "new"
-    assert (
-        client.get("/api/auth/me").json()["data"]["user"]["account"] == "new"
-    )
+    assert client.get("/api/auth/me").json()["data"]["user"]["account"] == "new"
 
 
 def test_account_name_change_is_trimmed_and_returned_by_session(client, db_session):
@@ -848,7 +859,9 @@ def test_password_reset_capability_reports_local_file_path(client, test_settings
 
 @pytest.mark.parametrize("account", ["123", " 中 文:@# ", "😀" * 16])
 def test_free_form_account_setup_and_login(client, account):
-    rejected = client.post("/api/auth/setup", json={"account": account, "password": "12345"})
+    rejected = client.post(
+        "/api/auth/setup", json={"account": account, "password": "12345"}
+    )
     assert rejected.status_code == 422
     credentials = {"account": account, "password": "123456"}
     created = client.post("/api/auth/setup", json=credentials)
@@ -866,10 +879,21 @@ def test_admin_account_length_and_legacy_edits(client, db_session):
     assert edited.status_code == 200, edited.text
     assert edited.json()["data"]["user"]["account"] == legacy
     for invalid in ["   ", "😀" * 17]:
-        assert client.patch(endpoint, json={"account": invalid}).status_code in (400, 422)
-        assert client.post("/api/admin/users", json={
-            "name": "Reader", "account": invalid, "password": "starshipnas",
-        }).status_code == 422
+        assert client.patch(endpoint, json={"account": invalid}).status_code in (
+            400,
+            422,
+        )
+        assert (
+            client.post(
+                "/api/admin/users",
+                json={
+                    "name": "Reader",
+                    "account": invalid,
+                    "password": "starshipnas",
+                },
+            ).status_code
+            == 422
+        )
     body = {"name": "Reader", "account": " 读者 A ", "password": "123456"}
     created = client.post("/api/admin/users", json=body)
     assert created.status_code == 201, created.text

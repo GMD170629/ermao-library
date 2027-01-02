@@ -25,7 +25,9 @@ def test_remote_cover_rechecks_state_after_publish_and_reverts_stale_file(tmp_pa
             nonlocal active, checks
             active = True
             checks += 1
-            return original if checks < 3 else RecognizedCoverState("book", "changed.png")
+            return (
+                original if checks < 3 else RecognizedCoverState("book", "changed.png")
+            )
 
         def mark_cover_ready(self, **kwargs):
             raise AssertionError("A stale cover must not be written")
@@ -38,7 +40,9 @@ def test_remote_cover_rechecks_state_after_publish_and_reverts_stale_file(tmp_pa
     class Publication:
         def publish(self, **kwargs):
             assert not active
-            return PublishedRecognizedCover("book", "new.png", tmp_path / "new.png", None)
+            return PublishedRecognizedCover(
+                "book", "new.png", tmp_path / "new.png", None
+            )
 
         def revert(self, published):
             nonlocal reverted
@@ -53,7 +57,9 @@ def test_remote_cover_rechecks_state_after_publish_and_reverts_stale_file(tmp_pa
         def commit(self):
             raise AssertionError("A stale cover must not commit")
 
-    use_case = ApplyRecognizedCover(Metadata(), Downloader(), Publication(), UnitOfWork())
+    use_case = ApplyRecognizedCover(
+        Metadata(), Downloader(), Publication(), UnitOfWork()
+    )
     with pytest.raises(InvalidRecognizedMetadataError, match="METADATA_CHANGED"):
         use_case.apply(
             actor=LibraryActor("user", True, True, True, ("library",)),

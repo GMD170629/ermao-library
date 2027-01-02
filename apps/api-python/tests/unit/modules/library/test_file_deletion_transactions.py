@@ -47,15 +47,22 @@ def test_delete_plan_releases_topology_read_before_inventory(tmp_path):
         lambda: "plan",
         None,
     )
-    assert use_case.plan("user", "grant", frozenset({"library"}), ("node",)).id == "plan"
+    assert (
+        use_case.plan("user", "grant", frozenset({"library"}), ("node",)).id == "plan"
+    )
 
 
 def test_delete_execution_releases_read_transactions_before_file_access(tmp_path):
     active = False
     source = MoveSource("node", "library", "source", tmp_path, "revision", ("book",))
     plan = DeletePlan(
-        "plan", "user", "grant", 1, 1000,
-        (DeleteTarget(source, MoveInventory((), 0, 0)),), execution_version=2,
+        "plan",
+        "user",
+        "grant",
+        1,
+        1000,
+        (DeleteTarget(source, MoveInventory((), 0, 0)),),
+        execution_version=2,
     )
 
     class Store:
@@ -99,9 +106,15 @@ def test_delete_execution_releases_read_transactions_before_file_access(tmp_path
         return source
 
     use_case = FileDeletions(
-        topology, Store(), UnitOfWork(), Files(),
-        lambda item: "task", lambda task_id: "SUCCEEDED",
-        lambda: 2, lambda: "new", None,
+        topology,
+        Store(),
+        UnitOfWork(),
+        Files(),
+        lambda item: "task",
+        lambda task_id: "SUCCEEDED",
+        lambda: 2,
+        lambda: "new",
+        None,
     )
     result = use_case.execute("plan", "user", "grant", Authorization())
     assert result.targets[0].stage == "COMPLETED"

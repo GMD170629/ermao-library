@@ -36,7 +36,9 @@ LOGGER = logging.getLogger("tests.diagnostics")
 
 
 def test_exception_message_preserves_full_original_message_and_cause() -> None:
-    original = "PermissionError: [Errno 13] Permission denied: '/private/books/book.epub'"
+    original = (
+        "PermissionError: [Errno 13] Permission denied: '/private/books/book.epub'"
+    )
     cause = PermissionError(13, "Permission denied", "/private/books/book.epub")
     message = "token=original-value\n" + "完整错误" * 2000 + "\n\n"
     error = RuntimeError(message)
@@ -63,7 +65,9 @@ def test_process_log_preserves_full_sql_bindings() -> None:
     logger.addHandler(handler)
     statement = "UPDATE t SET password = 'literal', path = '/private/books/a.txt'"
     params = {"token": "binding-value", "path": "/private/books/b.txt"}
-    error = OperationalError(statement, params, RuntimeError("driver failed"), hide_parameters=True)
+    error = OperationalError(
+        statement, params, RuntimeError("driver failed"), hide_parameters=True
+    )
     try:
         prepare_exception_diagnostic(logger, "sql.failed", error)
     finally:
@@ -138,12 +142,15 @@ def test_diagnostic_text_preserves_basic_and_bearer_authorization() -> None:
     assert "RuntimeError:" in cleaned
 
 
-@pytest.mark.parametrize("value", [
-    "[parameters: (('a]b', 'value'), [1, 2, 3])]\ntrailing-value",
-    "[parameters: (1,\n 'multiline-value')]",
-    "[parameters: (1, 'unclosed-value') trailing-value",
-    "[SQL: INSERT INTO t VALUES ('value ] one', 'value two')]",
-])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "[parameters: (('a]b', 'value'), [1, 2, 3])]\ntrailing-value",
+        "[parameters: (1,\n 'multiline-value')]",
+        "[parameters: (1, 'unclosed-value') trailing-value",
+        "[SQL: INSERT INTO t VALUES ('value ] one', 'value two')]",
+    ],
+)
 def test_sql_text_and_parameters_are_not_removed(value: str) -> None:
     assert diagnostic_text(value) == value
 
@@ -160,15 +167,9 @@ def test_real_sqlalchemy_exception_parameters_are_preserved(
         )
 
     with pytest.raises(IntegrityError) as excinfo, engine.begin() as connection:
-        statement = text(
-            "INSERT INTO t (id, a, b) VALUES (:id, :a, :b)"
-        )
-        connection.execute(
-            statement, {"id": 1, "a": "safe", "b": "safe"}
-        )
-        connection.execute(
-            statement, {"id": 1, "a": tricky, "b": sensitive}
-        )
+        statement = text("INSERT INTO t (id, a, b) VALUES (:id, :a, :b)")
+        connection.execute(statement, {"id": 1, "a": "safe", "b": "safe"})
+        connection.execute(statement, {"id": 1, "a": tricky, "b": sensitive})
 
     error = excinfo.value
     # The raw database exception genuinely contains the parameters.
@@ -327,7 +328,7 @@ def test_serialize_system_event_is_backward_compatible_with_legacy_metadata() ->
 
 def test_diagnostic_text_preserves_quoted_json_and_python_dict_credentials() -> None:
     text = (
-        "{\"password\": \"json-secret\", \"apiKey\": \"key-secret\"}\n"
+        '{"password": "json-secret", "apiKey": "key-secret"}\n'
         "{'refresh_token': 'dict-secret', 'nested': {'token': 'nested-secret'}}\n"
         "Bearer eyJhbGciOiJIUzI1NiJ9.payload.signature"
     )
@@ -361,7 +362,6 @@ def test_running_log_preserves_raw_exception_without_correlation() -> None:
             logger,
             "handler.test_failed",
             error,
-
         )
     finally:
         logger.handlers = []
@@ -396,7 +396,6 @@ def test_configure_logging_preserves_existing_handler_and_emits_context() -> Non
                 logging.getLogger("ermao.test.existing_handler"),
                 "existing.handler.test",
                 error,
-
             )
         output = stream.getvalue()
         assert existing.stream is stream
@@ -484,9 +483,7 @@ def test_exception_group_reuses_leaf_diagnostic_id() -> None:
     assert outer is not inner
     assert outer.diagnostic_id != inner.diagnostic_id
     # Repeated propagation of the same group must not create a second event.
-    assert (
-        prepare_exception_diagnostic(LOGGER, "group.failure.again", group) is outer
-    )
+    assert prepare_exception_diagnostic(LOGGER, "group.failure.again", group) is outer
 
 
 def test_exception_group_records_unrecorded_member_with_recorded_sibling() -> None:
@@ -503,13 +500,15 @@ def test_exception_group_records_unrecorded_member_with_recorded_sibling() -> No
     diagnostics = snapshot.metadata["diagnostics"]
     assert diagnostics["memberCount"] == 2
     assert len(diagnostics["members"]) == diagnostics["memberCount"]
-    assert any(member["exceptionType"].endswith("RuntimeError") for member in diagnostics["members"])
+    assert any(
+        member["exceptionType"].endswith("RuntimeError")
+        for member in diagnostics["members"]
+    )
     assert "relatedIds" not in diagnostics
     assert "beta-secret" in json.dumps(snapshot.metadata, ensure_ascii=False)
     # The previously unrecorded leaf now carries the aggregate diagnostic.
     assert (
-        prepare_exception_diagnostic(LOGGER, "leaf.later", unrecorded_leaf)
-        is snapshot
+        prepare_exception_diagnostic(LOGGER, "leaf.later", unrecorded_leaf) is snapshot
     )
 
 
@@ -551,7 +550,10 @@ def test_nested_group_does_not_rerecord_recorded_inner_group() -> None:
     diagnostics = snapshot.metadata["diagnostics"]
     assert "relatedIds" not in diagnostics
     assert len(diagnostics["members"]) == diagnostics["memberCount"]
-    assert any(member["exceptionType"].endswith("KeyError") for member in diagnostics["members"])
+    assert any(
+        member["exceptionType"].endswith("KeyError")
+        for member in diagnostics["members"]
+    )
     assert prepare_exception_diagnostic(LOGGER, "leaf.e", leaf_e) is snapshot
     # The already recorded inner group is not expanded into new events.
     assert (
@@ -666,9 +668,7 @@ def _raw_logger(name: str, *, preserve_args: bool = False):
         logger.setLevel(original_level)
 
 
-def _assert_no_logging_error(
-    capsys: pytest.CaptureFixture[str], *secrets: str
-) -> None:
+def _assert_no_logging_error(capsys: pytest.CaptureFixture[str], *secrets: str) -> None:
     captured = capsys.readouterr()
     assert "Logging error" not in captured.err
     assert "cannot unpack" not in captured.err
@@ -742,9 +742,7 @@ def test_json_metadata_preserves_raw_exception_without_extra_context() -> None:
     try:
         raise RuntimeError('password="meta-secret" token=meta-token')
     except RuntimeError as error:
-        snapshot = prepare_exception_diagnostic(
-            LOGGER, "metadata.test", error
-        )
+        snapshot = prepare_exception_diagnostic(LOGGER, "metadata.test", error)
 
     serialized = json.dumps(snapshot.metadata, ensure_ascii=False)
     assert "meta-secret" in serialized

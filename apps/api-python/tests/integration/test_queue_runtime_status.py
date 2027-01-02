@@ -13,8 +13,10 @@ def test_import_heartbeat_combines_successes_without_delaying_status_or_losing_s
     db_session, monkeypatch
 ):
     pump = QueueHeartbeatPump(
-        sessionmaker(bind=db_session.get_bind()), queue_name="import",
-        instance_id="batch", poll_interval_seconds=1,
+        sessionmaker(bind=db_session.get_bind()),
+        queue_name="import",
+        instance_id="batch",
+        poll_interval_seconds=1,
     )
     clock = 1_790_000_000_000
     monkeypatch.setattr(queue_runtime, "now_timestamp_ms", lambda: clock)
@@ -45,7 +47,9 @@ def test_import_heartbeat_combines_successes_without_delaying_status_or_losing_s
     clock += 20
     pump.stop()
     db_session.refresh(row)
-    assert row.status == "stopped" and to_timestamp_ms(row.last_processed_at) == clock - 20
+    assert (
+        row.status == "stopped" and to_timestamp_ms(row.last_processed_at) == clock - 20
+    )
 
 
 def test_periodic_heartbeat_preserves_paused_status(db_session):
@@ -87,6 +91,7 @@ def test_every_heartbeat_write_failure_retains_real_database_cause(
     db_session, monkeypatch, caplog
 ):
     from app.modules.system.infrastructure.log_files import save_log_settings
+
     save_log_settings(3, "debug")
     import sqlite3
 
@@ -110,7 +115,9 @@ def test_every_heartbeat_write_failure_retains_real_database_cause(
     pump.pulse()
     pump.pulse()
     with factory() as _db:
-        events = [row for row in log_records() if row.action == 'queue.heartbeat_deferred']
+        events = [
+            row for row in log_records() if row.action == "queue.heartbeat_deferred"
+        ]
     assert len(events) == 2
     assert len({event.id for event in events}) == 2
     assert all("taskId" not in event.metadata_json for event in events)
@@ -119,4 +126,13 @@ def test_every_heartbeat_write_failure_retains_real_database_cause(
         assert cause["databaseCode"] == sqlite3.SQLITE_BUSY
         assert cause["databaseErrorName"] == "SQLITE_BUSY"
         assert cause["message"] == "database is locked"
-    assert len([record for record in caplog.records if "UPDATE QueueRuntimeState" in record.getMessage()]) == 2
+    assert (
+        len(
+            [
+                record
+                for record in caplog.records
+                if "UPDATE QueueRuntimeState" in record.getMessage()
+            ]
+        )
+        == 2
+    )

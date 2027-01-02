@@ -71,7 +71,9 @@ class ListLibraryNavigationSources:
     def __init__(self, queries: LibraryNavigationSourceQueries) -> None:
         self._queries = queries
 
-    def execute(self, context: AuthorizationContext) -> tuple[LibraryNavigationSource, ...]:
+    def execute(
+        self, context: AuthorizationContext
+    ) -> tuple[LibraryNavigationSource, ...]:
         return self._queries.navigation_sources(context)
 
 
@@ -267,9 +269,13 @@ class SearchLibraryFilterOptions:
     ) -> LibraryFilterOptionPage:
         normalized_query = query.strip()
         if len(normalized_query) > 100:
-            raise InvalidLibraryFacetRequest("library filter query must be at most 100 characters")
+            raise InvalidLibraryFacetRequest(
+                "library filter query must be at most 100 characters"
+            )
         if not 1 <= limit <= 50:
-            raise InvalidLibraryFacetRequest("library filter option limit must be between 1 and 50")
+            raise InvalidLibraryFacetRequest(
+                "library filter option limit must be between 1 and 50"
+            )
         return self.query.search_options(
             context,
             source=source,

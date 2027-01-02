@@ -46,7 +46,9 @@ class _BookResourceRun:
 
     def is_current(self, *, preparing: bool = False) -> bool:
         if not self.queue.book_run_is_current(
-            self.operation_id, execution_version=self.execution_version, for_update=not preparing
+            self.operation_id,
+            execution_version=self.execution_version,
+            for_update=not preparing,
         ):
             return False
         return self.resources.resource_matches_owner(
@@ -108,7 +110,10 @@ class _BookResourceRun:
         self.position_complete = True
 
     def fail(
-        self, *, error_summary: str, finished_at: datetime,
+        self,
+        *,
+        error_summary: str,
+        finished_at: datetime,
         result_persisted: bool = False,
     ) -> None:
         self.error_summary = error_summary
@@ -171,7 +176,9 @@ class ProcessBookResources:
                     or resource.library_id != task.library_id
                 ):
                     if not self._queue.book_run_is_current(
-                        task.id, execution_version=task.execution_version, for_update=False
+                        task.id,
+                        execution_version=task.execution_version,
+                        for_update=False,
                     ):
                         return BookResourceBatchResult("cancelled")
                     return BookResourceBatchResult("failed", "RESOURCE_OUTSIDE_BOOK")

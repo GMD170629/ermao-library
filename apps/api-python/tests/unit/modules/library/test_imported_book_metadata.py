@@ -29,13 +29,17 @@ class _Repository:
         self.stale = stale
         self.title = "Original"
 
-    def load(self, source_node_id: str, *, ignore_import_activity: bool = False) -> ImportedBookSnapshot:
+    def load(
+        self, source_node_id: str, *, ignore_import_activity: bool = False
+    ) -> ImportedBookSnapshot:
         return self.snapshot
 
     def inspect(self, snapshot: ImportedBookSnapshot) -> IdentifiedBookMetadata:
         return IdentifiedBookMetadata(PublicationMetadata(title="New"), _png("blue"))
 
-    def still_current(self, snapshot: ImportedBookSnapshot, *, ignore_import_activity: bool = False) -> bool:
+    def still_current(
+        self, snapshot: ImportedBookSnapshot, *, ignore_import_activity: bool = False
+    ) -> bool:
         return not self.stale
 
     def apply(
@@ -111,8 +115,18 @@ def test_failed_or_stale_identification_keeps_original_book_and_cover(
 @pytest.mark.parametrize("stale", [False, True])
 def test_no_cover_keeps_the_task_check_and_write_in_one_transaction(tmp_path, stale):
     snapshot = ImportedBookSnapshot(
-        "book", "root", 1, "[]", str(tmp_path), "Book", True,
-        ("SIDECAR_OPF", "EMBEDDED", "PATH"), (), None, None, False,
+        "book",
+        "root",
+        1,
+        "[]",
+        str(tmp_path),
+        "Book",
+        True,
+        ("SIDECAR_OPF", "EMBEDDED", "PATH"),
+        (),
+        None,
+        None,
+        False,
     )
     events = []
 
@@ -149,7 +163,9 @@ def test_no_cover_keeps_the_task_check_and_write_in_one_transaction(tmp_path, st
 
     repository = NoCoverRepository(snapshot, stale)
     use_case = IdentifyImportedBook(
-        repository, FilesystemSourceNodeCoverPublication(tmp_path), UnitOfWork(repository, False)
+        repository,
+        FilesystemSourceNodeCoverPublication(tmp_path),
+        UnitOfWork(repository, False),
     )
     outcome = use_case.execute("root", book_run_current=current)
     assert events == ["task", "commit", "inspect", "task", "metadata"] + (
@@ -165,8 +181,18 @@ def test_identification_rechecks_state_after_file_publication(tmp_path):
     published = covers.publish(old, previous_stored_path=None)
     covers.complete(published, previous_stored_path=None)
     snapshot = ImportedBookSnapshot(
-        "book", "root", 1, "[]", str(tmp_path), "Book", True,
-        ("SIDECAR_OPF", "EMBEDDED", "PATH"), (), None, old.stored_path, False,
+        "book",
+        "root",
+        1,
+        "[]",
+        str(tmp_path),
+        "Book",
+        True,
+        ("SIDECAR_OPF", "EMBEDDED", "PATH"),
+        (),
+        None,
+        old.stored_path,
+        False,
     )
 
     class ChangingRepository(_Repository):

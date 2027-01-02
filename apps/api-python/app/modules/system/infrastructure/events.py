@@ -1,4 +1,5 @@
 """System event file persistence, committed audit events, and streaming queries."""
+
 from __future__ import annotations
 
 from collections import Counter
@@ -56,12 +57,18 @@ def set_retention_days(db: Session, days: int) -> dict[str, Any]:
     return system_event_storage_view(db)
 
 
-def prune_system_events(db: Session, retention_days: int | None = None) -> dict[str, int]:
+def prune_system_events(
+    db: Session, retention_days: int | None = None
+) -> dict[str, int]:
     if retention_days is not None:
         deleted = save_log_settings(retention_days, log_settings()["minimumLevel"])
     else:
         deleted = prune_log_files()
-    return {"deleted": deleted, "sizeBytes": log_size_bytes(), "retentionDays": configured_retention_days(db)}
+    return {
+        "deleted": deleted,
+        "sizeBytes": log_size_bytes(),
+        "retentionDays": configured_retention_days(db),
+    }
 
 
 def prepare_system_event(
@@ -91,14 +98,21 @@ def prepare_system_event(
 
 def event_record(event: PreparedSystemEvent) -> dict[str, Any]:
     return {
-        "id": event.id, "level": event.level, "source": event.source,
-        "actorType": event.actor_type, "actorId": event.actor_id,
-        "action": event.action, "message": event.message,
-        "metadata": event.metadata, "createdAt": timestamp_ms_to_iso(event.created_at),
+        "id": event.id,
+        "level": event.level,
+        "source": event.source,
+        "actorType": event.actor_type,
+        "actorId": event.actor_id,
+        "action": event.action,
+        "message": event.message,
+        "metadata": event.metadata,
+        "createdAt": timestamp_ms_to_iso(event.created_at),
     }
 
 
-def write_prepared_system_events(db: Session, events: list[PreparedSystemEvent] | tuple[PreparedSystemEvent, ...]) -> list[str]:
+def write_prepared_system_events(
+    db: Session, events: list[PreparedSystemEvent] | tuple[PreparedSystemEvent, ...]
+) -> list[str]:
     # Keep audit success tied to the owning transaction. Never INSERT log rows.
     if not events:
         return []
@@ -149,7 +163,9 @@ def record_system_event(
 
 
 def get_system_event(db: Session, event_id: str) -> dict[str, Any] | None:
-    return next((event for event in read_log_events() if event.get("id") == event_id), None)
+    return next(
+        (event for event in read_log_events() if event.get("id") == event_id), None
+    )
 
 
 def feedback_event_bundle(db: Session, event_id: str) -> list[dict[str, Any]]:
@@ -158,16 +174,33 @@ def feedback_event_bundle(db: Session, event_id: str) -> list[dict[str, Any]]:
 
 
 def list_event_source_facets(db: Session) -> list[dict[str, Any]]:
-    return [{"source": key, "count": count} for key, count in sorted(Counter(event["source"] for event in read_log_events()).items())]
+    return [
+        {"source": key, "count": count}
+        for key, count in sorted(
+            Counter(event["source"] for event in read_log_events()).items()
+        )
+    ]
 
 
 def list_event_level_facets(db: Session) -> list[dict[str, Any]]:
-    return [{"level": key, "count": count} for key, count in sorted(Counter(event["level"] for event in read_log_events()).items())]
+    return [
+        {"level": key, "count": count}
+        for key, count in sorted(
+            Counter(event["level"] for event in read_log_events()).items()
+        )
+    ]
 
 
-def list_system_events_page(db: Session, *, page: int, page_size: int,
-    level: str | None = None, source: str | None = None, search: str | None = None,
-    date_from_ms: int | None = None, date_to_ms: int | None = None,
+def list_system_events_page(
+    db: Session,
+    *,
+    page: int,
+    page_size: int,
+    level: str | None = None,
+    source: str | None = None,
+    search: str | None = None,
+    date_from_ms: int | None = None,
+    date_to_ms: int | None = None,
 ) -> SystemEventPageSnapshot:
     page = max(1, page)
     page_size = min(100, max(1, page_size))
@@ -183,7 +216,13 @@ def list_system_events_page(db: Session, *, page: int, page_size: int,
             continue
         if source and event["source"] != source:
             continue
-        if search and search.strip().casefold() not in " ".join(str(event.get(key, "")) for key in ("id", "message", "action")).casefold():
+        if (
+            search
+            and search.strip().casefold()
+            not in " ".join(
+                str(event.get(key, "")) for key in ("id", "message", "action")
+            ).casefold()
+        ):
             continue
         created = to_timestamp_ms(event.get("createdAt")) or 0
         if date_from_ms is not None and created < date_from_ms:
@@ -199,9 +238,14 @@ def list_system_events_page(db: Session, *, page: int, page_size: int,
     total_pages = max(1, (total + page_size - 1) // page_size)
     if page > total_pages:
         selected = last_page
-    return SystemEventPageSnapshot(selected, total, min(page, total_pages),
+    return SystemEventPageSnapshot(
+        selected,
+        total,
+        min(page, total_pages),
         [{"source": key, "count": count} for key, count in sorted(sources.items())],
-        [{"level": key, "count": count} for key, count in sorted(levels.items())], log_size_bytes())
+        [{"level": key, "count": count} for key, count in sorted(levels.items())],
+        log_size_bytes(),
+    )
 
 
 def clear_all_system_events(db: Session) -> int:

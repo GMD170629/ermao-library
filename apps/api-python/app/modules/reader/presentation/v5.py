@@ -1481,11 +1481,13 @@ def get_comic_manifest_v5(
             resourceId=resource_id,
             revision=index.revision,
             sourceFormat=cast(
-                Literal["cbz", "zip", "cbr", "rar", "cb7", "7z", "image_dir"], source_format
+                Literal["cbz", "zip", "cbr", "rar", "cb7", "7z", "image_dir"],
+                source_format,
             ),
             pageCount=len(pages),
             readingDirection=next(
-                (s.reading_direction for s in index.sources if s.role == "PRIMARY"), None
+                (s.reading_direction for s in index.sources if s.role == "PRIMARY"),
+                None,
             ),
             readingOrder=pages,
         )
@@ -1555,7 +1557,8 @@ def get_comic_page_v5(
             page.media_type,
             route="reader-v5-comic-page",
             asset_id=page.id,
-            password=password, portable=portable,
+            password=password,
+            portable=portable,
         )
     else:
         page_response = media_streaming.send_comic_page_file(

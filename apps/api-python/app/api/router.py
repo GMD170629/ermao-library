@@ -30,11 +30,11 @@ from app.modules.library.presentation.admin_overview import (
     router as admin_overview_router,
 )
 from app.modules.library.presentation.http import router as library_router
-from app.modules.library.presentation.mobile_catalog import (
-    router as mobile_catalog_router,
-)
 from app.modules.media.presentation.http import router as media_router
 from app.modules.metadata.presentation.http import router as metadata_router
+from app.modules.mobile.presentation.catalog import (
+    router as mobile_catalog_router,
+)
 from app.modules.mobile.presentation.http import router as mobile_router
 from app.modules.opds.presentation.settings_http import router as opds_settings_router
 from app.modules.organize.presentation.http import router as organize_router

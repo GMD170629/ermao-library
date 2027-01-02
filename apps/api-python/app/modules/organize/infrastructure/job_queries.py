@@ -183,7 +183,9 @@ def _search_predicates(
                         ).like(term),
                         and_(
                             MetadataLookupTask.status == "PENDING",
-                            func.lower(func.coalesce(MetadataLookupTask.provider_order, "")).like(term),
+                            func.lower(
+                                func.coalesce(MetadataLookupTask.provider_order, "")
+                            ).like(term),
                         ),
                     ),
                 )
@@ -228,7 +230,9 @@ def _search_predicates(
                             == provider_key,
                             and_(
                                 MetadataLookupTask.status == "PENDING",
-                                func.lower(func.coalesce(MetadataLookupTask.provider_order, "")).like(f'%"{provider_key}"%'),
+                                func.lower(
+                                    func.coalesce(MetadataLookupTask.provider_order, "")
+                                ).like(f'%"{provider_key}"%'),
                             ),
                         ),
                     )
@@ -514,7 +518,8 @@ def metadata_sources(
     # The configured order describes a pending task, not which sites were used.
     provider_order = (
         _json_string_list(lookup.get("providerOrder"))
-        if lookup and lookup.get("status") == "PENDING" else []
+        if lookup and lookup.get("status") == "PENDING"
+        else []
     )
     for source in [
         (lookup or {}).get("resultSource"),

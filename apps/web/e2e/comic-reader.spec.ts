@@ -1332,6 +1332,10 @@ test('guided comic double tap selects the second page of a spread and restores t
   await comicButton(page, '返回阅读设置').click();
   await comicButton(page, '关闭面板').click();
   await expect(pageSlot(page, 1).locator('img')).toHaveJSProperty('naturalWidth', 320);
+  // Closing settings leaves the toolbar up. Dismiss it before the double tap.
+  await expect(comicButton(page, '目录')).toBeVisible();
+  await activeComic(page).click();
+  await expect(comicButton(page, '目录')).toBeHidden();
   await pageSlot(page, 1).dblclick();
   await expectGuideColor(page, 'f08020');
   await expect(pageSlot(page, 1)).toBeVisible();
@@ -2003,7 +2007,9 @@ test('comic vertical pager, nine-zone taps, image filters and pause-on-touch aut
   await expect(page.locator('[data-comic-continuous="true"]')).toBeVisible();
   await comicButton(page, '结束自动阅读').click();
   await expect(page.locator('[data-reader-auto]')).toHaveCount(0);
-  await page.locator('[data-comic-continuous="true"]').click();
+  await expect(page.locator('[data-comic-continuous="true"]')).toBeHidden();
+  await expect(activeComic(page)).toBeVisible();
+  await showComicControls(page);
   await comicButton(page, '阅读设置').click();
   await comicButton(page, '自动阅读').click();
   await expect(comicButton(page, '开始翻页')).toBeVisible();

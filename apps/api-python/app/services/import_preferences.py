@@ -95,7 +95,11 @@ def load_raw_import_preferences_projection(
         )
     except SQLAlchemyError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "services.import_preferences.load_raw_import_preferences_projection.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "services.import_preferences.load_raw_import_preferences_projection.failed",
+            error,
+        )
         return RawImportPreferencesProjection(available=False)
     return RawImportPreferencesProjection(available=True, rows=copied_rows)
 

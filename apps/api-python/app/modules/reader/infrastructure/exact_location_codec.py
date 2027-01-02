@@ -84,7 +84,11 @@ def decode_exact_location(raw_json: str | None) -> ReaderExactLocationDto | None
             )
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.reader.infrastructure.exact_location_codec.decode_exact_location.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.reader.infrastructure.exact_location_codec.decode_exact_location.failed",
+            error,
+        )
         return None
     return None
 

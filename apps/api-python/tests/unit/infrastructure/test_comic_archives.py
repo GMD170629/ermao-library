@@ -342,7 +342,10 @@ def test_cbz_retains_large_pages_and_extracts_large_cover(tmp_path: Path) -> Non
         output.writestr("001.future", content)
         output.writestr("002.future", b"readable")
     parsed = inspect_comic_archive(archive)
-    assert [page["entryPath"] for page in parsed["pages"]] == ["001.future", "002.future"]
+    assert [page["entryPath"] for page in parsed["pages"]] == [
+        "001.future",
+        "002.future",
+    ]
     assert parsed["coverContent"] == content
     cover = extract_comic_cover(
         tmp_path / "storage", archive, "book-1", "resource-1", "asset-1", "001.future"
@@ -425,12 +428,18 @@ def test_zip_import_reads_only_directory_cover_and_metadata(
         # Deliberately reverse directory order to also exercise natural page sorting.
         for index in range(200, 0, -1):
             output.writestr(f"{index}.png", _tiny_png() + bytes(8192))
-        output.writestr("ComicInfo.xml", "<ComicInfo><Title>Example</Title></ComicInfo>")
+        output.writestr(
+            "ComicInfo.xml", "<ComicInfo><Title>Example</Title></ComicInfo>"
+        )
     with zipfile.ZipFile(path) as source:
         infos = source.infolist()
     ordinary_spans = [
-        (info.header_offset, info.header_offset + 30 + len(info.filename.encode()) + info.compress_size)
-        for info in infos if info.filename not in {"1.png", "ComicInfo.xml"}
+        (
+            info.header_offset,
+            info.header_offset + 30 + len(info.filename.encode()) + info.compress_size,
+        )
+        for info in infos
+        if info.filename not in {"1.png", "ComicInfo.xml"}
     ]
     reads: list[tuple[int, int]] = []
 
@@ -487,9 +496,11 @@ def test_zip_member_integrity_is_enforced_on_read_and_page_delivery(
     else:
         # Extend the second member's declared data into the next member header.
         cursor = central_start
-        while raw[cursor:cursor + 4] == b"PK\x01\x02":
-            name_size, extra_size, comment_size = struct.unpack_from("<HHH", raw, cursor + 28)
-            if raw[cursor + 46:cursor + 46 + name_size] == b"002.png":
+        while raw[cursor : cursor + 4] == b"PK\x01\x02":
+            name_size, extra_size, comment_size = struct.unpack_from(
+                "<HHH", raw, cursor + 28
+            )
+            if raw[cursor + 46 : cursor + 46 + name_size] == b"002.png":
                 struct.pack_into("<I", raw, cursor + 20, info.compress_size + 1)
                 break
             cursor += 46 + name_size + extra_size + comment_size
@@ -498,7 +509,11 @@ def test_zip_member_integrity_is_enforced_on_read_and_page_delivery(
     path.write_bytes(raw)
 
     parsed = inspect_comic_archive(path)
-    assert [page["entryPath"] for page in parsed["pages"]] == ["001.png", "002.png", "003.png"]
+    assert [page["entryPath"] for page in parsed["pages"]] == [
+        "001.png",
+        "002.png",
+        "003.png",
+    ]
     assert parsed["pageCount"] == 3
     with open_comic_archive(path) as archive:
         with pytest.raises(ComicArchiveInvalidError) as failure:
@@ -512,8 +527,14 @@ def test_zip_member_integrity_is_enforced_on_read_and_page_delivery(
     @app.get("/page/{name}")
     def page(name: str, request: Request):
         return http_streaming.send_pse_page_zip_entry(
-            path, name, request, "reader-1", test_settings,
-            max_width=None, asset_id="comic-asset", output_media_type="image/png",
+            path,
+            name,
+            request,
+            "reader-1",
+            test_settings,
+            max_width=None,
+            asset_id="comic-asset",
+            output_media_type="image/png",
         )
 
     with TestClient(app) as client:

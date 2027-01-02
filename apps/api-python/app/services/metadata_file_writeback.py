@@ -304,7 +304,8 @@ def process_next_metadata_writeback(
         preparation = _claim_preparation_uow(db, owner_id)
         if preparation is not None:
             with exception_diagnostic_boundary(
-                LOGGER, "metadata.writeback_preparation_failed",
+                LOGGER,
+                "metadata.writeback_preparation_failed",
             ):
                 try:
                     targets = writeback_queue.prepare_targets_from_snapshot(preparation)
@@ -323,7 +324,8 @@ def process_next_metadata_writeback(
         preparation = _claim_preparation_uow(db, owner_id)
         if preparation is not None:
             with exception_diagnostic_boundary(
-                LOGGER, "metadata.writeback_preparation_failed",
+                LOGGER,
+                "metadata.writeback_preparation_failed",
             ):
                 try:
                     targets = writeback_queue.prepare_targets_from_snapshot(preparation)
@@ -340,7 +342,8 @@ def process_next_metadata_writeback(
     if target is None:
         return False
     with exception_diagnostic_boundary(
-        LOGGER, "metadata.writeback_target_failed",
+        LOGGER,
+        "metadata.writeback_target_failed",
     ):
         try:
             if "standard_operation_id" in target.get("payload", {}):
@@ -374,7 +377,9 @@ def process_next_metadata_writeback(
                         if item not in {"sourceSize", "sourceMtimeMs", "coverPath"}
                     )
                     warning_code = (
-                        str(target.get("warningCode")) if target.get("warningCode") else None
+                        str(target.get("warningCode"))
+                        if target.get("warningCode")
+                        else None
                     )
                 # Only the final rename holds the writer. Expensive preparation
                 # remains outside it. Removal either commits first and rejects
@@ -383,7 +388,10 @@ def process_next_metadata_writeback(
                 source_path = str(target["sourcePath"])
                 with MetadataWriteTransaction(db):
                     if not writeback_queue.lock_target_for_publication(
-                        db, target_id, owner_id, now=publication_time,
+                        db,
+                        target_id,
+                        owner_id,
+                        now=publication_time,
                     ):
                         return True
                     output, published_size_bytes, published_mtime_ms = (

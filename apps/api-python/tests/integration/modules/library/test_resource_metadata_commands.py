@@ -134,7 +134,9 @@ def test_resource_metadata_update_preserves_identity_owned_fields(
     assert updated.resource_index == 1
 
 
-def test_subtitle_and_reduced_dates_are_editable_and_protected(client, db_session: Session) -> None:
+def test_subtitle_and_reduced_dates_are_editable_and_protected(
+    client, db_session: Session
+) -> None:
     _login_admin(client, db_session)
     book, resources = _resource_graph(db_session)
     db_session.commit()
@@ -149,7 +151,10 @@ def test_subtitle_and_reduced_dates_are_editable_and_protected(client, db_sessio
         db_session.expire_all()
         row = db_session.get(LibraryReadableResourceMetadata, resources[0].id)
         assert row.subtitle == patch["subtitle"]
-        assert "subtitle" in row.protected_fields and "published_at" in row.protected_fields
+        assert (
+            "subtitle" in row.protected_fields
+            and "published_at" in row.protected_fields
+        )
         assert row.published_partial == (date if date and len(date) < 10 else None)
         assert (row.published_at.date().isoformat() if row.published_at else None) == (
             date if date and len(date) == 10 else None

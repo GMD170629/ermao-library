@@ -115,7 +115,9 @@ def test_manual_scan_only_changes_the_missing_entry_policy() -> None:
 
 @pytest.mark.parametrize("trigger", ["PERIODIC", "STARTUP"])
 @pytest.mark.parametrize("active, interval", [(True, 1440), (False, 0)])
-def test_scheduled_scan_skips_busy_or_disabled_library(trigger, active, interval) -> None:
+def test_scheduled_scan_skips_busy_or_disabled_library(
+    trigger, active, interval
+) -> None:
     queue = _Queue()
     queue.active = active
     use_case = RequestLibraryScan(
@@ -125,13 +127,17 @@ def test_scheduled_scan_skips_busy_or_disabled_library(trigger, active, interval
         log=cast(PipelineLogPort, _Log()),
         scan_settings=cast(LibraryScanSettingsRepositoryPort, _Settings(interval)),
     )
-    result = use_case.execute(RequestLibraryScanCommand(library_id="library", trigger=trigger))
+    result = use_case.execute(
+        RequestLibraryScanCommand(library_id="library", trigger=trigger)
+    )
     assert not result.enqueued and result.task_id is None
     assert queue.requested_policies == []
 
 
 @pytest.mark.parametrize("trigger", ["MANUAL", "WATCHER", "UPLOAD", "ENABLE"])
-def test_explicit_or_file_event_scan_still_enqueues_when_busy_and_periodic_disabled(trigger) -> None:
+def test_explicit_or_file_event_scan_still_enqueues_when_busy_and_periodic_disabled(
+    trigger,
+) -> None:
     queue = _Queue()
     queue.active = True
     use_case = RequestLibraryScan(
@@ -141,4 +147,6 @@ def test_explicit_or_file_event_scan_still_enqueues_when_busy_and_periodic_disab
         log=cast(PipelineLogPort, _Log()),
         scan_settings=cast(LibraryScanSettingsRepositoryPort, _Settings(0)),
     )
-    assert use_case.execute(RequestLibraryScanCommand(library_id="library", trigger=trigger)).enqueued
+    assert use_case.execute(
+        RequestLibraryScanCommand(library_id="library", trigger=trigger)
+    ).enqueued

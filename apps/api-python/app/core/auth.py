@@ -76,7 +76,9 @@ def verify_password(password: str, stored: str) -> bool:
         ).hex()
     except ValueError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "authentication.password_hash_failed", error)
+        record_exception(
+            logging.getLogger(__name__), "authentication.password_hash_failed", error
+        )
         return False
     return compare_digest(candidate, expected)
 

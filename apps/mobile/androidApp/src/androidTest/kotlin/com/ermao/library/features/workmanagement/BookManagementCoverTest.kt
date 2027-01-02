@@ -384,7 +384,7 @@ class BookManagementCoverTest {
         compose.runOnIdle { assertEquals("book", targets.single().id) }
         compose.onNodeWithText("Title").performTextReplacement("Changed title")
         // Header cancellation keeps a dirty form until discard is confirmed.
-        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithContentDescription("Close").performClick()
         compose.onNodeWithText("Discard unsaved changes?").assertIsDisplayed()
         compose.onNodeWithText("Discard changes").performClick()
         compose.onNodeWithText("Changed title").assertDoesNotExist()
@@ -407,11 +407,14 @@ class BookManagementCoverTest {
         compose.onNodeWithTag("management-form").performTouchInput { swipeUp() }
         compose.onNodeWithTag("management-tags-input").performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Sci-Fi").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Sci-Fi").performClick()
+        compose.onNodeWithTag("management-tags-options").performScrollTo()
+        compose.onNodeWithText("Sci-Fi").assertIsDisplayed().performClick()
+        val chip = compose.onNodeWithContentDescription("Remove tag “Sci-Fi”")
+        chip.assertExists()
         compose.onNodeWithTag("management-tags-input").assertIsDisplayed()
         compose.onNodeWithTag("management-tags-input").performTextReplacement("sci fi;")
         compose.onAllNodesWithText("Sci-Fi").assertCountEquals(1)
-        compose.onNodeWithContentDescription("Remove tag “Sci-Fi”").performClick()
+        chip.performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithTag("management-tags-input").performTextReplacement("Fantasy")
         compose.onNodeWithText("Add “Fantasy”").assertIsDisplayed()
         // Save must include pending input without requiring Enter or a suggestion tap first.
@@ -431,7 +434,7 @@ class BookManagementCoverTest {
         compose.onNodeWithTag("management-tags-input").performImeAction()
         compose.onNodeWithContentDescription("移除标签“科幻”").assertExists()
         compose.onNodeWithContentDescription("移除标签“短篇”").assertExists()
-        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithContentDescription("关闭").performClick()
         compose.onNodeWithText("放弃更改").performClick()
         compose.runOnIdle { assertEquals(null, savedTags) }
     }
@@ -450,7 +453,7 @@ class BookManagementCoverTest {
             compose.onNodeWithText(it).assertDoesNotExist()
         }
         compose.onNodeWithText(if (chinese) "保存" else "Save").assertIsDisplayed()
-        compose.onNodeWithText(if (chinese) "取消" else "Cancel").assertIsDisplayed()
+        compose.onNodeWithContentDescription(if (chinese) "关闭" else "Close").assertIsDisplayed()
         saveScreenshot(if (chinese) "book-editor-zh" else "book-editor-en")
         // Expand the native sheet before scrolling its form; scrolling content
         // alone does not move a partially expanded sheet to its expanded anchor.
@@ -458,7 +461,7 @@ class BookManagementCoverTest {
             swipe(start = center, end = Offset(center.x, -height * 12f))
         }
         compose.onNodeWithText(if (chinese) "保存" else "Save").assertIsDisplayed()
-        compose.onNodeWithText(if (chinese) "取消" else "Cancel").assertIsDisplayed()
+        compose.onNodeWithContentDescription(if (chinese) "关闭" else "Close").assertIsDisplayed()
         saveScreenshot(if (chinese) "book-editor-bottom-zh" else "book-editor-bottom-en")
     }
 

@@ -21,6 +21,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -762,7 +764,10 @@ class ReaderScreenContentsInstrumentedTest {
         showTestHostOverKeyguard()
 
         controller.releaseContents()
-        compose.waitForIdle()
+        // The outline loads off the UI thread after the gate opens.
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasContentDescription(nextChapter) and isEnabled()).fetchSemanticsNodes().size == 1
+        }
         compose.onNodeWithContentDescription(previousChapter).assertIsNotEnabled()
         compose.onNodeWithContentDescription(nextChapter).assertIsEnabled().performClick()
         compose.waitUntil(timeoutMillis = 5_000) { controller.chapterNavigationCalls.get() == 1 }
@@ -978,11 +983,13 @@ class ReaderScreenContentsInstrumentedTest {
         val controller = DeferredContentsController()
         val initiallyOn = controller.preferences.value.display.showClock
         openSettings(controller, fontScale = 1.3f)
+        compose.onNodeWithTag("reader-setting-sheet-interface").performScrollTo().performClick()
         assertSettingLabelFits("progressStyle")
         assertSettingLabelFits("showClock")
         compose.onNodeWithTag("reader-setting-control-showClock").assertIsDisplayed().assertIsEnabled()
             .performTouchInput { click(centerRight - Offset(30.dp.toPx(), 0f)) }
         compose.waitUntil { controller.preferences.value.display.showClock != initiallyOn }
+        compose.onNodeWithTag("reader-action-close").performClick()
         compose.onNodeWithTag("reader-setting-sheet-layout").performScrollTo().performClick()
         assertSettingLabelFits("textFlow")
     }
@@ -991,8 +998,10 @@ class ReaderScreenContentsInstrumentedTest {
     fun androidReaderSettingsFollowSharedReflowableSpreadCatalog() {
         openSettings(DeferredContentsController())
         compose.onNodeWithTag("reader-setting-section-card-interface").assertIsDisplayed()
+        compose.onNodeWithTag("reader-setting-sheet-interface").performScrollTo().performClick()
         assertSettingLabelFits("progressStyle")
         compose.onNodeWithTag("reader-setting-textSpread").assertDoesNotExist()
+        compose.onNodeWithTag("reader-action-close").performClick()
         compose.onNodeWithTag("reader-setting-sheet-layout").performScrollTo().performClick()
         assertSettingLabelFits("textFlow")
         compose.onNodeWithTag("reader-setting-textSpread").performScrollTo().assertIsDisplayed()

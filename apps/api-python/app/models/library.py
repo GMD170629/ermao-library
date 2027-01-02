@@ -32,7 +32,10 @@ class Library(Base):
 
     id: Mapped[str] = mapped_column(String(191), primary_key=True, default=cuid)
     deletion_requested_at: Mapped[datetime | None] = mapped_column(
-        "deletionRequestedAt", TimestampMilliseconds(), nullable=True, index=True,
+        "deletionRequestedAt",
+        TimestampMilliseconds(),
+        nullable=True,
+        index=True,
     )
     name: Mapped[str] = mapped_column(String(191), nullable=False)
     root_path: Mapped[str] = mapped_column(
@@ -58,7 +61,9 @@ class Library(Base):
         default=False,
         server_default="0",
     )
-    filename_template: Mapped[str | None] = mapped_column("filenameTemplate", Text, nullable=True)
+    filename_template: Mapped[str | None] = mapped_column(
+        "filenameTemplate", Text, nullable=True
+    )
     ignore_patterns: Mapped[str | None] = mapped_column(
         "ignorePatterns", Text, nullable=True
     )

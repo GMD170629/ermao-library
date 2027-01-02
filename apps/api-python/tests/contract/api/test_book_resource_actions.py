@@ -55,7 +55,10 @@ def test_book_source_delete_returns_original_exception_and_preserves_database(
     if failure == "filesystem":
         assert error["code"] == "SourceFileDeletionError"
         assert "SourceFileDeletionError: failure-book" in error["message"]
-        assert f"PermissionError: [Errno 13] Permission denied: {str(folder)!r}" in error["message"]
+        assert (
+            f"PermissionError: [Errno 13] Permission denied: {str(folder)!r}"
+            in error["message"]
+        )
     else:
         assert error["code"] == "RuntimeError"
         assert error["message"] == f"RuntimeError: delete source node failed: {folder}"

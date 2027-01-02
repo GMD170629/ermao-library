@@ -47,7 +47,6 @@ class StructuredPipelineLog(PipelineLogPort):
                 event,
                 error,
                 source="import",
-
                 session_factory=self._session_factory,
             )
             return
@@ -83,7 +82,9 @@ class SqlAlchemyUnitOfWork(UnitOfWorkPort):
 
     @contextmanager
     def transaction(
-        self, *, before_rollback: BeforeRollbackDiagnostics | None = None,
+        self,
+        *,
+        before_rollback: BeforeRollbackDiagnostics | None = None,
     ) -> Iterator[None]:
         try:
             yield
@@ -96,9 +97,11 @@ class SqlAlchemyUnitOfWork(UnitOfWorkPort):
                 except Exception as diagnostic_error:  # noqa: BLE001 - retain the original transaction failure
                     capture_exception(diagnostic_error, persist=False)
                     secondary = prepare_exception_diagnostic(
-                        logger, "readable_resource.before_rollback_diagnostic_failed",
+                        logger,
+                        "readable_resource.before_rollback_diagnostic_failed",
                         diagnostic_error,
-                        source="import", action="readable_resource.diagnostic_failed",
+                        source="import",
+                        action="readable_resource.diagnostic_failed",
                     )
                     persist_exception_diagnostic(logger, secondary)
             try:
@@ -106,9 +109,11 @@ class SqlAlchemyUnitOfWork(UnitOfWorkPort):
             except Exception as rollback_error:
                 capture_exception(rollback_error, persist=False)
                 secondary = prepare_exception_diagnostic(
-                    logger, "readable_resource.transaction_rollback_failed",
+                    logger,
+                    "readable_resource.transaction_rollback_failed",
                     rollback_error,
-                    source="import", action="readable_resource.rollback_failed",
+                    source="import",
+                    action="readable_resource.rollback_failed",
                 )
                 persist_exception_diagnostic(logger, secondary)
                 raise rollback_error from error

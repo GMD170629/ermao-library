@@ -43,14 +43,18 @@ class ResourceAssetView(HttpContractModel):
 
 
 class ResourceView(HttpContractModel):
-    external_entries: list[ExternalEntryView] = Field(default_factory=list, alias="externalEntries")
+    external_entries: list[ExternalEntryView] = Field(
+        default_factory=list, alias="externalEntries"
+    )
     id: str
     book_id: str = Field(alias="bookId")
     source_node_id: str = Field(alias="sourceNodeId")
     title: str
     generated_fields: list[str] = Field(default_factory=list, alias="generatedFields")
 
-    generation_source: Literal["AI_GENERATED"] | None = Field(default=None, alias="generationSource")
+    generation_source: Literal["AI_GENERATED"] | None = Field(
+        default=None, alias="generationSource"
+    )
 
     @model_validator(mode="after")
     def derive_generation_source(self) -> Self:
@@ -99,7 +103,9 @@ class ResourceImportSummary(HttpContractModel):
 
 
 class BookView(HttpContractModel):
-    external_entries: list[ExternalEntryView] = Field(default_factory=list, alias="externalEntries")
+    external_entries: list[ExternalEntryView] = Field(
+        default_factory=list, alias="externalEntries"
+    )
     id: str
     library_id: str = Field(alias="libraryId")
     source_node_id: str = Field(alias="sourceNodeId")
@@ -107,7 +113,9 @@ class BookView(HttpContractModel):
     author: str | None = None
     generated_fields: list[str] = Field(default_factory=list, alias="generatedFields")
 
-    generation_source: Literal["AI_GENERATED"] | None = Field(default=None, alias="generationSource")
+    generation_source: Literal["AI_GENERATED"] | None = Field(
+        default=None, alias="generationSource"
+    )
 
     @model_validator(mode="after")
     def derive_generation_source(self) -> Self:

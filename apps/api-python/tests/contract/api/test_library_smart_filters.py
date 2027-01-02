@@ -49,17 +49,30 @@ REMOVED_LIBRARY_FILTER_FIELDS = {
 }
 
 
-@pytest.mark.parametrize("role,granted,expected", [
-    ("admin", False, ["test-library"]),
-    ("member", True, ["test-library"]),
-    ("member", False, []),
-])
-def test_navigation_sources_only_query_scoped_library_names(client, db_session, role, granted, expected):
+@pytest.mark.parametrize(
+    "role,granted,expected",
+    [
+        ("admin", False, ["test-library"]),
+        ("member", True, ["test-library"]),
+        ("member", False, []),
+    ],
+)
+def test_navigation_sources_only_query_scoped_library_names(
+    client, db_session, role, granted, expected
+):
     user = _login(client, db_session)
     user.role = role
     if granted:
         db_session.add(UserLibraryAccess(user_id=user.id, library_id="test-library"))
-    db_session.add(Library(id="deleted", name="Deleted", root_path="/deleted", organization_mode="FLAT", deletion_requested_at=datetime.now(UTC)))
+    db_session.add(
+        Library(
+            id="deleted",
+            name="Deleted",
+            root_path="/deleted",
+            organization_mode="FLAT",
+            deletion_requested_at=datetime.now(UTC),
+        )
+    )
     db_session.commit()
     statements = []
 
@@ -76,7 +89,12 @@ def test_navigation_sources_only_query_scoped_library_names(client, db_session, 
     sources = response.json()["data"]["sources"]
     assert [source["id"] for source in sources] == expected
     assert all(set(source) == {"id", "name"} for source in sources)
-    assert all("LibraryReadableResource" not in sql and "LibraryBook" not in sql and "Shelf" not in sql for sql in statements)
+    assert all(
+        "LibraryReadableResource" not in sql
+        and "LibraryBook" not in sql
+        and "Shelf" not in sql
+        for sql in statements
+    )
     assert not any('"Library"."rootPath"' in sql for sql in statements)
 
 
@@ -214,48 +232,101 @@ def test_search_preserves_fields_wildcards_and_missing_metadata(
 
 
 def test_search_candidates_keep_member_library_scope(client, db_session):
-    user=_login(client,db_session)
-    user.role='member'
-    db_session.add(Library(id='private-search',name='private',root_path='/private-search',organization_mode='FLAT'))
-    db_session.add(UserLibraryAccess(user_id=user.id,library_id='test-library'))
+    user = _login(client, db_session)
+    user.role = "member"
+    db_session.add(
+        Library(
+            id="private-search",
+            name="private",
+            root_path="/private-search",
+            organization_mode="FLAT",
+        )
+    )
+    db_session.add(UserLibraryAccess(user_id=user.id, library_id="test-library"))
     db_session.flush()
-    _book(db_session,book_id='allowed-search',title='NASPERF allowed',author=None)
-    _book(db_session,book_id='private-search-book',title='NASPERF private',author=None,library_id='private-search')
+    _book(db_session, book_id="allowed-search", title="NASPERF allowed", author=None)
+    _book(
+        db_session,
+        book_id="private-search-book",
+        title="NASPERF private",
+        author=None,
+        library_id="private-search",
+    )
     db_session.commit()
-    response=client.get('/api/books',params={'view':'bookshelf','search':'NASPERF'})
-    assert response.status_code==200,response.text
-    assert [b['id'] for b in response.json()['data']['books']]==['allowed-search']
-    assert response.json()['data']['total']==1
+    response = client.get(
+        "/api/books", params={"view": "bookshelf", "search": "NASPERF"}
+    )
+    assert response.status_code == 200, response.text
+    assert [b["id"] for b in response.json()["data"]["books"]] == ["allowed-search"]
+    assert response.json()["data"]["total"] == 1
 
 
 @pytest.mark.parametrize("role", ["member", "admin"])
 def test_single_library_scope_respects_access_and_visibility(client, db_session, role):
     user = _login(client, db_session)
     user.role = role
-    db_session.add_all([
-        Library(id="other", name="Other", root_path="/other", organization_mode="FLAT"),
-        Library(id="removed", name="Removed", root_path="/removed", organization_mode="FLAT",
-                deletion_requested_at=datetime.now(UTC)),
-    ])
+    db_session.add_all(
+        [
+            Library(
+                id="other", name="Other", root_path="/other", organization_mode="FLAT"
+            ),
+            Library(
+                id="removed",
+                name="Removed",
+                root_path="/removed",
+                organization_mode="FLAT",
+                deletion_requested_at=datetime.now(UTC),
+            ),
+        ]
+    )
     db_session.flush()
     if role == "member":
         db_session.add(UserLibraryAccess(user_id=user.id, library_id="test-library"))
     for library_id in ("test-library", "other", "removed"):
-        _book(db_session, book_id=library_id, library_id=library_id, title="Scope", author=None)
-    _book(db_session, book_id="hidden", title="Scope", author=None, visibility_state="HIDDEN")
+        _book(
+            db_session,
+            book_id=library_id,
+            library_id=library_id,
+            title="Scope",
+            author=None,
+        )
+    _book(
+        db_session,
+        book_id="hidden",
+        title="Scope",
+        author=None,
+        visibility_state="HIDDEN",
+    )
     db_session.commit()
 
     for library_id in ("test-library", "other", "removed", "unknown"):
-        expected = [library_id] if library_id == "test-library" or (
-            library_id == "other" and role == "admin"
-        ) else []
+        expected = (
+            [library_id]
+            if library_id == "test-library"
+            or (library_id == "other" and role == "admin")
+            else []
+        )
         for search in ("", "Scope"):
-            response = client.get("/api/books", params={
-                "view": "bookshelf", "sort": "recent_import", "search": search,
-                "filters": json.dumps({"combinator": "ANY", "conditions": [
-                    {"field": "library", "operator": "equals", "value": library_id}
-                ]}),
-            })
+            response = client.get(
+                "/api/books",
+                params={
+                    "view": "bookshelf",
+                    "sort": "recent_import",
+                    "search": search,
+                    "filters": json.dumps(
+                        {
+                            "combinator": "ANY",
+                            "conditions": [
+                                {
+                                    "field": "library",
+                                    "operator": "equals",
+                                    "value": library_id,
+                                }
+                            ],
+                        }
+                    ),
+                },
+            )
             assert response.status_code == 200, response.text
             data = response.json()["data"]
             assert data["total"] == len(expected)
@@ -789,7 +860,9 @@ def test_smart_shelf_matches_library_filters_and_pagination(
         params={"includeBookIds": False, "sort": "title", "status": "UNREAD"},
     )
     assert filtered.status_code == 200, filtered.text
-    assert {book["id"] for book in filtered.json()["data"]["shelf"]["books"]} == expected
+    assert {
+        book["id"] for book in filtered.json()["data"]["shelf"]["books"]
+    } == expected
 
 
 def test_smart_shelf_admin_scope_and_member_authorization(db_session: Session) -> None:
@@ -855,35 +928,61 @@ def test_smart_shelf_admin_scope_and_member_authorization(db_session: Session) -
     ) == ["visible"]
 
 
-def test_smart_shelf_page_and_writes_do_not_materialize_all_ids(client, db_session, monkeypatch):
+def test_smart_shelf_page_and_writes_do_not_materialize_all_ids(
+    client, db_session, monkeypatch
+):
     from app.modules.library.infrastructure.queries import SqlAlchemyLibraryQueries
 
     _login(client, db_session)
     for position in range(65):
-        _book(db_session, book_id=f"bounded-{position:03}", title="Bounded", author="Author")
-    _book(db_session, book_id="hidden-bounded", title="Bounded", author="Author", visibility_state="HIDDEN")
+        _book(
+            db_session,
+            book_id=f"bounded-{position:03}",
+            title="Bounded",
+            author="Author",
+        )
+    _book(
+        db_session,
+        book_id="hidden-bounded",
+        title="Bounded",
+        author="Author",
+        visibility_state="HIDDEN",
+    )
     db_session.commit()
     statements = []
+
     def before(_c, _cursor, sql, parameters, _context, _many):
         statements.append((sql, parameters))
+
     engine = db_session.get_bind()
     event.listen(engine, "before_cursor_execute", before)
+
     def forbidden(*args, **kwargs):
         raise AssertionError("Paged shelf must not load the complete ID list")
+
     with monkeypatch.context() as patch:
         patch.setattr(SqlAlchemyLibraryQueries, "matching_book_ids", forbidden)
         try:
-            created = client.post("/api/shelves?includeBookIds=false", json={"name": "Bounded", "kind": "SMART", "rules": {}})
+            created = client.post(
+                "/api/shelves?includeBookIds=false",
+                json={"name": "Bounded", "kind": "SMART", "rules": {}},
+            )
             assert created.status_code == 201, created.text
             shelf = created.json()["data"]["shelf"]
             assert shelf["bookCount"] == 65 and len(shelf["books"]) == 24
             assert "bookIds" not in shelf
-            patched = client.patch(f"/api/shelves/{shelf['id']}?includeBookIds=false", json={"description": "Updated"})
+            patched = client.patch(
+                f"/api/shelves/{shelf['id']}?includeBookIds=false",
+                json={"description": "Updated"},
+            )
             assert patched.status_code == 200, patched.text
             assert "bookIds" not in patched.json()["data"]["shelf"]
             seen = []
             for page in (1, 2, 3):
-                response = client.get(f"/api/shelves/{shelf['id']}", params={"page": page, "pageSize": 24, "includeBookIds": False})
+                response = client.get(
+                    f"/api/shelves/{shelf['id']}",
+                    params={"page": page, "pageSize": 24, "includeBookIds": False},
+                )
                 assert response.status_code == 200, response.text
                 detail = response.json()["data"]["shelf"]
                 assert detail["total"] == 65 and "bookIds" not in detail
@@ -893,39 +992,88 @@ def test_smart_shelf_page_and_writes_do_not_materialize_all_ids(client, db_sessi
             assert summary["bookCount"] == 65 and len(summary["books"]) == 3
         finally:
             event.remove(engine, "before_cursor_execute", before)
-    count_sql, count_parameters = next((sql, params) for sql, params in statements if "SELECT count" in sql and '"LibraryBook"' in sql)
-    plan = db_session.connection().exec_driver_sql("EXPLAIN QUERY PLAN " + count_sql, count_parameters).all()
+    count_sql, count_parameters = next(
+        (sql, params)
+        for sql, params in statements
+        if "SELECT count" in sql and '"LibraryBook"' in sql
+    )
+    plan = (
+        db_session.connection()
+        .exec_driver_sql("EXPLAIN QUERY PLAN " + count_sql, count_parameters)
+        .all()
+    )
     assert any("MATERIALIZE smart_shelf_identities" in row[3] for row in plan), plan
-    assert any("SEARCH LibraryBookMetadata USING COVERING INDEX" in row[3] for row in plan), plan
+    assert any(
+        "SEARCH LibraryBookMetadata USING COVERING INDEX" in row[3] for row in plan
+    ), plan
     # Full IDs remain available when explicitly requested, including the old default.
     full = client.get(f"/api/shelves/{shelf['id']}").json()["data"]["shelf"]
     assert set(full["bookIds"]) == set(seen)
-    page_queries = [(sql, params) for sql, params in statements if 'ORDER BY "LibraryBook"."updatedAt" DESC' in sql]
+    page_queries = [
+        (sql, params)
+        for sql, params in statements
+        if 'ORDER BY "LibraryBook"."updatedAt" DESC' in sql
+    ]
     assert page_queries and all("LIMIT" in sql for sql, _ in page_queries)
 
 
 def test_smart_shelf_included_ids_preserve_order_and_scope_in_pages(db_session):
     from app.bootstrap.library import smart_shelf_book_ids, smart_shelf_book_page
-    user = User(id="included-admin", account="included@example.com", name="Included", password_hash="unused", role="admin")
+
+    user = User(
+        id="included-admin",
+        account="included@example.com",
+        name="Included",
+        password_hash="unused",
+        role="admin",
+    )
     db_session.add(user)
-    for book_id, author in [("match", "Match"), ("included-a", "Other"), ("included-b", "Other")]:
+    for book_id, author in [
+        ("match", "Match"),
+        ("included-a", "Other"),
+        ("included-b", "Other"),
+    ]:
         _book(db_session, book_id=book_id, title=book_id, author=author)
-    _book(db_session, book_id="hidden", title="hidden", author="Other", visibility_state="HIDDEN")
+    _book(
+        db_session,
+        book_id="hidden",
+        title="hidden",
+        author="Other",
+        visibility_state="HIDDEN",
+    )
     db_session.commit()
-    rules = {"authors": ["Match"], "includedBookIds": ["included-b", "match", "hidden", "included-a", "included-b", "missing"]}
+    rules = {
+        "authors": ["Match"],
+        "includedBookIds": [
+            "included-b",
+            "match",
+            "hidden",
+            "included-a",
+            "included-b",
+            "missing",
+        ],
+    }
     expected = ["match", "included-b", "included-a"]
     assert smart_shelf_book_ids(db_session, rules, user_id=user.id) == expected
     for page in (1, 2, 3, 4):
-        assert smart_shelf_book_page(db_session, rules, user_id=user.id, page=page, page_size=1) == (expected[page-1:page], 3)
+        assert smart_shelf_book_page(
+            db_session, rules, user_id=user.id, page=page, page_size=1
+        ) == (expected[page - 1 : page], 3)
     user.role = "member"
     db_session.commit()
-    assert smart_shelf_book_page(db_session, rules, user_id=user.id, page=1, page_size=24) == ([], 0)
-    assert smart_shelf_book_page(db_session, rules, user_id="missing", page=1, page_size=24) == ([], 0)
+    assert smart_shelf_book_page(
+        db_session, rules, user_id=user.id, page=1, page_size=24
+    ) == ([], 0)
+    assert smart_shelf_book_page(
+        db_session, rules, user_id="missing", page=1, page_size=24
+    ) == ([], 0)
 
 
 @pytest.mark.parametrize("kind", ["STATIC", "SMART"])
 def test_shelf_book_display_options_apply_to_all_members_before_paging(
-    client: TestClient, db_session: Session, kind: str,
+    client: TestClient,
+    db_session: Session,
+    kind: str,
 ) -> None:
     user = _login(client, db_session)
     for day, (book_id, title, author, progress) in enumerate(
@@ -935,30 +1083,50 @@ def test_shelf_book_display_options_apply_to_all_members_before_paging(
             ("c", "Bravo", "Zulu", 100),
             ("d", "Delta", "Alpha", 0),
             ("outside", "Other", "Other", 0),
-        ], start=1,
+        ],
+        start=1,
     ):
         stamp = datetime(2026, 1, day, tzinfo=UTC)
         book = _book(db_session, book_id=book_id, title=title, author=author)
         book.created_at = book.updated_at = stamp
-        resource = _ready_resource(db_session, book_id=book_id, resource_id=f"{book_id}-pdf")
+        resource = _ready_resource(
+            db_session, book_id=book_id, resource_id=f"{book_id}-pdf"
+        )
         if progress:
-            db_session.add(ReaderResourceProgressV5(
-                id=f"{book_id}-progress", user_id=user.id, resource_id=resource.id,
-                client_id="shelf-reader", mutation_id=f"00000000-0000-4000-8000-{day:012d}",
-                locator_json="{}", presentation_json=json.dumps({
-                    "chapter": None, "currentHref": None, "displayPercent": progress,
-                    "page": None, "playback": None, "totalProgression": progress / 100,
-                }),
-                display_percent=progress, total_progression=progress / 100,
-                captured_at=stamp, updated_at=stamp, revision=1,
-            ))
+            db_session.add(
+                ReaderResourceProgressV5(
+                    id=f"{book_id}-progress",
+                    user_id=user.id,
+                    resource_id=resource.id,
+                    client_id="shelf-reader",
+                    mutation_id=f"00000000-0000-4000-8000-{day:012d}",
+                    locator_json="{}",
+                    presentation_json=json.dumps(
+                        {
+                            "chapter": None,
+                            "currentHref": None,
+                            "displayPercent": progress,
+                            "page": None,
+                            "playback": None,
+                            "totalProgression": progress / 100,
+                        }
+                    ),
+                    display_percent=progress,
+                    total_progression=progress / 100,
+                    captured_at=stamp,
+                    updated_at=stamp,
+                    revision=1,
+                )
+            )
     db_session.commit()
     members = (
         {"bookIds": ["a", "b", "c", "d"]}
         if kind == "STATIC"
         else {"rules": {"authors": ["Zulu"], "includedBookIds": ["d", "a", "b"]}}
     )
-    created = client.post("/api/shelves", json={"name": "Selected", "kind": kind, **members})
+    created = client.post(
+        "/api/shelves", json={"name": "Selected", "kind": kind, **members}
+    )
     assert created.status_code == 201, created.text
     shelf = created.json()["data"]["shelf"]
     endpoint = f"/api/shelves/{shelf['id']}"
@@ -975,7 +1143,9 @@ def test_shelf_book_display_options_apply_to_all_members_before_paging(
         return [book["id"] for book in detail(**params)["books"]]
 
     original = ids()
-    assert original == (["a", "b", "c", "d"] if kind == "STATIC" else ["c", "a", "d", "b"])
+    assert original == (
+        ["a", "b", "c", "d"] if kind == "STATIC" else ["c", "a", "d", "b"]
+    )
     assert ids(sort="title") == ["b", "c", "d", "a"]
     assert ids(sort="author") == ["d", "b", "c", "a"]
     assert ids(sort="recent_import") == ["d", "c", "b", "a"]

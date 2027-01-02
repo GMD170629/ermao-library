@@ -156,7 +156,9 @@ def _seed_book(
 
 
 def test_scheduled_lookup_searches_once_then_loads_only_the_linked_cover(
-    db_session, test_settings, monkeypatch,
+    db_session,
+    test_settings,
+    monkeypatch,
 ):
     from PIL import Image
 
@@ -166,10 +168,16 @@ def test_scheduled_lookup_searches_once_then_loads_only_the_linked_cover(
 
     book, _ = _seed_book(db_session, "scheduled")
     book_id = book.id
-    db_session.add(Source(
-        id="catalogue", kind="metadata", name="Bangumi", provider_type="bangumi",
-        enabled=True, config='{"baseUrl":"https://catalogue.test"}',
-    ))
+    db_session.add(
+        Source(
+            id="catalogue",
+            kind="metadata",
+            name="Bangumi",
+            provider_type="bangumi",
+            enabled=True,
+            config='{"baseUrl":"https://catalogue.test"}',
+        )
+    )
     db_session.commit()
     seen = []
     cover = BytesIO()
@@ -180,14 +188,24 @@ def test_scheduled_lookup_searches_once_then_loads_only_the_linked_cover(
         seen.append((request.get_method(), request.full_url))
         if request.full_url == "https://catalogue.test/v0/search/subjects":
             assert json.loads(request.data)["keyword"] == "Book scheduled"
-            response = {"data": [{
-                "id": 123, "name": "Book scheduled", "summary": "原简介",
-                "infobox": [{"key": "作者", "value": "原作者"}], "tags": ["原标签"],
-            }]}
+            response = {
+                "data": [
+                    {
+                        "id": 123,
+                        "name": "Book scheduled",
+                        "summary": "原简介",
+                        "infobox": [{"key": "作者", "value": "原作者"}],
+                        "tags": ["原标签"],
+                    }
+                ]
+            }
         elif request.full_url == "https://catalogue.test/v0/subjects/123":
             response = {
-                "id": 123, "name": "不同书名", "summary": "新简介",
-                "infobox": [{"key": "作者", "value": "新作者"}], "tags": ["新标签"],
+                "id": 123,
+                "name": "不同书名",
+                "summary": "新简介",
+                "infobox": [{"key": "作者", "value": "新作者"}],
+                "tags": ["新标签"],
                 "images": {"large": "https://catalogue.test/cover.png"},
             }
         elif request.full_url == "https://catalogue.test/cover.png":
@@ -197,12 +215,17 @@ def test_scheduled_lookup_searches_once_then_loads_only_the_linked_cover(
         return BytesIO(json.dumps(response).encode())
 
     def due_tick(minutes_ago):
-        update_organize_policy(db_session, {
-            "enabled": True, "scheduleMode": "INTERVAL", "autoRunOnNew": False,
-            "rules": {"missingMetadata": True, "unrecognized": False},
-            "preferLocalMetadata": False,
-            "nextRunAt": datetime.now(UTC) - timedelta(minutes=minutes_ago),
-        })
+        update_organize_policy(
+            db_session,
+            {
+                "enabled": True,
+                "scheduleMode": "INTERVAL",
+                "autoRunOnNew": False,
+                "rules": {"missingMetadata": True, "unrecognized": False},
+                "preferLocalMetadata": False,
+                "nextRunAt": datetime.now(UTC) - timedelta(minutes=minutes_ago),
+            },
+        )
         return process_organize_schedule_tick(db_session)
 
     monkeypatch.setattr(organize_service, "urlopen", transport)
@@ -217,8 +240,13 @@ def test_scheduled_lookup_searches_once_then_loads_only_the_linked_cover(
     def forbidden(*args, **kwargs):
         pytest.fail("A second scheduled run must not search or repeat identification")
 
-    for operation in ("_search_provider", "recognize_metadata_identity", "match_metadata_candidates",
-                      "metadata_context_for_book", "complete_missing_metadata"):
+    for operation in (
+        "_search_provider",
+        "recognize_metadata_identity",
+        "match_metadata_candidates",
+        "metadata_context_for_book",
+        "complete_missing_metadata",
+    ):
         monkeypatch.setattr(lookup, operation, forbidden)
     assert due_tick(2) == 1
     assert lookup.process_next_metadata_lookup_task(db_session, test_settings)
@@ -229,14 +257,25 @@ def test_scheduled_lookup_searches_once_then_loads_only_the_linked_cover(
     ]
     saved = db_session.get(LibraryBookMetadata, book_id)
     assert (saved.title, saved.author, saved.description, saved.series_name) == (
-        "Book scheduled", "原作者", "原简介", "Book scheduled",
+        "Book scheduled",
+        "原作者",
+        "原简介",
+        "Book scheduled",
     )
-    assert json.loads(lookup.load_book_facet_projections(db_session, (book_id,))[0].tags_source) == ["原标签"]
+    assert json.loads(
+        lookup.load_book_facet_projections(db_session, (book_id,))[0].tags_source
+    ) == ["原标签"]
     assert saved.external_entries == first.external_entries
-    assert (test_settings.resolved_storage_root / saved.cover_path).read_bytes() == cover.getvalue()
+    assert (
+        test_settings.resolved_storage_root / saved.cover_path
+    ).read_bytes() == cover.getvalue()
     tasks = db_session.scalars(select(MetadataLookupTask)).all()
     assert len(tasks) == 2 and all(task.status == "COMPLETED" for task in tasks)
-    assert [json.loads(task.applied_fields) for task in tasks if "cover" in task.applied_fields] == [["cover"]]
+    assert [
+        json.loads(task.applied_fields)
+        for task in tasks
+        if "cover" in task.applied_fields
+    ] == [["cover"]]
     assert db_session.get(LibraryBook, book_id).curation_state == "APPLIED"
     assert due_tick(1) == 0
 
@@ -377,18 +416,19 @@ def test_manual_wait_does_not_block_other_books_and_local_failure_stops_remote(
     assert (
         len(
             db_session.scalars(
-                select(LibraryImportTask).where(
-                    LibraryImportTask.kind == "IMPORT_BOOK"
-                )
+                select(LibraryImportTask).where(LibraryImportTask.kind == "IMPORT_BOOK")
             ).all()
         )
         == 2
     )
-    assert db_session.scalar(
-        select(LibraryImportTask.id).where(
-            LibraryImportTask.kind == "IDENTIFY_BOOK"
+    assert (
+        db_session.scalar(
+            select(LibraryImportTask.id).where(
+                LibraryImportTask.kind == "IDENTIFY_BOOK"
+            )
         )
-    ) is None
+        is None
+    )
     db_session.get(LibraryBookMetadata, waiting_id).metadata_pending = True
     metadata = db_session.get(LibraryBookMetadata, ready_id)
     metadata.metadata_pending = False

@@ -14,7 +14,8 @@ def feedback_book_titles(db: Session, book_ids: frozenset[str]) -> dict[str, str
     if not book_ids:
         return {}
     rows = db.execute(
-        select(LibraryBookMetadata.book_id, LibraryBookMetadata.title)
-        .where(LibraryBookMetadata.book_id.in_(sorted(book_ids)[:20]))
+        select(LibraryBookMetadata.book_id, LibraryBookMetadata.title).where(
+            LibraryBookMetadata.book_id.in_(sorted(book_ids)[:20])
+        )
     ).all()
     return {str(book_id): str(title) for book_id, title in rows}

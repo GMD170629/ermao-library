@@ -45,15 +45,21 @@ def test_parse_opf_maps_multiple_authors_series_isbn_and_subjects() -> None:
 def test_absent_series_indices_are_not_exceptions(index, caplog) -> None:
     import logging
 
-    indices = "" if index is None else f"""
+    indices = (
+        ""
+        if index is None
+        else f"""
     <meta name="calibre:series_index" content="{index}"/>
     <meta name="shuku:series_index" content="{index}"/>
     <meta property="group-position">{index}</meta>"""
+    )
     with caplog.at_level(logging.DEBUG):
-        metadata = parse_opf_metadata(f"""
+        metadata = parse_opf_metadata(
+            f"""
         <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
             <dc:title>Standalone book</dc:title>{indices}
-        </metadata>""".encode())
+        </metadata>""".encode()
+        )
 
     assert metadata.title == "Standalone book"
     assert metadata.series_index is None
@@ -147,10 +153,12 @@ def test_large_opf_metadata_is_not_discarded(tmp_path: Path) -> None:
     source.write_text("Body", encoding="utf-8")
     source.with_suffix(".opf").write_bytes(
         b'<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata>'
-        b'<dc:title>Large metadata</dc:title>' + b" " * (2 * 1024 * 1024 + 1)
-        + b'</metadata></package>'
+        b"<dc:title>Large metadata</dc:title>"
+        + b" " * (2 * 1024 * 1024 + 1)
+        + b"</metadata></package>"
     )
     from app.modules.imports.infrastructure.sidecar_opf import discover_sidecar_opf
+
     resolved = discover_sidecar_opf(source)
     assert resolved is not None
     assert resolved.metadata.title == "Large metadata"

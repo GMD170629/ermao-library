@@ -159,7 +159,16 @@ def test_delete_crash_after_unlink_does_not_replay_or_touch_new_source(
     assert result["targets"][0]["stage"] == "DELETING"
     assert (root / "allowed/book.cbz").read_bytes() == b"new same name"
     assert list(db_session.scalars(select(LibraryImportTask))) == []
-    event = next(iter([row for row in log_records() if row.action == 'file_delete.previous_result_unavailable']), None)
+    event = next(
+        iter(
+            [
+                row
+                for row in log_records()
+                if row.action == "file_delete.previous_result_unavailable"
+            ]
+        ),
+        None,
+    )
     assert event is not None and event.message in caplog.text
     assert "step" not in event.metadata_json
     assert event.metadata_json["diagnostics"]["causeStatus"] == "NOT_PROVIDED"
@@ -317,7 +326,12 @@ def test_delete_failure_retains_diagnostics_and_is_not_retried(
     monkeypatch.setattr(service.files.files.filesystem, "delete_source", denied)
     result = service.execute(access, plan["plan_id"])
     assert result["status"] == "RECOVERY_REQUIRED"
-    event = next(iter([row for row in log_records() if row.action == 'file_delete.target_failed']), None)
+    event = next(
+        iter(
+            [row for row in log_records() if row.action == "file_delete.target_failed"]
+        ),
+        None,
+    )
     assert "step" not in event.metadata_json
     assert event.metadata_json["diagnostics"]["rootCause"]["errno"] == errno.EACCES
     service.execute(access, plan["plan_id"])

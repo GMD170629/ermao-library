@@ -370,7 +370,9 @@ def test_large_optional_ncx_is_read_and_parsed(
         'media-type="application/xhtml+xml"/><item id="ncx" href="toc.ncx" '
         'media-type="application/x-dtbncx+xml"/></manifest>'
         '<spine toc="ncx"><itemref idref="one"/></spine></package>',
-        navigation={"toc.ncx": "<ncx><navMap/>" + " " * (16 * 1024 * 1024 + 1) + "</ncx>"},
+        navigation={
+            "toc.ncx": "<ncx><navMap/>" + " " * (16 * 1024 * 1024 + 1) + "</ncx>"
+        },
     )
     reads: list[str] = []
     original_read = zipfile.ZipFile.read

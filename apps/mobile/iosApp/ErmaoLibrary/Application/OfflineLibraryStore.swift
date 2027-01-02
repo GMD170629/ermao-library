@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SwiftUI
 @preconcurrency import ErmaoShared
 
@@ -22,7 +23,7 @@ final class OfflineServices: @unchecked Sendable {
             try folder.setResourceValues(attributes)
         } catch {
             // A storage error is reported by the shared coordinator. Online requests remain available.
-            NSLog("Library catalog setup failed: %@", error.localizedDescription)
+            Logger(subsystem: "com.ermao.library", category: "offline").error("Library catalog setup failed: \(error.localizedDescription, privacy: .private)")
         }
         library = IosCompositionKt.createIosOfflineLibrary(
             path: directory.appendingPathComponent("mobile-catalog.sqlite").path,

@@ -147,8 +147,12 @@ class LibraryScanWatcher:
         self._buffer = buffer
         self._observer: BaseObserver | None = None
         self._signature: frozenset[WatchedLibrary] | None = None
-        self._watches: dict[WatchedLibrary, tuple[ObservedWatch, _LibraryEventHandler]] = {}
-        self._installer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="library-watch")
+        self._watches: dict[
+            WatchedLibrary, tuple[ObservedWatch, _LibraryEventHandler]
+        ] = {}
+        self._installer = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="library-watch"
+        )
         self._registration: Future[bool] | None = None
         self._stopping = threading.Event()
 
@@ -178,7 +182,9 @@ class LibraryScanWatcher:
         if not signature and self._observer is None:
             self._signature = signature
             return changed
-        self._registration = self._installer.submit(self._install, libraries if enabled else ())
+        self._registration = self._installer.submit(
+            self._install, libraries if enabled else ()
+        )
         return None
 
     def _install(self, libraries: tuple[WatchedLibrary, ...]) -> bool:
@@ -208,7 +214,9 @@ class LibraryScanWatcher:
                 continue
             handler = _LibraryEventHandler(library, self._buffer)
             try:
-                watch = observer.schedule(handler, str(library.root_path), recursive=True)
+                watch = observer.schedule(
+                    handler, str(library.root_path), recursive=True
+                )
             except (OSError, RuntimeError) as error:
                 # A failed emitter start can leave a partially registered handler.
                 capture_exception(error, persist=False)

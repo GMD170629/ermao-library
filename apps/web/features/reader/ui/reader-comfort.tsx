@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, Bookmark, List, Menu, Palette, Search, Settings,
 import { useEffect, useState } from 'react';
 import { useI18n } from '@/i18n/provider';
 import { ReaderActionSheet } from './reader-action-sheet';
+import { Select } from '@/components/ui/select';
 import { cn } from '../../../components/ui/cn';
 import type { ReaderSettings } from '../reader-shell';
 import { readerBindings } from '../v3/reader-bindings';
@@ -105,35 +106,32 @@ export function InputBindings({ settings, update, close, parent, dark, format, s
         onChange={(value) => { setCapture(false); selectShortcut(''); setArea(value); }}/>
       {common && <p className={hint}>{t('各阅读器单独设置的操作优先。漫画中，搜索会打开阅读菜单。')}</p>}
       {book && <>
-        <label className="reader-setting-row">
+        <div className="reader-setting-row">
           <ReaderSettingLabel icon={Grid3X3}>{t('本书基础分区')}</ReaderSettingLabel>
-          <select className="min-h-11 max-w-[64%] rounded-lg bg-transparent px-2 text-base"
+          <Select<string> tone="reader" align="right" ariaLabel={t('本书基础分区')} className="max-w-[64%]" triggerClassName="min-h-11"
             value={settings.comicTapLayout === 'edges' ? 'standard' : settings.comicTapLayout}
-            onChange={(event) => {
-              const value = event.target.value;
-              update({ comicTapLayout: value === 'left' || value === 'right' || value === 'grid' ? value : 'edges' });
-            }}>
-            {presets.filter((item) => ['standard', 'left', 'right', 'grid'].includes(item.value))
-              .map((item) => <option key={item.value} value={item.value}>{item.label[locale]}</option>)}
-          </select>
-        </label>
+            onChange={(value) => update({ comicTapLayout: value === 'left' || value === 'right' || value === 'grid' ? value : 'edges' })}
+            options={presets.filter((item) => ['standard', 'left', 'right', 'grid'].includes(item.value))
+              .map((item) => ({ value: item.value, label: item.label[locale], translate: false }))} />
+        </div>
         <p className={hint}>{t('本书分区在预设为“跟随阅读方式”时生效，自定义格子优先。')}</p>
         <h3 className="reader-list-title">{t('逐格阅读预览')}</h3>
         <p className={hint}>{t('逐格阅读使用通用预设，忽略自定义格子。')}</p>
       </>}
       {tap && !book && <>
-        <label className="reader-setting-row">
+        <div className="reader-setting-row">
           <ReaderSettingLabel icon={Grid3X3}>{t('预设布局')}</ReaderSettingLabel>
-          <select className="min-h-11 max-w-[64%] rounded-lg bg-transparent px-2 text-base"
-            value={profile.preset} onChange={(event) => {
-              const preset = presets.find((item) => item.value === event.target.value)?.value;
+          <Select<string> tone="reader" align="right" ariaLabel={t('预设布局')} className="max-w-[64%]" triggerClassName="min-h-11"
+            value={profile.preset} onChange={(value) => {
+              const preset = presets.find((item) => item.value === value)?.value;
               if (preset || !common) update(change({ preset: preset ?? '' }));
-            }}>
-            {!common && <option value="">{t('沿用通用操作')}</option>}
-            {profile.preset === 'reversed' && <option value="reversed">{t('跟随阅读方式（已交换）')}</option>}
-            {presets.map((item) => <option key={item.value} value={item.value}>{item.label[locale]}</option>)}
-          </select>
-        </label>
+            }}
+            options={[
+              ...(!common ? [{ value: '', label: t('沿用通用操作') }] : []),
+              ...(profile.preset === 'reversed' ? [{ value: 'reversed', label: t('跟随阅读方式（已交换）') }] : []),
+              ...presets.map((item) => ({ value: item.value, label: item.label[locale], translate: false }))
+            ]} />
+        </div>
         {profile.zones.length > 0 && <p className={hint}>{t('已修改的格子优先。恢复预设可清除当前范围的自定义格子。')}</p>}
         <div className="flex flex-wrap justify-between">
           <button type="button" className="reader-list-action" onClick={() => update(swap())}>

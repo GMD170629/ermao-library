@@ -73,7 +73,11 @@ def _json_dict(value: Any, fallback: dict[str, Any]) -> dict[str, Any]:
         parsed = json.loads(str(value or "{}"))
     except (TypeError, ValueError, json.JSONDecodeError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.organize.infrastructure.runs._json_dict.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.organize.infrastructure.runs._json_dict.failed",
+            error,
+        )
         return dict(fallback)
     return parsed if isinstance(parsed, dict) else dict(fallback)
 
@@ -136,7 +140,11 @@ def list_run_rows(db: Session, limit: int) -> list[dict[str, Any]]:
 
 
 def get_job_row(db: Session, job_id: str) -> dict[str, Any] | None:
-    entity = db.scalar(select(OrganizeJob).where(OrganizeJob.id == job_id, active_book(OrganizeJob.book_id)))
+    entity = db.scalar(
+        select(OrganizeJob).where(
+            OrganizeJob.id == job_id, active_book(OrganizeJob.book_id)
+        )
+    )
     return job_entity_record(entity) if entity is not None else None
 
 

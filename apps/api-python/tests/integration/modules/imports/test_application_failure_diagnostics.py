@@ -71,7 +71,10 @@ def test_directory_browser_preserves_actual_filesystem_failure(
         errno.EACCES if step == "list_directory" else errno.EIO
     )
     assert observed[0].message in caplog.text
-    assert repr(str(child if step == "resolve_child" else root)) in metadata["diagnostics"]["message"]
+    assert (
+        repr(str(child if step == "resolve_child" else root))
+        in metadata["diagnostics"]["message"]
+    )
     if step == "resolve_directory":
         assert status == 404 and result is None and message
     elif step == "list_directory":

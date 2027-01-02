@@ -56,7 +56,7 @@ async function waitForHealth(url, processRef) {
   const deadline = Date.now() + 15000;
   let lastError = null;
   while (Date.now() < deadline) {
-    if (processRef.exitCode !== null) {
+    if (processRef.exitCode !== null || processRef.signalCode !== null) {
       throw new Error(`uvicorn exited early with code ${processRef.exitCode}`);
     }
     try {
@@ -109,7 +109,9 @@ async function main() {
       runtimeOutput += chunk.toString();
     });
 
-    const health = await waitForHealth(`http://127.0.0.1:${port}/api/health`, child);
+    const health = await waitForHealth(`http://127.0.0.1:${port}/api/health`, child).catch((error) => {
+      throw new Error(`${error.message}\n${runtimeOutput}`, { cause: error });
+    });
     if (health?.data?.service !== 'ermao-books' || !['ok', 'error'].includes(health?.data?.status)) {
       throw new Error('/api/health returned an invalid public health envelope');
     }

@@ -67,7 +67,9 @@ class AuthenticatePassword:
     def execute(self, credentials: PasswordCredentials) -> PasswordAuthenticationResult:
         normalized_account = normalize_login_account(credentials.account)
         try:
-            stored = self._credential_reader.find_by_normalized_account(normalized_account)
+            stored = self._credential_reader.find_by_normalized_account(
+                normalized_account
+            )
         finally:
             self._credential_reader.finish_read()
         is_active = stored is not None and stored.status == "active"
@@ -89,5 +91,7 @@ class AuthenticatePassword:
         if stored is None or not is_active or not verification.matched:
             return PasswordAuthenticationInvalid()
         return PasswordAuthenticated(
-            principal=AuthenticatedPrincipal(user_id=stored.user_id, account=stored.account)
+            principal=AuthenticatedPrincipal(
+                user_id=stored.user_id, account=stored.account
+            )
         )

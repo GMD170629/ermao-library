@@ -172,7 +172,10 @@ def verify_dependency_artifact(
                 if set(seen) != set(package.files) or metadata is None:
                     raise UpdateError("INVALID_DEPENDENCY_ARTIFACT")
                 headers = Parser().parsestr(metadata.decode())
-                if normalized(headers["Name"]) != package.name or headers["Version"] != package.version:
+                if (
+                    normalized(headers["Name"]) != package.name
+                    or headers["Version"] != package.version
+                ):
                     raise UpdateError("INVALID_DEPENDENCY_ARTIFACT")
     else:
         with tarfile.open(path, "r:") as bundle:

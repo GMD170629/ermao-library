@@ -52,7 +52,8 @@ class LibraryAttachmentCovers:
         )
         library = self.db.scalar(
             select(Library).where(
-                Library.id == snapshot.library_id, (Library.enabled.is_(True) & Library.deletion_requested_at.is_(None))
+                Library.id == snapshot.library_id,
+                (Library.enabled.is_(True) & Library.deletion_requested_at.is_(None)),
             )
         )
         if library is None:
@@ -82,7 +83,8 @@ class LibraryAttachmentCovers:
         finally:
             os.close(fd)
         directory = os.open(
-            prepared.final_path.parent, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW
+            prepared.final_path.parent,
+            os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW,
         )
         try:
             os.fsync(directory)
@@ -122,7 +124,9 @@ class LibraryAttachmentCovers:
         )
         published = self.publication.publish(prepared, previous_stored_path=None)
         self.publication.complete(published, previous_stored_path=None)
-        directory = os.open(final.parent, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW)
+        directory = os.open(
+            final.parent, os.O_RDONLY | posix.O_DIRECTORY | posix.O_NOFOLLOW
+        )
         try:
             os.fsync(directory)
         finally:

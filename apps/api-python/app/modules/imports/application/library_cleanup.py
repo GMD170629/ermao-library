@@ -11,7 +11,9 @@ class LibraryCleanupStore(Protocol):
 
 
 class ProcessLibraryCleanup:
-    def __init__(self, store: LibraryCleanupStore, unit_of_work: LibraryWriteUnitOfWork) -> None:
+    def __init__(
+        self, store: LibraryCleanupStore, unit_of_work: LibraryWriteUnitOfWork
+    ) -> None:
         self._store = store
         self._unit_of_work = unit_of_work
 

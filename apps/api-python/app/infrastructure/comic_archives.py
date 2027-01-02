@@ -223,7 +223,11 @@ def _first_text(xml: str, tag: str) -> str | None:
         value = ElementTree.fromstring(f"<x>{value}</x>").text or value
     except ElementTree.ParseError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "infrastructure.comic_archives._first_text.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "infrastructure.comic_archives._first_text.failed",
+            error,
+        )
     return re.sub(r"\s+", " ", value).strip() or None
 
 
@@ -238,9 +242,6 @@ def _parse_resource_index(value: object | None) -> float | None:
         parsed = float(match.group("value"))
         return parsed if math.isfinite(parsed) and parsed >= 0 else None
     return None
-
-
-
 
 
 @dataclass(frozen=True, slots=True)
@@ -264,7 +265,9 @@ class _ComicArchiveValidation:
     quarantined_entries: frozenset[str]
 
 
-ArchiveImplementation: TypeAlias = zipfile.ZipFile | rarfile.RarFile | SevenZipComic | pyzipper.AESZipFile
+ArchiveImplementation: TypeAlias = (
+    zipfile.ZipFile | rarfile.RarFile | SevenZipComic | pyzipper.AESZipFile
+)
 
 
 class ComicArchiveStream:
@@ -348,11 +351,15 @@ class ComicArchive:
                 return SevenZipComic(source if source is not None else path, password)
             except PasswordRequired as exc:
                 capture_exception(exc, persist=False)
-                raise _comic_capability_error("7z 漫画压缩包需要密码", ComicArchiveEncryptedError) from exc
+                raise _comic_capability_error(
+                    "7z 漫画压缩包需要密码", ComicArchiveEncryptedError
+                ) from exc
             except (SevenZipError, lzma.LZMAError, ValueError, EOFError) as exc:
                 capture_exception(exc, persist=False)
                 if password:
-                    raise _comic_capability_error("无法解锁漫画压缩包", ComicArchiveEncryptedError) from exc
+                    raise _comic_capability_error(
+                        "无法解锁漫画压缩包", ComicArchiveEncryptedError
+                    ) from exc
                 raise _comic_policy_error(
                     ReaderSafetyRuleId.COMIC_ARCHIVE_STRUCTURE, "7z 漫画压缩包已损坏"
                 ) from exc
@@ -411,7 +418,9 @@ class ComicArchive:
                 ) from exc
         try:
             if password:
-                encrypted_zip = pyzipper.AESZipFile(source if source is not None else path)
+                encrypted_zip = pyzipper.AESZipFile(
+                    source if source is not None else path
+                )
                 encrypted_zip.setpassword(password.encode("utf-8"))
                 return encrypted_zip
             return zipfile.ZipFile(source if source is not None else path)
@@ -555,7 +564,8 @@ class ComicArchive:
             directory=info.is_dir(),
             compressed_size=int(getattr(info, "compress_size", info.file_size)),
             encrypted=(
-                bool(info.needs_password()) if hasattr(info, "needs_password")
+                bool(info.needs_password())
+                if hasattr(info, "needs_password")
                 else bool(flag_bits & 0x1)
             ),
             unix_mode=(external_attr >> 16) & 0xFFFF,
@@ -577,11 +587,16 @@ def _readable_members(
         if entry.is_dir() or not _safe_entry_name(name) or _ignored_entry(name):
             continue
         canonical = _canonical_entry_name(name)
-        if canonical in validation.quarantined_entries or canonical in validation.integrity_entries:
+        if (
+            canonical in validation.quarantined_entries
+            or canonical in validation.integrity_entries
+        ):
             continue
         if entry.encrypted and not _is_comic_info(name):
             if not archive._password:
-                raise _comic_capability_error("漫画压缩包需要密码", ComicArchiveEncryptedError)
+                raise _comic_capability_error(
+                    "漫画压缩包需要密码", ComicArchiveEncryptedError
+                )
             if verify_password:
                 # Check a protected member before reporting a successful unlock.
                 # A later corrupt page remains a per-page failure.
@@ -624,7 +639,8 @@ def inspect_comic_archive(
         entries = _readable_members(archive, verify_password=verify_password)
         validation = _validate_comic_entries(entries)
         images = [
-            info for info in entries
+            info
+            for info in entries
             if not _is_comic_info(info.filename)
             and _canonical_entry_name(info.filename) not in validation.integrity_entries
         ]
@@ -638,10 +654,18 @@ def inspect_comic_archive(
         comic_info_entry = next(
             (
                 info
-                for info in sorted(entries, key=lambda item: (item.filename.count("!/"), natural_sort_key(item.filename)))
+                for info in sorted(
+                    entries,
+                    key=lambda item: (
+                        item.filename.count("!/"),
+                        natural_sort_key(item.filename),
+                    ),
+                )
                 if _is_comic_info(info.filename)
-                and _canonical_entry_name(info.filename) not in validation.quarantined_entries
-                and _canonical_entry_name(info.filename) not in validation.integrity_entries
+                and _canonical_entry_name(info.filename)
+                not in validation.quarantined_entries
+                and _canonical_entry_name(info.filename)
+                not in validation.integrity_entries
             ),
             None,
         )
@@ -659,13 +683,19 @@ def inspect_comic_archive(
                 # ComicInfo is optional metadata; a bad copy must not hide
                 # otherwise readable pages.
                 capture_exception(error, persist=False)
-                record_exception(logging.getLogger(__name__), "infrastructure.comic_archives.inspect_comic_archive.failed", error)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "infrastructure.comic_archives.inspect_comic_archive.failed",
+                    error,
+                )
                 comic_info = None
         pages: list[ComicPageInspection] = [
             {
                 "index": index + 1,
                 # Nested member names also identify the entry points in the comic TOC.
-                "title": info.filename if "!/" in info.filename else f"第 {index + 1} 页",
+                "title": info.filename
+                if "!/" in info.filename
+                else f"第 {index + 1} 页",
                 "entryPath": info.filename,
                 "mediaType": _comic_page_mime_type(info.filename)
                 or "application/octet-stream",
@@ -714,7 +744,11 @@ def inspect_comic_archive(
                         cover_content = portable_comic_image(cover_content)
             except (ComicArchiveError, OSError, ValueError) as error:
                 capture_exception(error, persist=False)
-                record_exception(logging.getLogger(__name__), "infrastructure.comic_archives.inspect_comic_archive.failed", error)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "infrastructure.comic_archives.inspect_comic_archive.failed",
+                    error,
+                )
         return {
             "coverContent": cover_content,
             "title": (comic_info or {}).get("title")

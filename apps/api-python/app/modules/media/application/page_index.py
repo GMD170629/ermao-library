@@ -87,8 +87,12 @@ class ResolvedResourcePageIndex:
 
 class ComicArchivePageReader(Protocol):
     def read(
-        self, resource_id: str, source: ResourcePageSource,
-        *, password: str | None = None, verify_password: bool = False,
+        self,
+        resource_id: str,
+        source: ResourcePageSource,
+        *,
+        password: str | None = None,
+        verify_password: bool = False,
     ) -> tuple[tuple[ResourcePageUnit, ...], ResourcePageSource]: ...
 
 
@@ -105,7 +109,9 @@ class ReadOnlyResourcePageIndex:
     def execute(
         self,
         projection: ResourcePageIndexProjection,
-        *, password: str | None = None, verify_password: bool = False,
+        *,
+        password: str | None = None,
+        verify_password: bool = False,
     ) -> ResolvedResourcePageIndex:
         sources = projection.sources
         if (
@@ -114,8 +120,10 @@ class ReadOnlyResourcePageIndex:
             and self._archive_pages is not None
         ):
             pages, current_source = self._archive_pages.read(
-                projection.resource_id, archive_source,
-                password=password, verify_password=verify_password,
+                projection.resource_id,
+                archive_source,
+                password=password,
+                verify_password=verify_password,
             )
             sources = tuple(
                 current_source if source.id == current_source.id else source

@@ -155,7 +155,9 @@ def _fail_enumeration(pipeline: ReadableResourcePipeline, path: Path):
     return original
 
 
-def test_recursive_parent_scope_keeps_good_and_independent_bad_book(tmp_path: Path) -> None:
+def test_recursive_parent_scope_keeps_good_and_independent_bad_book(
+    tmp_path: Path,
+) -> None:
     root = tmp_path / "library"
     db, _settings, pipeline = _pipeline(tmp_path, {"lib": root})
     try:
@@ -190,7 +192,9 @@ def test_recursive_parent_scope_keeps_good_and_independent_bad_book(tmp_path: Pa
 
         # A later explicit source request is a separate execution.
         pipeline.filesystem.iter_directory_entries = original_iter  # type: ignore[method-assign]
-        pipeline.continue_import.execute(ContinueSourceImport(_node_for(db, "lib", "bad").id))
+        pipeline.continue_import.execute(
+            ContinueSourceImport(_node_for(db, "lib", "bad").id)
+        )
         outcomes = _drain(pipeline)
         db.expire_all()
         assert _resource_task(db, "lib", bad_id).state == "SUCCEEDED"
@@ -276,9 +280,7 @@ def test_cleaning_scan_records_does_not_block_independent_directory(
         _drain(pipeline)
         db.expire_all()
         db.execute(
-            delete(LibraryImportTask).where(
-                LibraryImportTask.kind == "SCAN_LIBRARY"
-            )
+            delete(LibraryImportTask).where(LibraryImportTask.kind == "SCAN_LIBRARY")
         )
         db.commit()
 
@@ -341,17 +343,22 @@ def test_failed_scan_recovered_by_real_continue_source(tmp_path: Path) -> None:
         _drain(pipeline)
         db.expire_all()
         assert _resource_task(db, "lib", resource_id).state == "SUCCEEDED"
-        assert db.scalar(
-            select(LibraryResourceAsset.import_state).where(
-                LibraryResourceAsset.resource_id == resource_id
+        assert (
+            db.scalar(
+                select(LibraryResourceAsset.import_state).where(
+                    LibraryResourceAsset.resource_id == resource_id
+                )
             )
-        ) == "READY"
+            == "READY"
+        )
         assert db.get(LibraryImportTask, failed_scan.id).state == "FAILED"
     finally:
         db.close()
 
 
-def test_old_scan_gap_is_not_a_waiting_reason_in_task_projection(tmp_path: Path) -> None:
+def test_old_scan_gap_is_not_a_waiting_reason_in_task_projection(
+    tmp_path: Path,
+) -> None:
     from app.core.authorization import AuthorizationContext
     from app.modules.imports.infrastructure.library_queries import get_import_task
 
@@ -497,9 +504,7 @@ def test_recursive_gap_narrows_to_failed_child(tmp_path: Path) -> None:
         pipeline.filesystem.probe_directory = failing_probe  # type: ignore[method-assign]
         try:
             pipeline.request_library_scan.execute(
-                RequestLibraryScanCommand(
-                    "lib", "WATCHER", (ScanScope("Shelf", True),)
-                )
+                RequestLibraryScanCommand("lib", "WATCHER", (ScanScope("Shelf", True),))
             )
             outcomes = _drain(pipeline)
         finally:
@@ -538,9 +543,7 @@ def test_round_resolves_completed_and_keeps_failed_and_unvisited(
             None,
             "lib",
             resolved=(),
-            incomplete=tuple(
-                ScanScope(name, True) for name in ("a", "b", "c")
-            ),
+            incomplete=tuple(ScanScope(name, True) for name in ("a", "b", "c")),
         )
         db.commit()
         for resource_id in resource_ids.values():

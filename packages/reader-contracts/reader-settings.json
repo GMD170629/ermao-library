@@ -67,6 +67,16 @@
   },
   "availabilityRules": {
     "textLayout": [
+      "fontSize",
+      "fontFamily",
+      "lineHeight",
+      "fontWeight",
+      "letterSpacing",
+      "preservePublisherStyles",
+      "paragraphIndent",
+      "paragraphSpacing",
+      "textAlign",
+      "pageMargin",
       "customThemes",
       "imageFilter",
       "wordSpacing",

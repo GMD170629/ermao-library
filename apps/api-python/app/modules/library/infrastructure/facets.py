@@ -47,7 +47,11 @@ def parse_json(value: Any, fallback: Any) -> Any:
         return json.loads(str(value))
     except (TypeError, ValueError, json.JSONDecodeError) as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.library.infrastructure.facets.parse_json.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.library.infrastructure.facets.parse_json.failed",
+            error,
+        )
         return fallback
 
 
@@ -112,7 +116,9 @@ def ensure_facet(db: Session, kind: str, name: str) -> str:
     return str(existing)
 
 
-def facet_search_clause(search: str, *, aliases: bool = True) -> ColumnElement[bool] | None:
+def facet_search_clause(
+    search: str, *, aliases: bool = True
+) -> ColumnElement[bool] | None:
     term = search.strip()
     if not term:
         return None

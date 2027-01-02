@@ -321,8 +321,9 @@ internal class ReadiumEpubSession(
                 }
                 val locator = json?.let { Locator.fromJSON(org.json.JSONObject(it)) }
                 if (locator != null && listening && !detached && !isLocatorVisible(active, locator)) {
-                    if (!book.display.value.active || browsing.value) return@collectLatest
-                    journey.stopTrackingMovement()
+                    // Readium reports the new locator after a drag. Following speech in
+                    // that interval would cancel the user's move and jump back.
+                    if (!book.display.value.active || browsing.value || journey.trackingMovement) return@collectLatest
                     val different = active.currentLocator.value.href != locator.href
                     if (active.go(locator, animated = false) && different) {
                         active.currentLocator.first { it.href == locator.href }

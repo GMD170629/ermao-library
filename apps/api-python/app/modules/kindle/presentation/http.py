@@ -440,11 +440,15 @@ def create_kindle_send_task(
     except IntegrityError as error:
         capture_exception(error, persist=False)
         record_exception(
-            logging.getLogger(__name__), "kindle.enqueue_failed", error,
+            logging.getLogger(__name__),
+            "kindle.enqueue_failed",
+            error,
         )
         if (
-            getattr(error.orig, "sqlite_errorcode", None) != sqlite3.SQLITE_CONSTRAINT_UNIQUE
-            or str(error.orig) != "UNIQUE constraint failed: KindleSendTask.assetId, KindleSendTask.recipientEmail"
+            getattr(error.orig, "sqlite_errorcode", None)
+            != sqlite3.SQLITE_CONSTRAINT_UNIQUE
+            or str(error.orig)
+            != "UNIQUE constraint failed: KindleSendTask.assetId, KindleSendTask.recipientEmail"
         ):
             raise
         existing = find_active_kindle_task(

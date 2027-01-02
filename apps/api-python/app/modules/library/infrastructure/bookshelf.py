@@ -50,10 +50,13 @@ class SqlAlchemyBookshelfItemQueries(BookshelfItemQueryPort):
     ) -> tuple[BookshelfItemSummary, ...]:
         if not book_ids:
             return ()
-        selected = selected_book_ids_statement(book_ids, (
-            LibraryBook.visibility_state == "VISIBLE",
-            book_visibility_predicate(context),
-        ))
+        selected = selected_book_ids_statement(
+            book_ids,
+            (
+                LibraryBook.visibility_state == "VISIBLE",
+                book_visibility_predicate(context),
+            ),
+        )
         book_rows = self._db.execute(
             select(
                 LibraryBook.id,

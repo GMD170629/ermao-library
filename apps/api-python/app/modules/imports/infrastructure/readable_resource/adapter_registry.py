@@ -259,7 +259,11 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
                 audio_metadata = self._audio_metadata.inspect(absolute_path)
             except AudioInspectionError as exc:
                 capture_exception(exc, persist=False)
-                record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.readable_resource.adapter_registry.parse_file.failed", exc)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "modules.imports.infrastructure.readable_resource.adapter_registry.parse_file.failed",
+                    exc,
+                )
                 return FileParseResult(
                     ok=False,
                     adapter=adapter,
@@ -270,7 +274,11 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
                 )
             except (OSError, ValueError) as exc:
                 capture_exception(exc, persist=False)
-                record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.readable_resource.adapter_registry.parse_file.failed", exc)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "modules.imports.infrastructure.readable_resource.adapter_registry.parse_file.failed",
+                    exc,
+                )
                 return FileParseResult(
                     ok=False,
                     adapter=adapter,
@@ -324,7 +332,11 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
         track_number: int | None = None
         if adapter.adapter_id is ResourceAdapterId.COMIC_ARCHIVE:
             sidecar = next(
-                (candidate for candidate in resolved.candidates if candidate.source == "SIDECAR_OPF"),
+                (
+                    candidate
+                    for candidate in resolved.candidates
+                    if candidate.source == "SIDECAR_OPF"
+                ),
                 None,
             )
             prefer_sidecar_cover = False
@@ -348,11 +360,19 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
                 )
             except (InspectionLimitReached, ComicArchiveEncryptedError) as error:
                 capture_exception(error, persist=False)
-                record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.readable_resource.adapter_registry.parse_file.failed", error)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "modules.imports.infrastructure.readable_resource.adapter_registry.parse_file.failed",
+                    error,
+                )
                 inspection = None
             except (ComicArchiveError, OSError, ValueError) as exc:
                 capture_exception(exc, persist=False)
-                record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.readable_resource.adapter_registry.parse_file.failed", exc)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "modules.imports.infrastructure.readable_resource.adapter_registry.parse_file.failed",
+                    exc,
+                )
                 return FileParseResult(
                     ok=False,
                     adapter=adapter,
@@ -366,25 +386,28 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
                 page_count = inspection["pageCount"]
                 comic_info = inspection["comicInfo"] or {}
                 resolved = resolve_local_metadata(
-                    resolved.candidates + (LocalMetadataCandidate(
-                        source="EMBEDDED",
-                        metadata=PublicationMetadata(
-                            title=comic_info.get("title"),
-                            authors=tuple(
-                                value
-                                for value in (
-                                    comic_info.get("writer")
-                                    or comic_info.get("penciller"),
-                                )
-                                if value
+                    resolved.candidates
+                    + (
+                        LocalMetadataCandidate(
+                            source="EMBEDDED",
+                            metadata=PublicationMetadata(
+                                title=comic_info.get("title"),
+                                authors=tuple(
+                                    value
+                                    for value in (
+                                        comic_info.get("writer")
+                                        or comic_info.get("penciller"),
+                                    )
+                                    if value
+                                ),
+                                description=comic_info.get("summary"),
+                                publisher=comic_info.get("publisher"),
+                                series_name=comic_info.get("series"),
+                                subjects=tuple(comic_info.get("tags", [])),
                             ),
-                            description=comic_info.get("summary"),
-                            publisher=comic_info.get("publisher"),
-                            series_name=comic_info.get("series"),
-                            subjects=tuple(comic_info.get("tags", [])),
+                            cover=inspection.get("coverContent"),
                         ),
-                        cover=inspection.get("coverContent"),
-                    ),),
+                    ),
                     local_metadata_priority,
                 )
                 title = (
@@ -478,9 +501,19 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
                 )
                 units = self._epub_navigation(archive, opf_name, opf_content)
                 cover = self._epub_cover(archive, opf_name, metadata.cover_href)
-        except (BadZipFile, KeyError, OSError, ValueError, ElementTree.ParseError) as error:
+        except (
+            BadZipFile,
+            KeyError,
+            OSError,
+            ValueError,
+            ElementTree.ParseError,
+        ) as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.readable_resource.adapter_registry._inspect_epub_details.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.imports.infrastructure.readable_resource.adapter_registry._inspect_epub_details.failed",
+                error,
+            )
             return candidate, units
         return LocalMetadataCandidate(
             source="EMBEDDED",
@@ -593,7 +626,11 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
             inspection = inspect_pdf(path)
         except (OSError, RuntimeError, ValueError) as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.readable_resource.adapter_registry._inspect_pdf.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.imports.infrastructure.readable_resource.adapter_registry._inspect_pdf.failed",
+                error,
+            )
             return None
         return (
             LocalMetadataCandidate(
@@ -625,7 +662,11 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
             inspection = inspect_reflowable_book(path, source_format)
         except (OSError, ValueError) as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.readable_resource.adapter_registry._inspect_reflowable.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.imports.infrastructure.readable_resource.adapter_registry._inspect_reflowable.failed",
+                error,
+            )
             return None
         titles = titles_from_local_source(
             inspection.title,
@@ -667,7 +708,11 @@ class RegistryResourceAdapterExecutor(ResourceAdapterExecutorPort):
             content = archive.read(info)
         except (KeyError, OSError, BadZipFile) as error:
             capture_exception(error, persist=False)
-            record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.readable_resource.adapter_registry._epub_cover.failed", error)
+            record_exception(
+                logging.getLogger(__name__),
+                "modules.imports.infrastructure.readable_resource.adapter_registry._epub_cover.failed",
+                error,
+            )
             return None
         prefix = content[:16]
         valid = prefix.startswith(
@@ -688,7 +733,11 @@ def _disc_number_from_path(path: Path, resource_root: Path) -> int | None:
         parents = path.relative_to(resource_root).parts[:-1]
     except ValueError as error:
         capture_exception(error, persist=False)
-        record_exception(logging.getLogger(__name__), "modules.imports.infrastructure.readable_resource.adapter_registry._disc_number_from_path.failed", error)
+        record_exception(
+            logging.getLogger(__name__),
+            "modules.imports.infrastructure.readable_resource.adapter_registry._disc_number_from_path.failed",
+            error,
+        )
         return None
     for name in reversed(parents):
         if not is_transparent_audiobook_directory_name(name):

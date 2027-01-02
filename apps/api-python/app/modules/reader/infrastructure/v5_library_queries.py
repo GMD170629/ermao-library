@@ -81,23 +81,36 @@ def _status_view(row: ReaderResourceReadingStatusV5) -> ReaderV5StatusView:
 
 def _actor_resource_progress(
     user_id: str,
-    progress_columns: tuple[InstrumentedAttribute[datetime] | InstrumentedAttribute[float], ...],
-    *, name: str | None = "actor_resources",
+    progress_columns: tuple[
+        InstrumentedAttribute[datetime] | InstrumentedAttribute[float], ...
+    ],
+    *,
+    name: str | None = "actor_resources",
 ) -> CTE:
     # Keep authorization/state filters outside the materialization barrier.
     # Otherwise SQLite chooses the global READY-resource index before looking
     # up actor progress. Equal bounds allow covering identity lookups.
-    return select(
-        LibraryReadableResource.id, LibraryReadableResource.book_id,
-        LibraryReadableResource.library_id, LibraryReadableResource.enablement_state,
-        LibraryReadableResource.import_state, *progress_columns,
-    ).select_from(ReaderResourceProgressV5).join(
-        LibraryReadableResource, LibraryReadableResource.id.between(
-            ReaderResourceProgressV5.resource_id, ReaderResourceProgressV5.resource_id,
-        ),
-    ).where(ReaderResourceProgressV5.user_id == user_id).cte(
-        name
-    ).prefix_with("MATERIALIZED")
+    return (
+        select(
+            LibraryReadableResource.id,
+            LibraryReadableResource.book_id,
+            LibraryReadableResource.library_id,
+            LibraryReadableResource.enablement_state,
+            LibraryReadableResource.import_state,
+            *progress_columns,
+        )
+        .select_from(ReaderResourceProgressV5)
+        .join(
+            LibraryReadableResource,
+            LibraryReadableResource.id.between(
+                ReaderResourceProgressV5.resource_id,
+                ReaderResourceProgressV5.resource_id,
+            ),
+        )
+        .where(ReaderResourceProgressV5.user_id == user_id)
+        .cte(name)
+        .prefix_with("MATERIALIZED")
+    )
 
 
 def reader_v5_latest_read_at_expression(
@@ -107,20 +120,30 @@ def reader_v5_latest_read_at_expression(
     book_id_expression: object,
 ) -> object:
     actor_resources = _actor_resource_progress(
-        user_id, (ReaderResourceProgressV5.updated_at,), name=None,
+        user_id,
+        (ReaderResourceProgressV5.updated_at,),
+        name=None,
     )
     resource = aliased(LibraryReadableResource, actor_resources)
     latest = (
-        select(resource.book_id.label("book_id"), func.max(actor_resources.c.updated_at).label("last_read_at"))
+        select(
+            resource.book_id.label("book_id"),
+            func.max(actor_resources.c.updated_at).label("last_read_at"),
+        )
         .select_from(actor_resources)
         .where(resource_visibility_predicate(context, resource))
         .group_by(resource.book_id)
-        .cte().prefix_with("MATERIALIZED")
+        .cte()
+        .prefix_with("MATERIALIZED")
     )
-    return select(latest.c.last_read_at).where(
-        latest.c.book_id == book_id_expression,
-    ).correlate_except(latest).scalar_subquery()
-
+    return (
+        select(latest.c.last_read_at)
+        .where(
+            latest.c.book_id == book_id_expression,
+        )
+        .correlate_except(latest)
+        .scalar_subquery()
+    )
 
 
 def reader_v5_progress_expression(
@@ -273,36 +296,57 @@ class SqlAlchemyReaderV5LibraryPresentationQueries(
     def latest_continue_reading(
         self, *, context: AuthorizationContext, user_id: str
     ) -> ReaderContinueReadingView | None:
-        actor_progress = _actor_resource_progress(user_id, (
-            ReaderResourceProgressV5.display_percent,
-            ReaderResourceProgressV5.updated_at,
-        ))
+        actor_progress = _actor_resource_progress(
+            user_id,
+            (
+                ReaderResourceProgressV5.display_percent,
+                ReaderResourceProgressV5.updated_at,
+            ),
+        )
         resource = aliased(LibraryReadableResource, actor_progress)
         readable = and_(
             resource_visibility_predicate(context, resource),
-            exists(select(LibraryReadableResourceMetadata.resource_id).where(
-                LibraryReadableResourceMetadata.resource_id == resource.id,
-            )),
-            exists(select(LibraryBook.id).where(
-                LibraryBook.id == resource.book_id,
-                LibraryBook.visibility_state == "VISIBLE",
-                book_visibility_predicate(context),
-                exists(select(LibraryBookMetadata.book_id).where(
-                    LibraryBookMetadata.book_id == LibraryBook.id,
-                )),
-            )),
+            exists(
+                select(LibraryReadableResourceMetadata.resource_id).where(
+                    LibraryReadableResourceMetadata.resource_id == resource.id,
+                )
+            ),
+            exists(
+                select(LibraryBook.id).where(
+                    LibraryBook.id == resource.book_id,
+                    LibraryBook.visibility_state == "VISIBLE",
+                    book_visibility_predicate(context),
+                    exists(
+                        select(LibraryBookMetadata.book_id).where(
+                            LibraryBookMetadata.book_id == LibraryBook.id,
+                        )
+                    ),
+                )
+            ),
         )
-        selected = self._db.execute(select(
-            actor_progress.c.id.label("resource_id"), actor_progress.c.display_percent, actor_progress.c.updated_at,
-        ).where(readable).order_by(
-            case((actor_progress.c.display_percent < 100, 0), else_=1),
-            actor_progress.c.updated_at.desc(), actor_progress.c.id.desc(),
-        ).limit(1)).one_or_none()
-        return ReaderContinueReadingView(
-            resource_id=selected.resource_id,
-            display_percent=selected.display_percent,
-            updated_at=selected.updated_at,
-        ) if selected is not None else None
+        selected = self._db.execute(
+            select(
+                actor_progress.c.id.label("resource_id"),
+                actor_progress.c.display_percent,
+                actor_progress.c.updated_at,
+            )
+            .where(readable)
+            .order_by(
+                case((actor_progress.c.display_percent < 100, 0), else_=1),
+                actor_progress.c.updated_at.desc(),
+                actor_progress.c.id.desc(),
+            )
+            .limit(1)
+        ).one_or_none()
+        return (
+            ReaderContinueReadingView(
+                resource_id=selected.resource_id,
+                display_percent=selected.display_percent,
+                updated_at=selected.updated_at,
+            )
+            if selected is not None
+            else None
+        )
 
     def list_reading_states(
         self, *, user_id: str, resource_ids: Sequence[str]
@@ -310,7 +354,8 @@ class SqlAlchemyReaderV5LibraryPresentationQueries(
         """Read both independent aggregates in one actor-scoped batch."""
 
         return {
-            key: value.state for key, value in self._reading_rows(
+            key: value.state
+            for key, value in self._reading_rows(
                 user_id=user_id, resource_ids=resource_ids, mobile=False
             ).items()
         }
@@ -318,7 +363,9 @@ class SqlAlchemyReaderV5LibraryPresentationQueries(
     def list_mobile_reading_states(
         self, *, user_id: str, resource_ids: Sequence[str]
     ) -> Mapping[str, MobileReadingState]:
-        return self._reading_rows(user_id=user_id, resource_ids=resource_ids, mobile=True)
+        return self._reading_rows(
+            user_id=user_id, resource_ids=resource_ids, mobile=True
+        )
 
     def _reading_rows(
         self, *, user_id: str, resource_ids: Sequence[str], mobile: bool
@@ -332,8 +379,15 @@ class SqlAlchemyReaderV5LibraryPresentationQueries(
                 ReaderResourceProgressV5.display_percent,
                 ReaderResourceProgressV5.updated_at,
                 ReaderResourceReadingStatusV5.status,
-                *((ReaderResourceProgressV5.revision, ReaderResourceProgressV5.mutation_id,
-                   ReaderResourceProgressV5.chapter_title) if mobile else ()),
+                *(
+                    (
+                        ReaderResourceProgressV5.revision,
+                        ReaderResourceProgressV5.mutation_id,
+                        ReaderResourceProgressV5.chapter_title,
+                    )
+                    if mobile
+                    else ()
+                ),
             )
             .select_from(LibraryReadableResource)
             .outerjoin(
@@ -360,7 +414,9 @@ class SqlAlchemyReaderV5LibraryPresentationQueries(
                     sort_order=0,
                     display_percent=row.display_percent,
                     updated_at=row.updated_at,
-                    explicit_status=cast(Literal["UNREAD", "FINISHED"] | None, row.status),
+                    explicit_status=cast(
+                        Literal["UNREAD", "FINISHED"] | None, row.status
+                    ),
                 ),
                 revision=int(row.revision or 0) if mobile else 0,
                 mutation_id=row.mutation_id if mobile else None,
@@ -408,11 +464,17 @@ class SqlAlchemyReaderV5LibraryPresentationQueries(
         )
 
     def recent_reading_book_ids(
-        self, *, context: AuthorizationContext, user_id: str, limit: int,
+        self,
+        *,
+        context: AuthorizationContext,
+        user_id: str,
+        limit: int,
     ) -> tuple[str, ...]:
         # Group only this actor's readable resources before joining Books.
         # Unread library books must not trigger per-book progress lookups.
-        actor_resources = _actor_resource_progress(user_id, (ReaderResourceProgressV5.updated_at,))
+        actor_resources = _actor_resource_progress(
+            user_id, (ReaderResourceProgressV5.updated_at,)
+        )
         resource = aliased(LibraryReadableResource, actor_resources)
         activity = (
             select(
@@ -424,16 +486,22 @@ class SqlAlchemyReaderV5LibraryPresentationQueries(
             .group_by(resource.book_id)
             .subquery()
         )
-        return tuple(self._db.scalars(
-            select(activity.c.book_id)
-            .where(exists(select(LibraryBook.id).where(
-                LibraryBook.id == activity.c.book_id,
-                LibraryBook.visibility_state == "VISIBLE",
-                book_visibility_predicate(context),
-            )))
-            .order_by(activity.c.last_read_at.desc(), activity.c.book_id.desc())
-            .limit(limit)
-        ))
+        return tuple(
+            self._db.scalars(
+                select(activity.c.book_id)
+                .where(
+                    exists(
+                        select(LibraryBook.id).where(
+                            LibraryBook.id == activity.c.book_id,
+                            LibraryBook.visibility_state == "VISIBLE",
+                            book_visibility_predicate(context),
+                        )
+                    )
+                )
+                .order_by(activity.c.last_read_at.desc(), activity.c.book_id.desc())
+                .limit(limit)
+            )
+        )
 
     def latest_read_at_expression(
         self,

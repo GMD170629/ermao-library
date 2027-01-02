@@ -18,14 +18,18 @@ from app.services import log_maintenance
 
 
 def seed(db, count, expiry, prefix="expired"):
-    db.add_all([
-        ExternalMetadataCache(
-            id=f"{prefix}-{i:06d}", provider=f"source-{i % 2}",
-            query_key=f"{prefix}-{i}", raw_json='{"candidates":[]}',
-            expires_at=expiry,
-        )
-        for i in range(count)
-    ])
+    db.add_all(
+        [
+            ExternalMetadataCache(
+                id=f"{prefix}-{i:06d}",
+                provider=f"source-{i % 2}",
+                query_key=f"{prefix}-{i}",
+                raw_json='{"candidates":[]}',
+                expires_at=expiry,
+            )
+            for i in range(count)
+        ]
+    )
     db.commit()
 
 
@@ -39,14 +43,22 @@ def test_expiry_boundary_and_unvisited_entries_are_deleted(db_session):
     seed(db_session, 1, now, "boundary")
     seed(db_session, 1, now + timedelta(days=1), "valid")
     seed(db_session, 1, None, "permanent")
-    assert prune_expired_metadata_cache(
-        SqlAlchemyExpiredMetadataCacheStore(db_session),
-        unit_of_work=db_session, now=now, cancelled=lambda: False,
-    ) == 4
+    assert (
+        prune_expired_metadata_cache(
+            SqlAlchemyExpiredMetadataCacheStore(db_session),
+            unit_of_work=db_session,
+            now=now,
+            cancelled=lambda: False,
+        )
+        == 4
+    )
     with Session(db_session.get_bind()) as check:
         assert remaining(check) == {"valid-000000", "permanent-000000"}
         assert get_cached_raw_json(check, provider="source-0", query_key="valid-0")
-        assert get_cached_raw_json(check, provider="source-0", query_key="expired-0") is None
+        assert (
+            get_cached_raw_json(check, provider="source-0", query_key="expired-0")
+            is None
+        )
 
 
 def test_batches_commit_and_leave_bounded_backlog(db_session):
@@ -66,14 +78,17 @@ def test_cancellation_between_batches_preserves_remaining_rows(db_session):
     seed(db_session, 260, utcnow() - timedelta(days=1))
     cancelled = [False]
     event.listen(db_session, "after_commit", lambda _: cancelled.__setitem__(0, True))
-    assert maintain_external_metadata_cache(
-        db_session, cancelled=lambda: cancelled[0]
-    ) == 128
+    assert (
+        maintain_external_metadata_cache(db_session, cancelled=lambda: cancelled[0])
+        == 128
+    )
     with Session(db_session.get_bind()) as check:
         assert len(remaining(check)) == 132
 
 
-def test_failed_batch_rolls_back_without_losing_committed_batches(db_session, monkeypatch):
+def test_failed_batch_rolls_back_without_losing_committed_batches(
+    db_session, monkeypatch
+):
     seed(db_session, 260, utcnow() - timedelta(days=1))
     store = SqlAlchemyExpiredMetadataCacheStore(db_session)
     delete = store.delete_expired_batch
@@ -107,12 +122,20 @@ def test_concurrent_refresh_is_preserved(db_session):
         row.expires_at = now + timedelta(days=1)
         row.raw_json = '{"candidates":["refreshed"]}'
         writer.commit()
-    assert prune_expired_metadata_cache(
-        SqlAlchemyExpiredMetadataCacheStore(db_session),
-        unit_of_work=db_session, now=now, cancelled=lambda: False,
-    ) == 0
+    assert (
+        prune_expired_metadata_cache(
+            SqlAlchemyExpiredMetadataCacheStore(db_session),
+            unit_of_work=db_session,
+            now=now,
+            cancelled=lambda: False,
+        )
+        == 0
+    )
     with Session(db_session.get_bind()) as check:
-        assert get_cached_raw_json(check, provider="source-0", query_key="expired-0") == '{"candidates":["refreshed"]}'
+        assert (
+            get_cached_raw_json(check, provider="source-0", query_key="expired-0")
+            == '{"candidates":["refreshed"]}'
+        )
 
 
 def test_startup_and_daily_maintenance_persist_cleanup(db_session, monkeypatch):
@@ -138,7 +161,9 @@ def test_startup_and_daily_maintenance_persist_cleanup(db_session, monkeypatch):
     assert worker._interval_seconds == 15 * 60
 
 
-def test_cache_failure_does_not_block_other_maintenance(db_session, monkeypatch, caplog):
+def test_cache_failure_does_not_block_other_maintenance(
+    db_session, monkeypatch, caplog
+):
     clock = [1000.0]
     monkeypatch.setattr(log_maintenance, "monotonic", lambda: clock[0])
     worker = log_maintenance.SystemEventMaintenanceWorker(
@@ -152,8 +177,16 @@ def test_cache_failure_does_not_block_other_maintenance(db_session, monkeypatch,
         raise RuntimeError("cache cleanup unavailable")
 
     monkeypatch.setattr(log_maintenance, "maintain_external_metadata_cache", fail)
-    monkeypatch.setattr(log_maintenance, "maintain_system_events", lambda db: calls.append("logs") or {"deleted": 0})
-    monkeypatch.setattr(log_maintenance, "delete_expired_or_disabled_sessions", lambda *a, **kw: calls.append("sessions") or 0)
+    monkeypatch.setattr(
+        log_maintenance,
+        "maintain_system_events",
+        lambda db: calls.append("logs") or {"deleted": 0},
+    )
+    monkeypatch.setattr(
+        log_maintenance,
+        "delete_expired_or_disabled_sessions",
+        lambda *a, **kw: calls.append("sessions") or 0,
+    )
     monkeypatch.setattr(worker._stop, "wait", lambda _: True)
     worker._run()
     assert worker._startup_pending == set()

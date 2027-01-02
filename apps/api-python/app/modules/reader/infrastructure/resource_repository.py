@@ -98,7 +98,11 @@ def _bookmark_datetime(value: str, fallback: datetime) -> datetime:
                 return datetime.fromtimestamp(timestamp, tz=UTC)
             except (OSError, OverflowError, ValueError) as error:
                 capture_exception(error, persist=False)
-                record_exception(logging.getLogger(__name__), "modules.reader.infrastructure.resource_repository._bookmark_datetime.failed", error)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "modules.reader.infrastructure.resource_repository._bookmark_datetime.failed",
+                    error,
+                )
     return fallback if fallback.tzinfo is not None else fallback.replace(tzinfo=UTC)
 
 

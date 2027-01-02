@@ -26,7 +26,7 @@ def test_upgrade_normalizes_literals_preserves_values_and_rejects_new_literals(
     config = alembic_config_for_engine(engine)
     original = {
         "language": "zh-CN",
-        "systemName": "书库\nwith \\\"quotes\\\"",
+        "systemName": '书库\nwith \\"quotes\\"',
         "mobile.serverIdentity": "server_unchanged",
         "empty": "",
         "string": '"already JSON"',
@@ -42,12 +42,21 @@ def test_upgrade_normalizes_literals_preserves_values_and_rejects_new_literals(
         command.upgrade(config, "0040_periodic_scan_admission")
         table = sa.Table("SystemSetting", sa.MetaData(), autoload_with=engine)
         with engine.begin() as connection:
-            connection.execute(sa.insert(table), [
-                {"key": key, "value": value, "createdAt": timestamp, "updatedAt": timestamp}
-                for key, value in original.items()
-            ])
+            connection.execute(
+                sa.insert(table),
+                [
+                    {
+                        "key": key,
+                        "value": value,
+                        "createdAt": timestamp,
+                        "updatedAt": timestamp,
+                    }
+                    for key, value in original.items()
+                ],
+            )
 
         if interrupted:
+
             def fail_after_normalizing(_connection, _clause, *_args):
                 if isinstance(_clause, sa.sql.dml.Update):
                     raise RuntimeError("interrupted settings migration")  # noqa: TRY004 - injected migration interruption
@@ -56,41 +65,80 @@ def test_upgrade_normalizes_literals_preserves_values_and_rejects_new_literals(
                 config.attributes["connection"] = connection
                 sa.event.listen(connection, "after_execute", fail_after_normalizing)
                 try:
-                    with pytest.raises(RuntimeError, match="interrupted settings migration"):
+                    with pytest.raises(
+                        RuntimeError, match="interrupted settings migration"
+                    ):
                         command.upgrade(config, "head")
                 finally:
                     sa.event.remove(connection, "after_execute", fail_after_normalizing)
                     config.attributes.pop("connection")
             with engine.connect() as connection:
-                assert MigrationContext.configure(connection).get_current_revision() == "0040_periodic_scan_admission"
-                assert dict(connection.execute(sa.select(table.c.key, table.c.value)).all()) == original
+                assert (
+                    MigrationContext.configure(connection).get_current_revision()
+                    == "0040_periodic_scan_admission"
+                )
+                assert (
+                    dict(
+                        connection.execute(sa.select(table.c.key, table.c.value)).all()
+                    )
+                    == original
+                )
 
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         with engine.connect() as connection:
             rows = connection.execute(sa.select(table)).mappings().all()
-            assert all(row["createdAt"] == timestamp and row["updatedAt"] == timestamp for row in rows)
+            assert all(
+                row["createdAt"] == timestamp and row["updatedAt"] == timestamp
+                for row in rows
+            )
             stored = {row["key"]: row["value"] for row in rows}
         for key, raw in original.items():
-            expected = raw if key in {"language", "systemName", "mobile.serverIdentity", "empty"} else json.loads(raw)
+            expected = (
+                raw
+                if key in {"language", "systemName", "mobile.serverIdentity", "empty"}
+                else json.loads(raw)
+            )
             assert decode_setting_value(stored[key]) == expected
         with Session(engine) as db:
             assert get_setting(db, "language") == "zh-CN"
-            assert SqlAlchemyServerIdentityReader(db).read_server_identity() == "server_unchanged"
-        with engine.begin() as connection, pytest.raises(sa.exc.IntegrityError, match="SystemSetting_value_json"):
-            connection.execute(sa.update(table).where(table.c.key == "language").values(value="en-US"))
-        with engine.begin() as connection, pytest.raises(sa.exc.IntegrityError, match="SystemSetting_value_json"):
-            connection.execute(sa.insert(table).values(key="invalid-new", value="literal", createdAt=timestamp, updatedAt=timestamp))
+            assert (
+                SqlAlchemyServerIdentityReader(db).read_server_identity()
+                == "server_unchanged"
+            )
+        with (
+            engine.begin() as connection,
+            pytest.raises(sa.exc.IntegrityError, match="SystemSetting_value_json"),
+        ):
+            connection.execute(
+                sa.update(table).where(table.c.key == "language").values(value="en-US")
+            )
+        with (
+            engine.begin() as connection,
+            pytest.raises(sa.exc.IntegrityError, match="SystemSetting_value_json"),
+        ):
+            connection.execute(
+                sa.insert(table).values(
+                    key="invalid-new",
+                    value="literal",
+                    createdAt=timestamp,
+                    updatedAt=timestamp,
+                )
+            )
     finally:
         engine.dispose()
 
 
-@pytest.mark.parametrize("value", ["zh-CN", "", "123", 123, False, None, [1, "中文"], {"a": True}])
+@pytest.mark.parametrize(
+    "value", ["zh-CN", "", "123", 123, False, None, [1, "中文"], {"a": True}]
+)
 def test_only_json_round_trips_through_settings(db_session, value):
     from app.modules.system.infrastructure.settings import upsert_setting
 
     upsert_setting(db_session, "format.test", value)
-    assert db_session.get(SystemSetting, "format.test").value == encode_setting_value(value)
+    assert db_session.get(SystemSetting, "format.test").value == encode_setting_value(
+        value
+    )
     assert get_setting(db_session, "format.test") == value
 
 
@@ -114,15 +162,23 @@ def test_setting_consumers_decode_once_without_literal_fallback(db_session, capl
         prepare_import_preferences,
     )
 
-    upsert_settings(db_session, {
-        "import.allowedExtensions": [".epub", ".pdf"],
-        "import.ignorePatterns": "false",
-        "download.qbittorrent.url": "http://localhost:8080",
-    })
-    preferences = prepare_import_preferences(load_raw_import_preferences_projection(db_session))
+    upsert_settings(
+        db_session,
+        {
+            "import.allowedExtensions": [".epub", ".pdf"],
+            "import.ignorePatterns": "false",
+            "download.qbittorrent.url": "http://localhost:8080",
+        },
+    )
+    preferences = prepare_import_preferences(
+        load_raw_import_preferences_projection(db_session)
+    )
     assert preferences.allowed_extensions == (".epub", ".pdf")
     assert preferences.ignore_patterns == "false"
     assert load_global_ignore_patterns(db_session) == "false"
     assert normalize_import_setting_value("import.ignorePatterns", "false") == "false"
-    assert system_setting(db_session, "download.qbittorrent.url") == "http://localhost:8080"
+    assert (
+        system_setting(db_session, "download.qbittorrent.url")
+        == "http://localhost:8080"
+    )
     assert not caplog.records

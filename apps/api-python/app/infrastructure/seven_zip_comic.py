@@ -25,7 +25,8 @@ class SevenZipComic:
             if self._archive.needs_password() and not password:
                 raise PasswordRequired("Encrypted 7z")
             self._entries = [
-                self._entry(item) for item in self._archive.list()
+                self._entry(item)
+                for item in self._archive.list()
                 if item.is_file or item.is_directory or item.is_symlink
             ]
             self._index = {item.filename: item for item in self._entries}

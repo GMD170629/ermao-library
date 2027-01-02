@@ -154,9 +154,16 @@ class SqlAlchemyRecognizedMetadata(RecognizedMetadataPort, RecognizedCoverMetada
                 tags=tags,
             ),
             resource=resource_state,
-            generation_revision=metadata.updated_at.isoformat() + ("|" + resource_row.updated_at.isoformat() if resource_id and resource_row is not None else ""),
+            generation_revision=metadata.updated_at.isoformat()
+            + (
+                "|" + resource_row.updated_at.isoformat()
+                if resource_id and resource_row is not None
+                else ""
+            ),
             book_protected=protected_fields(metadata.protected_fields),
-            resource_protected=protected_fields(resource_row.protected_fields) if resource_id and resource_row is not None else frozenset(),
+            resource_protected=protected_fields(resource_row.protected_fields)
+            if resource_id and resource_row is not None
+            else frozenset(),
         )
 
     def apply_changes(
@@ -176,10 +183,16 @@ class SqlAlchemyRecognizedMetadata(RecognizedMetadataPort, RecognizedCoverMetada
             raise LookupError(book_id)
         metadata.protected_fields = protect_fields(
             metadata.protected_fields,
-            set(book_changes).union({"tags"} if tags is not None else set()) - set(generated_fields),
+            set(book_changes).union({"tags"} if tags is not None else set())
+            - set(generated_fields),
         )
         changed = set(book_changes).union({"tags"} if tags is not None else set())
-        metadata.generated_fields = json.dumps(sorted((set(json.loads(metadata.generated_fields or "[]")) - changed) | (changed & set(generated_fields))))
+        metadata.generated_fields = json.dumps(
+            sorted(
+                (set(json.loads(metadata.generated_fields or "[]")) - changed)
+                | (changed & set(generated_fields))
+            )
+        )
         for field, value in book_changes.items():
             setattr(metadata, field, value)
         if "title" in book_changes:
@@ -200,9 +213,18 @@ class SqlAlchemyRecognizedMetadata(RecognizedMetadataPort, RecognizedCoverMetada
             if resource_metadata is None:
                 raise LookupError(resource_id)
             resource_metadata.protected_fields = protect_fields(
-                resource_metadata.protected_fields, set(resource_changes) - set(generated_fields)
+                resource_metadata.protected_fields,
+                set(resource_changes) - set(generated_fields),
             )
-            resource_metadata.generated_fields = json.dumps(sorted((set(json.loads(resource_metadata.generated_fields or "[]")) - set(resource_changes)) | (set(resource_changes) & set(generated_fields))))
+            resource_metadata.generated_fields = json.dumps(
+                sorted(
+                    (
+                        set(json.loads(resource_metadata.generated_fields or "[]"))
+                        - set(resource_changes)
+                    )
+                    | (set(resource_changes) & set(generated_fields))
+                )
+            )
             if "published_at" in resource_changes:
                 resource_metadata.published_partial = None
             for field, value in resource_changes.items():
@@ -214,7 +236,11 @@ class SqlAlchemyRecognizedMetadata(RecognizedMetadataPort, RecognizedCoverMetada
             replaced = {entry.provider_id for entry in external_entries}
             target.external_entries = [
                 *(entry.payload() for entry in external_entries),
-                *(old for old in target.external_entries if old["providerId"] not in replaced),
+                *(
+                    old
+                    for old in target.external_entries
+                    if old["providerId"] not in replaced
+                ),
             ]
 
         facet_fields_changed = bool(

@@ -20,7 +20,7 @@ def _xmp(body: str) -> bytes:
         'xmlns:dc="http://purl.org/dc/elements/1.1/" '
         'xmlns:pdf="http://ns.adobe.com/pdf/1.3/">'
         f'<rdf:RDF><rdf:Description rdf:about="">{body}</rdf:Description>'
-        '</rdf:RDF></x:xmpmeta>'
+        "</rdf:RDF></x:xmpmeta>"
     ).encode()
 
 
@@ -34,7 +34,11 @@ def test_pdf_metadata_and_navigation_without_page_payload(
     payload.set_data(b"body must not be inspected " * 200_000)
     page[NameObject("/Contents")] = writer._add_object(payload)
     writer.add_metadata(
-        {"/Title": "封面", "/Author": "雷欧幻象", "/Keywords": "fiction/故事\\冒险-旅行"}
+        {
+            "/Title": "封面",
+            "/Author": "雷欧幻象",
+            "/Keywords": "fiction/故事\\冒险-旅行",
+        }
     )
     writer.add_outline_item("第一章", 0)
     writer.write(path)
@@ -109,25 +113,29 @@ def test_pdf_xmp_standard_fields_override_info_by_field(tmp_path: Path) -> None:
     path = tmp_path / "merged.pdf"
     writer = PdfWriter()
     writer.add_blank_page(200, 200)
-    writer.add_metadata({
-        "/Title": "Info 标题", "/Author": "Info 作者",
-        "/Subject": "Info 简介", "/Keywords": "Info 类别,第二类",
-    })
+    writer.add_metadata(
+        {
+            "/Title": "Info 标题",
+            "/Author": "Info 作者",
+            "/Subject": "Info 简介",
+            "/Keywords": "Info 类别,第二类",
+        }
+    )
     writer.xmp_metadata = _xmp(
         '<dc:title><rdf:Alt><rdf:li xml:lang="en-US">English</rdf:li>'
         '<rdf:li xml:lang="x-default">XMP 标题</rdf:li></rdf:Alt></dc:title>'
-        '<dc:creator><rdf:Seq><rdf:li>作者甲</rdf:li><rdf:li>作者乙</rdf:li>'
-        '</rdf:Seq></dc:creator>'
+        "<dc:creator><rdf:Seq><rdf:li>作者甲</rdf:li><rdf:li>作者乙</rdf:li>"
+        "</rdf:Seq></dc:creator>"
         '<dc:description><rdf:Alt><rdf:li xml:lang="x-default">XMP 简介'
-        '</rdf:li></rdf:Alt></dc:description>'
-        '<dc:subject><rdf:Bag><rdf:li>儿童文学/奇幻/冒险</rdf:li><rdf:li>成长\\勇气－团队–合作'
-        '</rdf:li></rdf:Bag></dc:subject>'
-        '<dc:language><rdf:Bag><rdf:li>zh-CN</rdf:li></rdf:Bag></dc:language>'
-        '<dc:publisher><rdf:Bag><rdf:li>接力出版社</rdf:li></rdf:Bag></dc:publisher>'
-        '<dc:date><rdf:Seq><rdf:li>invalid</rdf:li><rdf:li>2012</rdf:li>'
-        '</rdf:Seq></dc:date>'
-        '<dc:identifier><rdf:Bag><rdf:li>urn:isbn:9781234567890</rdf:li>'
-        '</rdf:Bag></dc:identifier>'
+        "</rdf:li></rdf:Alt></dc:description>"
+        "<dc:subject><rdf:Bag><rdf:li>儿童文学/奇幻/冒险</rdf:li><rdf:li>成长\\勇气－团队–合作"
+        "</rdf:li></rdf:Bag></dc:subject>"
+        "<dc:language><rdf:Bag><rdf:li>zh-CN</rdf:li></rdf:Bag></dc:language>"
+        "<dc:publisher><rdf:Bag><rdf:li>接力出版社</rdf:li></rdf:Bag></dc:publisher>"
+        "<dc:date><rdf:Seq><rdf:li>invalid</rdf:li><rdf:li>2012</rdf:li>"
+        "</rdf:Seq></dc:date>"
+        "<dc:identifier><rdf:Bag><rdf:li>urn:isbn:9781234567890</rdf:li>"
+        "</rdf:Bag></dc:identifier>"
     )
     writer.write(path)
 
@@ -136,7 +144,15 @@ def test_pdf_xmp_standard_fields_override_info_by_field(tmp_path: Path) -> None:
     assert metadata.title == "XMP 标题"
     assert metadata.authors == ("作者甲", "作者乙")
     assert metadata.description == "XMP 简介"
-    assert metadata.subjects == ("儿童文学", "奇幻", "冒险", "成长", "勇气", "团队", "合作")
+    assert metadata.subjects == (
+        "儿童文学",
+        "奇幻",
+        "冒险",
+        "成长",
+        "勇气",
+        "团队",
+        "合作",
+    )
     assert metadata.language == "zh-CN"
     assert metadata.publisher == "接力出版社"
     assert metadata.published_at == "2012"
@@ -152,7 +168,8 @@ def test_pdf_xmp_standard_fields_override_info_by_field(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("compressed", [False, True])
 def test_pdf_xmp_only_uses_pdf_author_and_info_fills_missing_fields(
-    tmp_path: Path, compressed: bool,
+    tmp_path: Path,
+    compressed: bool,
 ) -> None:
     path = tmp_path / "partial.pdf"
     writer = PdfWriter()
@@ -160,9 +177,9 @@ def test_pdf_xmp_only_uses_pdf_author_and_info_fills_missing_fields(
     writer.add_metadata({"/Subject": "Info 简介", "/Keywords": "甲;乙"})
     xmp = _xmp(
         '<dc:title><rdf:Alt><rdf:li xml:lang="en-US">Only title'
-        '</rdf:li></rdf:Alt></dc:title><pdf:Author>XMP 作者</pdf:Author>'
+        "</rdf:li></rdf:Alt></dc:title><pdf:Author>XMP 作者</pdf:Author>"
         '<dc:description><rdf:Alt><rdf:li xml:lang="x-default">   '
-        '</rdf:li></rdf:Alt></dc:description>'
+        "</rdf:li></rdf:Alt></dc:description>"
     )
     if compressed:
         stream = EncodedStreamObject()

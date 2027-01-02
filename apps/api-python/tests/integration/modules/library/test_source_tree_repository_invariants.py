@@ -150,7 +150,10 @@ def test_reconcile_batch_stamps_scan_generation_without_refreshing_unchanged_tim
             assert was_created is True
             assert was_changed is True
             db.flush()
-            assert db.get(LibrarySourceNode, created.id).scan_seen_generation == "generation-1"
+            assert (
+                db.get(LibrarySourceNode, created.id).scan_seen_generation
+                == "generation-1"
+            )
 
             unchanged_entry = ObservedSourceEntry(
                 relative_path=initial.relative_path,
@@ -237,7 +240,9 @@ def test_unseen_children_are_paged_and_collision_occupant_is_seen(
                 library_id="lib-1",
                 parent_id=None,
                 entries=(
-                    _entry("collision-target.epub", SourceNodePhysicalKind.REGULAR_FILE),
+                    _entry(
+                        "collision-target.epub", SourceNodePhysicalKind.REGULAR_FILE
+                    ),
                 ),
                 scan_seen_generation="current",
             )[0]

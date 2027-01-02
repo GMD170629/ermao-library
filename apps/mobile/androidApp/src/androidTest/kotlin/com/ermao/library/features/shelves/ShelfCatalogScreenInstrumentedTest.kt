@@ -24,6 +24,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -153,7 +154,8 @@ class ShelfCatalogScreenInstrumentedTest {
         val library = List(24) { index -> ShelfBookPreview("visit-$index", "图书 $index", "林青", "", 32.0) }
         val pageRequests = mutableListOf<Pair<LibrarySort?, ReadingStatus?>>()
         var refreshes = 0
-        val shelf = travel.copy(id = "visit-shelf", books = library, count = library.size)
+        // Display choices persist across runs, so exercise a new shelf on each visit test.
+        val shelf = travel.copy(id = "visit-${java.util.UUID.randomUUID()}", books = library, count = library.size)
         val fake = object : ShelfCatalogRepository, ShelfRepository {
             override suspend fun loadShelves(context: ShelfRequestContext, bookId: String) = error("Unexpected lookup")
             override suspend fun saveMemberships(
@@ -197,7 +199,8 @@ class ShelfCatalogScreenInstrumentedTest {
         }
         compose.onNodeWithTag("visit-shelf").performClick()
         compose.onNodeWithContentDescription(context.getString(R.string.shelves_refresh)).assertDoesNotExist()
-        compose.onNodeWithTag("shelf-detail").performTouchInput { swipeDown() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("shelf-works-grid").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("shelf-works-grid").performTouchInput { swipeDown() }
         compose.waitUntil(5_000) { refreshes == 1 }
         compose.runOnIdle { assertEquals(1, refreshes) }
         compose.onNodeWithTag("book-display").performClick()

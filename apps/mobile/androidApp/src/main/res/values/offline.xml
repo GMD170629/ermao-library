@@ -2,7 +2,7 @@
     <string name="offline_downloaded">Downloaded</string>
     <string name="offline_reconnect">Reconnect</string>
     <string name="offline_filter">Downloaded only</string>
-    <string name="offline_count">%1$d of %2$d downloaded</string>
+    <string name="offline_count">Downloaded %1$d / %2$d</string>
     <string name="offline_downloads">Auto-download</string>
     <string name="offline_on_demand">On demand</string>
     <string name="offline_current">Current volume</string>
@@ -21,11 +21,11 @@
     <string name="offline_shelf_title">Offline downloads</string>
     <string name="offline_shelf_keep">Keep available offline</string>
     <string name="offline_shelf_once">Download all</string>
-    <string name="offline_shelf_removed">%1$d manually removed</string>
-    <string name="offline_shelf_problems">%1$d paused · %2$d need attention</string>
+    <string name="offline_shelf_removed">Removed manually · %1$d</string>
+    <string name="offline_shelf_problems">Paused (%1$d) · Needs attention (%2$d)</string>
     <string name="offline_shelf_wait">Downloads will start when the server reconnects.</string>
     <string name="offline_shelf_saved">Request saved. Check Download Center for progress.</string>
-    <string name="offline_shelf_progress">%1$d of %2$d files downloaded</string>
+    <string name="offline_shelf_progress">Files downloaded · %1$d / %2$d</string>
     <string name="offline_shelf_switch_error">Could not save changes. Try again.</string>
     <string name="offline_sync_title">Data sync</string>
     <string name="offline_sync_now">Sync now</string>

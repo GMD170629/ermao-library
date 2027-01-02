@@ -58,7 +58,10 @@ def authorization_context(db: Session, user: User) -> AuthorizationContext:
     if not is_admin(user):
         rows = db.scalars(
             select(UserLibraryAccess.library_id)
-            .where(UserLibraryAccess.user_id == user.id, active_library(cast(ColumnElement[str], UserLibraryAccess.library_id)))
+            .where(
+                UserLibraryAccess.user_id == user.id,
+                active_library(cast(ColumnElement[str], UserLibraryAccess.library_id)),
+            )
             .order_by(UserLibraryAccess.library_id)
         )
         library_ids = tuple(str(item) for item in rows)

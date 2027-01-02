@@ -85,7 +85,9 @@ class SqlAlchemyUserAdministrationGateway:
         user = get_user(self._db, user_id)
         return _view(self._db, user) if user is not None else None
 
-    def account_in_use(self, account: str, excluding_user_id: str | None = None) -> bool:
+    def account_in_use(
+        self, account: str, excluding_user_id: str | None = None
+    ) -> bool:
         return account_in_use(self._db, account, excluding_user_id=excluding_user_id)
 
     def active_admin_count(self, excluding_user_id: str | None = None) -> int:
@@ -211,9 +213,7 @@ class SqlAlchemyUserAdministrationGateway:
             event=event,
         )
 
-    def delete_user(
-        self, *, user_id: str, actor_id: str
-    ) -> None:
+    def delete_user(self, *, user_id: str, actor_id: str) -> None:
         user = get_user(self._db, user_id)
         if user is None:
             raise UserAdministrationError("USER_NOT_FOUND", "用户不存在")
@@ -227,7 +227,11 @@ class SqlAlchemyUserAdministrationGateway:
                 avatar_path = candidate
             except ValueError as error:
                 capture_exception(error, persist=False)
-                record_exception(logging.getLogger(__name__), "modules.auth.infrastructure.user_administration.delete_user.failed", error)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "modules.auth.infrastructure.user_administration.delete_user.failed",
+                    error,
+                )
         event = prepare_system_event(
             source="authorization",
             action="user.deleted",
@@ -247,4 +251,8 @@ class SqlAlchemyUserAdministrationGateway:
                 avatar_path.parent.rmdir()
             except OSError as error:
                 capture_exception(error, persist=False)
-                record_exception(logging.getLogger(__name__), "modules.auth.infrastructure.user_administration.delete_user.failed", error)
+                record_exception(
+                    logging.getLogger(__name__),
+                    "modules.auth.infrastructure.user_administration.delete_user.failed",
+                    error,
+                )

@@ -20,7 +20,9 @@ def test_feedback_transport_requires_release_receiver_configuration() -> None:
         send_to_official_site({"submissionKey": "abc"}, ())
 
 
-def test_feedback_transport_sends_payload_and_file_as_multipart(monkeypatch, db_session) -> None:
+def test_feedback_transport_sends_payload_and_file_as_multipart(
+    monkeypatch, db_session
+) -> None:
     received: list[tuple[str, bytes]] = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -41,7 +43,10 @@ def test_feedback_transport_sends_payload_and_file_as_multipart(monkeypatch, db_
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        monkeypatch.setattr("app.modules.feedback.infrastructure.RECEIVER_URL", f"http://127.0.0.1:{server.server_port}/api/feedback")
+        monkeypatch.setattr(
+            "app.modules.feedback.infrastructure.RECEIVER_URL",
+            f"http://127.0.0.1:{server.server_port}/api/feedback",
+        )
         with use_outbound_sessions(sessionmaker(bind=db_session.get_bind())):
             receipt = send_to_official_site(
                 {"submissionKey": "abc", "markdown": "reviewed text"},

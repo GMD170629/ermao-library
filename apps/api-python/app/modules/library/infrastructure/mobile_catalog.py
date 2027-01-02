@@ -57,14 +57,22 @@ def _digest(*parts: object) -> str:
 
 
 def _external(entries: list[dict[str, str]] | None) -> list[ExternalEntryView]:
-    return [ExternalEntryView.model_validate(entry) for entry in external_entry_views(entries or [])]
+    return [
+        ExternalEntryView.model_validate(entry)
+        for entry in external_entry_views(entries or [])
+    ]
 
 
 def _facets(db: Session, ids: list[str]) -> dict[str, list[MobileFacet]]:
     result: dict[str, list[MobileFacet]] = defaultdict(list)
     if ids:
         rows = db.execute(
-            select(LibraryBookFacet.book_id, LibraryFacet.id, LibraryFacet.kind, LibraryFacet.name)
+            select(
+                LibraryBookFacet.book_id,
+                LibraryFacet.id,
+                LibraryFacet.kind,
+                LibraryFacet.name,
+            )
             .join(LibraryFacet, LibraryFacet.id == LibraryBookFacet.facet_id)
             .where(
                 LibraryBookFacet.book_id.in_(ids),
@@ -84,15 +92,29 @@ def _books(db: Session, context: AuthorizationContext, ids: set[str]):
     metadata = LibraryBookMetadata
     return db.execute(
         select(
-            book.id, book.library_id, book.source_node_id, book.created_at,
+            book.id,
+            book.library_id,
+            book.source_node_id,
+            book.created_at,
             func.coalesce(metadata.updated_at, book.updated_at).label("updated_at"),
-            metadata.title, metadata.author, metadata.description, metadata.series_name,
-            metadata.series_index, metadata.cover_path, metadata.cover_status,
-            metadata.metadata_pending, metadata.metadata_state, metadata.external_entries,
+            metadata.title,
+            metadata.author,
+            metadata.description,
+            metadata.series_name,
+            metadata.series_index,
+            metadata.cover_path,
+            metadata.cover_status,
+            metadata.metadata_pending,
+            metadata.metadata_state,
+            metadata.external_entries,
         )
         .select_from(book)
         .outerjoin(metadata, metadata.book_id == book.id)
-        .where(book.id.in_(ids), book.visibility_state == "VISIBLE", book_visibility_predicate(context))
+        .where(
+            book.id.in_(ids),
+            book.visibility_state == "VISIBLE",
+            book_visibility_predicate(context),
+        )
     ).all()
 
 
@@ -123,13 +145,32 @@ def _resources(db: Session, context: AuthorizationContext, ids: set[str]):
     )
     return db.execute(
         select(
-            resource.id, resource.book_id, resource.source_node_id, resource.format,
-            metadata.title, metadata.description, metadata.resource_index, metadata.publisher,
-            metadata.published_at, metadata.published_partial, metadata.language, metadata.isbn,
-            metadata.identifier, metadata.narrator, metadata.abridged, metadata.page_count,
-            metadata.chapter_count, metadata.duration_ms, metadata.track_count, metadata.cover_status,
-            metadata.cover_path, metadata.external_entries, files.c.asset_count, files.c.asset_id,
-            files.c.size_bytes, files.c.modified_ns,
+            resource.id,
+            resource.book_id,
+            resource.source_node_id,
+            resource.format,
+            metadata.title,
+            metadata.description,
+            metadata.resource_index,
+            metadata.publisher,
+            metadata.published_at,
+            metadata.published_partial,
+            metadata.language,
+            metadata.isbn,
+            metadata.identifier,
+            metadata.narrator,
+            metadata.abridged,
+            metadata.page_count,
+            metadata.chapter_count,
+            metadata.duration_ms,
+            metadata.track_count,
+            metadata.cover_status,
+            metadata.cover_path,
+            metadata.external_entries,
+            files.c.asset_count,
+            files.c.asset_id,
+            files.c.size_bytes,
+            files.c.modified_ns,
         )
         .select_from(resource)
         .join(LibraryBook, LibraryBook.id == resource.book_id)
@@ -152,8 +193,10 @@ def _nodes(db: Session, books, resources):
     book, resource = LibraryBook, LibraryReadableResource
     node, metadata = LibrarySourceNode, LibrarySourceNodeMetadata
     roots = select(
-        book.id.label("book"), book.source_node_id.label("root"),
-        book.library_id.label("library"), book.source_node_id.label("node"),
+        book.id.label("book"),
+        book.source_node_id.label("root"),
+        book.library_id.label("library"),
+        book.source_node_id.label("node"),
     ).where(book.id.in_([item.id for item in books]))
     leaves = (
         select(book.id, book.source_node_id, book.library_id, resource.source_node_id)
@@ -165,13 +208,26 @@ def _nodes(db: Session, books, resources):
     chain = chain.union(
         select(chain.c.book, chain.c.root, chain.c.library, node.parent_id)
         .join(node, node.id == chain.c.node)
-        .where(node.library_id == chain.c.library, node.id != chain.c.root, node.parent_id.is_not(None))
+        .where(
+            node.library_id == chain.c.library,
+            node.id != chain.c.root,
+            node.parent_id.is_not(None),
+        )
     )
     return db.execute(
         select(
-            chain.c.book, chain.c.root, node.id, node.parent_id, node.physical_kind,
-            node.name, node.observed_at, node.observed_size_bytes, metadata.title,
-            metadata.description, metadata.cover_status, metadata.cover_path,
+            chain.c.book,
+            chain.c.root,
+            node.id,
+            node.parent_id,
+            node.physical_kind,
+            node.name,
+            node.observed_at,
+            node.observed_size_bytes,
+            metadata.title,
+            metadata.description,
+            metadata.cover_status,
+            metadata.cover_path,
         )
         .select_from(chain)
         .join(node, node.id == chain.c.node)
@@ -183,23 +239,31 @@ def _nodes(db: Session, books, resources):
 def _readable(db: Session, context: AuthorizationContext, ids: set[str]) -> set[str]:
     if not ids:
         return set()
-    return set(db.scalars(
-        select(LibraryReadableResource.id)
-        .join(LibraryBook, LibraryBook.id == LibraryReadableResource.book_id)
-        .where(
-            LibraryReadableResource.id.in_(ids),
-            resource_readiness_predicate(),
-            LibraryBook.visibility_state == "VISIBLE",
-            book_visibility_predicate(context),
+    return set(
+        db.scalars(
+            select(LibraryReadableResource.id)
+            .join(LibraryBook, LibraryBook.id == LibraryReadableResource.book_id)
+            .where(
+                LibraryReadableResource.id.in_(ids),
+                resource_readiness_predicate(),
+                LibraryBook.visibility_state == "VISIBLE",
+                book_visibility_predicate(context),
+            )
         )
-    ))
+    )
 
 
 def shelf_revision(db: Session, user_id: str) -> int:
     change = MobileCatalogChange
-    return db.scalar(select(func.max(change.sequence)).where(
-        change.kind == "shelves", change.audience.in_(("", user_id)),
-    )) or 0
+    return (
+        db.scalar(
+            select(func.max(change.sequence)).where(
+                change.kind == "shelves",
+                change.audience.in_(("", user_id)),
+            )
+        )
+        or 0
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,63 +287,106 @@ class MobileCatalogQuery:
 
     def _book(self, row, facets: list[MobileFacet]) -> MobileBook:
         return MobileBook(
-            key=self._key(row.id), id=row.id, library_id=row.library_id,
-            source_node_id=row.source_node_id, title=(row.title or "").strip() or row.id,
-            author=row.author, description=row.description, series_name=row.series_name,
-            series_index=row.series_index, created_at=row.created_at, updated_at=row.updated_at,
-            facets=facets, cover_status=row.cover_status or "PENDING",
-            cover_url=self._cover("books", row), metadata_pending=bool(row.metadata_pending),
-            metadata_state=row.metadata_state, external_entries=_external(row.external_entries),
+            key=self._key(row.id),
+            id=row.id,
+            library_id=row.library_id,
+            source_node_id=row.source_node_id,
+            title=(row.title or "").strip() or row.id,
+            author=row.author,
+            description=row.description,
+            series_name=row.series_name,
+            series_index=row.series_index,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+            facets=facets,
+            cover_status=row.cover_status or "PENDING",
+            cover_url=self._cover("books", row),
+            metadata_pending=bool(row.metadata_pending),
+            metadata_state=row.metadata_state,
+            external_entries=_external(row.external_entries),
         )
 
     def _node(self, row) -> MobileNode:
         return MobileNode(
-            book_id=row.book, id=row.id, parent_id=None if row.id == row.root else row.parent_id,
-            name=row.name, physical_kind=row.physical_kind, title=row.title,
-            description=row.description, observed_at=row.observed_at, size_bytes=row.observed_size_bytes,
-            cover_url=self._cover(f"books/{quote(row.book, safe='')}/source-nodes", row),
+            book_id=row.book,
+            id=row.id,
+            parent_id=None if row.id == row.root else row.parent_id,
+            name=row.name,
+            physical_kind=row.physical_kind,
+            title=row.title,
+            description=row.description,
+            observed_at=row.observed_at,
+            size_bytes=row.observed_size_bytes,
+            cover_url=self._cover(
+                f"books/{quote(row.book, safe='')}/source-nodes", row
+            ),
         )
 
     def _resource(self, row) -> MobileResource:
         return MobileResource(
-            key=self._key(row.id), id=row.id, book_id=row.book_id,
-            source_node_id=row.source_node_id, title=row.title or "",
-            description=row.description, resource_index=row.resource_index, format=row.format,
+            key=self._key(row.id),
+            id=row.id,
+            book_id=row.book_id,
+            source_node_id=row.source_node_id,
+            title=row.title or "",
+            description=row.description,
+            resource_index=row.resource_index,
+            format=row.format,
             reader_type=require_reader_type_for_format(row.format).value,
             kindle_send_available=kindle_send_available_for_format(row.format),
-            publisher=row.publisher, published_at=row.published_partial or (
-                row.published_at.isoformat() if row.published_at else None
-            ),
-            language=row.language, isbn=row.isbn, identifier=row.identifier, narrator=row.narrator,
-            abridged=row.abridged, page_count=row.page_count, chapter_count=row.chapter_count,
-            duration_ms=row.duration_ms, track_count=row.track_count,
-            cover_status=row.cover_status or "PENDING", cover_url=self._cover("resources", row),
-            size_bytes=row.size_bytes or 0, asset_id=row.asset_id if row.asset_count == 1 else None,
+            publisher=row.publisher,
+            published_at=row.published_partial
+            or (row.published_at.isoformat() if row.published_at else None),
+            language=row.language,
+            isbn=row.isbn,
+            identifier=row.identifier,
+            narrator=row.narrator,
+            abridged=row.abridged,
+            page_count=row.page_count,
+            chapter_count=row.chapter_count,
+            duration_ms=row.duration_ms,
+            track_count=row.track_count,
+            cover_status=row.cover_status or "PENDING",
+            cover_url=self._cover("resources", row),
+            size_bytes=row.size_bytes or 0,
+            asset_id=row.asset_id if row.asset_count == 1 else None,
             asset_count=row.asset_count or 0,
-            modified_ms=row.modified_ns // 1_000_000 if row.modified_ns is not None else None,
+            modified_ms=row.modified_ns // 1_000_000
+            if row.modified_ns is not None
+            else None,
             external_entries=_external(row.external_entries),
         )
 
-    def page(self, *, after: int, until: int | None, scope: str | None) -> MobileCatalogPage:
+    def page(
+        self, *, after: int, until: int | None, scope: str | None
+    ) -> MobileCatalogPage:
         db, context = self.db, self.context
         change = MobileCatalogChange
         libraries = [
-            MobileLibrary(id=row.id, name=row.name) for row in db.execute(
+            MobileLibrary(id=row.id, name=row.name)
+            for row in db.execute(
                 select(Library.id, Library.name)
                 .where(Library.id.in_(visible_library_ids_statement(context)))
                 .order_by(Library.sort_order, Library.id)
             )
         ]
-        generation = db.scalar(select(change.entity_id).where(change.kind == "generation"))
+        generation = db.scalar(
+            select(change.entity_id).where(change.kind == "generation")
+        )
         library_ids = [item.id for item in libraries]
         current_scope = _digest(
-            "tree-v1", generation, self.server_identity, context.user_id, context.authz_version,
+            "tree-v1",
+            generation,
+            self.server_identity,
+            context.user_id,
+            context.authz_version,
             sorted(library_ids),
         )
         latest = db.scalar(select(func.max(change.sequence))) or 0
         reset = (
             (scope != current_scope and (scope is not None or after > 0))
-            or after > latest or (until is not None and not after <= until <= latest)
+            or after > latest
+            or (until is not None and not after <= until <= latest)
         )
         if reset:
             after, until = 0, None
@@ -287,7 +394,8 @@ class MobileCatalogQuery:
         rows = db.execute(
             select(change.sequence, change.kind, change.entity_id)
             .where(
-                change.sequence > after, change.sequence <= end,
+                change.sequence > after,
+                change.sequence <= end,
                 change.audience.in_(("", context.user_id)),
                 or_(change.kind == "shelves", change.library_id.in_(library_ids)),
             )
@@ -303,29 +411,40 @@ class MobileCatalogQuery:
         resources = _resources(db, context, changed["resource"])
         nodes = _nodes(db, books, resources)
         resource_ids = {resource.id for resource in resources}
-        reading_ids = resource_ids | _readable(db, context, changed["reading"] - resource_ids)
+        reading_ids = resource_ids | _readable(
+            db, context, changed["reading"] - resource_ids
+        )
         states = self.reader.list_mobile_reading_states(
             user_id=context.user_id, resource_ids=sorted(reading_ids)
         )
         release_read_transaction(db)
         return MobileCatalogPage(
-            server_identity=self.server_identity, user_id=context.user_id,
-            authz_version=context.authz_version, scope=current_scope, cursor=cursor,
-            until=end, reset=reset, libraries=libraries if until is None else None,
+            server_identity=self.server_identity,
+            user_id=context.user_id,
+            authz_version=context.authz_version,
+            scope=current_scope,
+            cursor=cursor,
+            until=end,
+            reset=reset,
+            libraries=libraries if until is None else None,
             books=[self._book(row, facets[row.id]) for row in books],
             nodes=[self._node(row) for row in nodes],
             resources=[self._resource(row) for row in resources],
             reading=[
                 MobileReading(
-                    resource_id=key, revision=item.revision, mutation_id=item.mutation_id,
+                    resource_id=key,
+                    revision=item.revision,
+                    mutation_id=item.mutation_id,
                     progress=item.state.display_percent,
-                    completed=item.state.completed, last_read_at=item.state.last_read_at,
+                    completed=item.state.completed,
+                    last_read_at=item.state.last_read_at,
                     chapter=item.chapter,
                 )
                 for key, item in states.items()
             ],
             removed_books=[
-                self._key(key) for key in sorted(changed["book"] - {book.id for book in books})
+                self._key(key)
+                for key in sorted(changed["book"] - {book.id for book in books})
             ],
             removed_resources=[
                 self._key(key) for key in sorted(changed["resource"] - resource_ids)

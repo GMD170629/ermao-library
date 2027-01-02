@@ -98,7 +98,9 @@ class IdentifyImportedBook:
             if result.cover and not snapshot.cover_protected
             else None
         )
-        return self._persist_identification(snapshot, result, prepared, book_run_current)
+        return self._persist_identification(
+            snapshot, result, prepared, book_run_current
+        )
 
     def _claim_snapshot(
         self, source_node_id: str, *, ignore_import_activity: bool
@@ -111,7 +113,9 @@ class IdentifyImportedBook:
         return snapshot
 
     def _current(
-        self, snapshot: ImportedBookSnapshot, book_run_current: Callable[[], bool] | None
+        self,
+        snapshot: ImportedBookSnapshot,
+        book_run_current: Callable[[], bool] | None,
     ) -> bool:
         if book_run_current is not None and not book_run_current():
             return False

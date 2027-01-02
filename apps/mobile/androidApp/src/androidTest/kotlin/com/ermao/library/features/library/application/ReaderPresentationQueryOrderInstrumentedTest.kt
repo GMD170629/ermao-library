@@ -4,7 +4,10 @@ import android.os.Looper
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -210,8 +213,11 @@ class ReaderPresentationQueryOrderInstrumentedTest {
             assertEquals("Instrumentation must use isolated UID", "com.ermao.library.releasecheck", it.packageName)
         }
 
-    private fun <T : ViewModel> own(viewModel: T): T {
-        stores += ViewModelStore().also { it.put("risk08", viewModel) }
+    private inline fun <reified T : ViewModel> own(viewModel: T): T {
+        val store = ViewModelStore()
+        stores += store
+        val provider = ViewModelProvider(store, viewModelFactory { initializer<T> { viewModel } })
+        check(provider[T::class.java] === viewModel)
         jobs += requireNotNull(viewModel.viewModelScope.coroutineContext[Job])
         return viewModel
     }

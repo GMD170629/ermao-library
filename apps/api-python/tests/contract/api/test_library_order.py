@@ -56,7 +56,9 @@ def test_reorder_libraries_persists_the_requested_order(
     response = client.put("/api/libraries/order", json={"libraryIds": reordered})
 
     assert response.status_code == 200
-    assert [library["id"] for library in response.json()["data"]["libraries"]] == reordered
+    assert [
+        library["id"] for library in response.json()["data"]["libraries"]
+    ] == reordered
     assert _library_ids(client) == reordered
 
     schema_response = client.get("/api/library/filter-schema")
@@ -68,9 +70,7 @@ def test_reorder_libraries_persists_the_requested_order(
     )
     assert [option["value"] for option in library_field["options"]] == reordered
 
-    sort_orders = dict(
-        db_session.execute(select(Library.id, Library.sort_order)).all()
-    )
+    sort_orders = dict(db_session.execute(select(Library.id, Library.sort_order)).all())
     assert [sort_orders[library_id] for library_id in reordered] == list(
         range(1, len(reordered) + 1)
     )
@@ -88,9 +88,7 @@ def test_reorder_libraries_rejects_incomplete_duplicate_or_unknown_ids(
     assert incomplete.status_code == 400
     assert incomplete.json()["error"]["code"] == "LIBRARY_ORDER_INVALID"
 
-    duplicate = client.put(
-        "/api/libraries/order", json={"libraryIds": [first, first]}
-    )
+    duplicate = client.put("/api/libraries/order", json={"libraryIds": [first, first]})
     assert duplicate.status_code == 400
     assert duplicate.json()["error"]["code"] == "LIBRARY_ORDER_INVALID"
 
@@ -106,14 +104,18 @@ def test_reorder_libraries_rejects_incomplete_duplicate_or_unknown_ids(
     assert _library_ids(client) == before
 
 
-def test_reorder_libraries_requires_an_authenticated_session(client: TestClient) -> None:
+def test_reorder_libraries_requires_an_authenticated_session(
+    client: TestClient,
+) -> None:
     response = client.put("/api/libraries/order", json={"libraryIds": ["library-id"]})
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "UNAUTHORIZED"
 
 
-def test_filename_template_preview_and_library_settings(client: TestClient, tmp_path: Path) -> None:
+def test_filename_template_preview_and_library_settings(
+    client: TestClient, tmp_path: Path
+) -> None:
     _setup_admin(client)
     template = "{title}.{subtitle}[{publisher}][{year}]"
     sample = "变形金刚.组合金刚之战[浙江科学技术出版社][2018].epub"
@@ -121,25 +123,44 @@ def test_filename_template_preview_and_library_settings(client: TestClient, tmp_
     preview = client.post(url, json={"template": template, "name": sample})
     assert preview.status_code == 200, preview.text
     assert preview.json()["data"] == {
-        "status": "matched", "title": "变形金刚", "subtitle": "组合金刚之战",
-        "publisher": "浙江科学技术出版社", "year": "2018",
+        "status": "matched",
+        "title": "变形金刚",
+        "subtitle": "组合金刚之战",
+        "publisher": "浙江科学技术出版社",
+        "year": "2018",
     }
     for rule, name, status in [
-        ("{bad}", sample, "invalid"), (template, "其他.epub", "unmatched"),
+        ("{bad}", sample, "invalid"),
+        (template, "其他.epub", "unmatched"),
         (template, sample.replace("2018", "abc"), "unmatched"),
     ]:
-        assert client.post(url, json={"template": rule, "name": name}).json()["data"]["status"] == status
+        assert (
+            client.post(url, json={"template": rule, "name": name}).json()["data"][
+                "status"
+            ]
+            == status
+        )
     root = tmp_path / "example"
     root.mkdir()
-    response = client.post("/api/libraries", json={
-        "name": "A", "rootPath": str(root), "organizationMode": "FLAT",
-        "filenameTemplate": template,
-    })
+    response = client.post(
+        "/api/libraries",
+        json={
+            "name": "A",
+            "rootPath": str(root),
+            "organizationMode": "FLAT",
+            "filenameTemplate": template,
+        },
+    )
     assert response.status_code == 201, response.text
     library = response.json()["data"]["library"]
     assert library["filenameTemplate"] == template
     target = "/api/libraries/" + library["id"]
     assert client.patch(target, json={"filenameTemplate": "{oops}"}).status_code >= 400
-    assert client.patch(target, json={"name": "B"}).json()["data"]["library"]["filenameTemplate"] == template
+    assert (
+        client.patch(target, json={"name": "B"}).json()["data"]["library"][
+            "filenameTemplate"
+        ]
+        == template
+    )
     updated = client.patch(target, json={"filenameTemplate": None})
     assert updated.json()["data"]["library"]["filenameTemplate"] is None
